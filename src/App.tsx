@@ -1927,10 +1927,14 @@ function App() {
               )}
 
               <footer className="content-footer">
-                <span>SELF LOVE GYM · COACH DESK <b>· POWERED BY THE LAUNCH ERA</b></span>
+                <span>© 2026 SELF LOVE GYM · THE LAUNCH ERA</span>
                 <span>
-                  {'PRIVATE WORKSPACE'}{' '}
-                  {saving ? '· SAVING…' : ''}
+                  <a href="terms.html" target="_blank" rel="noopener noreferrer">{language === 'es' ? 'TÉRMINOS' : 'TERMS'}</a>
+                  {' · '}
+                  <a href="privacy.html" target="_blank" rel="noopener noreferrer">{language === 'es' ? 'PRIVACIDAD' : 'PRIVACY'}</a>
+                  {' · '}
+                  <a href="mailto:hello@thelaunchera.com">{language === 'es' ? 'AYUDA' : 'SUPPORT'}</a>
+                  {saving ? ' · SAVING…' : ''}
                 </span>
               </footer>
             </div>
