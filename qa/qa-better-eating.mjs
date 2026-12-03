@@ -17,7 +17,7 @@ if(app.includes("session.user.id"))throw new Error("Better Eating plans must rem
 requireText(app,'data-app-id="better-eating"',"Better Eating shared auth gate");
 const sharedAuth=read("public/shared/slg-free-app-auth.js");
 requireText(sharedAuth,"/functions/v1/slg-app-auth-link","shared auth-link service");
-requireText(app,"slg-free-app-auth.js?v=7","versioned shared auth asset");
+requireText(app,"slg-free-app-auth.js?v=8","versioned shared auth asset");
 requireText(sharedAuth,"COOLDOWN_KEY","per-app sign-in cooldown persistence");
 requireText(sharedAuth,"15*60*1000","server rate-limit cooldown");
 requireText(sharedAuth,"Date.now()+60000","60-second sign-in cooldown");
