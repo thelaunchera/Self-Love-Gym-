@@ -8,6 +8,7 @@ const workout = readFileSync("public/workout/index.html", "utf8");
 const workoutApp = readFileSync("public/workout/app.js", "utf8");
 const workoutWorker = readFileSync("public/workout/sw.js", "utf8");
 const emailWorker = readFileSync("supabase/functions/slg-app-email-worker/index.ts", "utf8");
+const authFunction = readFileSync("supabase/functions/slg-app-auth-link/index.ts", "utf8");
 
 new Script(auth, { filename: "slg-free-app-auth.js" });
 new Script(workoutApp, { filename: "self-love-gym-workout.js" });
@@ -35,6 +36,7 @@ assert(eating.includes("../shared/slg-free-app-auth.js?v=9"), "Better Eating mus
 assert(eating.includes('data-app-id="better-eating"'), "Better Eating must retain its own app ID");
 assert(!eating.includes("localhost:3000"), "Better Eating must not contain a localhost auth destination");
 assert(auth.includes('pattern="[0-9]{6,8}" maxlength="8" minlength="6"') && auth.includes("if(!/^\\d{6,8}$/.test(token))"), "Shared auth UI must accept Supabase six-to-eight digit codes");
+assert(authFunction.includes("/^\\\\d{6,8}$/") && authFunction.includes("providerFailure?502:422"), "OTP backend must accept Supabase code lengths and classify email-provider failures as upstream errors");
 assert(emailWorker.includes('const better=event.app_id==="better-eating"'), "Welcome email renderer must define the Better Eating brand branch in its own scope");
 assert(emailWorker.includes('const accent=better?"#35634b":"#9b365b"') && emailWorker.includes("slg_app_email_preferences") && emailWorker.includes("marketing_consent"), "Free-app emails must keep app-specific branding and consent preferences");
 assert(auth.includes("slg-auth-visual"), "Free-app sign-in must render its photo-led visual");
