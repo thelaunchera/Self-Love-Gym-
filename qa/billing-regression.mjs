@@ -46,7 +46,7 @@ assert.ok(ownedMigration.toLowerCase().includes("enable row level security") && 
 assert.ok(checkout.includes("checkoutReady=STRIPE_KEY.startsWith(\"sk_live_\")"), "Public checkout must require a LIVE Stripe key");
 assert.ok(checkout.includes('price.status==="active"&&price.billing_interval==="month"'), "Public checkout must require an active monthly price");
 assert.ok(checkout.includes("checkoutReady});"), "Public checkout config must expose readiness to the landing page");
-assert.ok(landing.includes('id="coach-desk-subscribe" type="button" disabled'), "Landing checkout button must remain disabled until config is verified");
+assert.ok(landing.includes('id="coach-checkout"') && landing.includes('coachCheckoutButton.disabled=true'), "Landing checkout must use its guarded server-created session action");
 assert.ok(!landing.includes("buy.stripe.com/"), "Public Coach Desk subscription must not fall back to a hard-coded Payment Link");
 assert.ok(authLink.includes("normalizedReturnUrl"), "Magic-link auth must normalize and validate its redirect destination");
 assert.ok(authLink.includes("actualRedirect") && authLink.includes("Supabase Auth returned the wrong app destination"), "Magic-link auth must block localhost or unapproved redirect destinations before email delivery");
