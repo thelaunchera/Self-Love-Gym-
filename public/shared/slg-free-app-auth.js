@@ -56,8 +56,9 @@
       #slg-auth-toast{position:fixed;z-index:2147483600;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(560px,calc(100vw - 28px));padding:14px 18px;border:1px solid #d7e4d8;border-radius:15px;background:#f4fbf5;color:#23452d;box-shadow:0 12px 36px rgba(0,0,0,.18);font:600 13px/1.5 system-ui,-apple-system,sans-serif;text-align:center}
       #slg-auth-toast[data-kind="error"]{border-color:#ead0d0;background:#fff5f4;color:#873b3b}
       #slg-auth-toast[hidden]{display:none}
-      #slg-account-button{position:fixed;z-index:2147482000;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));border:1px solid rgba(36,35,33,.16);background:#fffefa;color:#242321;border-radius:999px;padding:10px 15px;font:700 12px system-ui;box-shadow:0 6px 24px rgba(0,0,0,.13)}
-      #slg-account-panel{position:fixed;z-index:2147482500;right:max(14px,env(safe-area-inset-right));bottom:max(68px,calc(env(safe-area-inset-bottom) + 64px));width:min(340px,calc(100vw - 28px));padding:18px;background:#fffefa;color:#242321;border:1px solid #e8e0dc;border-radius:18px;box-shadow:0 16px 48px rgba(0,0,0,.2);font:500 13px/1.5 system-ui,-apple-system,sans-serif}
+      #slg-account-button{position:static;flex:0 0 auto;border:1px solid rgba(36,35,33,.16);background:#fffefa;color:#242321;border-radius:999px;padding:10px 15px;font:700 12px system-ui;box-shadow:0 6px 24px rgba(0,0,0,.13)}
+      #slg-account-panel{position:fixed;z-index:2147482500;right:max(14px,env(safe-area-inset-right));top:max(76px,calc(env(safe-area-inset-top) + 60px));max-height:calc(100dvh - 100px);overflow:auto;width:min(340px,calc(100vw - 28px));padding:18px;background:#fffefa;color:#242321;border:1px solid #e8e0dc;border-radius:18px;box-shadow:0 16px 48px rgba(0,0,0,.2);font:500 13px/1.5 system-ui,-apple-system,sans-serif}
+      @media(max-width:600px){.top-right:has(#slg-account-button) .free-label{display:none}.top-right:has(#slg-account-button),.topbar-right:has(#slg-account-button){flex-wrap:wrap;justify-content:flex-end}#slg-account-button{padding:8px 10px;box-shadow:none;white-space:nowrap}}
       #slg-account-panel p{margin:0 0 10px;color:#6e6863;overflow-wrap:anywhere}
       #slg-account-panel label{display:flex;gap:10px;align-items:flex-start;margin:14px 0;color:#3e3935}
       #slg-account-panel input{width:18px;height:18px;flex:0 0 18px;accent-color:#8d596d}
@@ -153,7 +154,7 @@
   }
   function hideGate(signedIn){const overlay=state.root?.querySelector("#slg-auth-overlay");if(overlay)overlay.hidden=!!signedIn;if(signedIn)renderAccount();else removeAccount();}
   function removeAccount(){state.account?.remove();state.account=null;document.getElementById("slg-account-button")?.remove();document.getElementById("slg-account-panel")?.remove();}
-  function renderAccount(){if(!state.session)return;if(!state.account){const btn=document.createElement("button");btn.id="slg-account-button";btn.type="button";btn.addEventListener("click",()=>togglePanel());document.body.append(btn);state.account=btn;}state.account.textContent=t("account");if(state.accountOpen)togglePanel(true);}
+  function renderAccount(){if(!state.session)return;if(!state.account){const btn=document.createElement("button");btn.id="slg-account-button";btn.type="button";btn.addEventListener("click",()=>togglePanel());state.account=btn;}const host=document.querySelector(".top-right,.topbar-right")||document.querySelector("main#app");if(host&&!host.contains(state.account)){host.append(state.account);}state.account.textContent=t("account");if(state.accountOpen)togglePanel(true);}
   function togglePanel(force){
     if(!state.session)return;const existing=document.getElementById("slg-account-panel");if(existing&&!force){existing.remove();state.accountOpen=false;return;}existing?.remove();state.accountOpen=true;
     const panel=document.createElement("section");panel.id="slg-account-panel";const checked=!!state.prefs.marketingConsent;
@@ -168,7 +169,7 @@
     state.client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{...(new URLSearchParams(location.search).get("studio")==="1"?{storageKey:"slg-studio-owner-v1"}:{}),persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"implicit"}});
     state.client.auth.onAuthStateChange((event,session)=>{if(event==="SIGNED_OUT"){state.session=null;state.handledUser="";state.paywall=false;hideGate(false);return;}if(session&&(event==="SIGNED_IN"||event==="INITIAL_SESSION"))setTimeout(()=>handleSession(session),0);});
     const {data}=await state.client.auth.getSession();if(data?.session)await handleSession(data.session);else hideGate(false);
-    new MutationObserver(()=>{if(state.root&&!state.session)renderGate();if(state.account)state.account.textContent=t("account");}).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
+    new MutationObserver(()=>{if(state.root&&!state.session)renderGate();if(state.account){const host=document.querySelector(".top-right,.topbar-right")||document.querySelector("main#app");if(host&&!host.contains(state.account))host.append(state.account);state.account.textContent=t("account");}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["lang"]});
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start,{once:true});else start();
 })();
