@@ -16,7 +16,7 @@ try {
   for (let i = 0; i < 50; i++) {
     if (server.exitCode !== null) throw new Error('Preview server exited: ' + logs);
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/?demo=1`);
+      const response = await fetch(`http://127.0.0.1:${port}/apps/self-love-gym/?demo=1`);
       if (response.ok) { available = true; break; }
     } catch {}
     await sleep(250);
@@ -26,7 +26,7 @@ try {
   const loginPage = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const loginErrors = [];
   loginPage.on('pageerror', error => loginErrors.push(error.message));
-  await loginPage.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
+  await loginPage.goto(`http://127.0.0.1:${port}/apps/self-love-gym/`, { waitUntil: 'domcontentloaded' });
   await loginPage.locator('input[type="email"]').waitFor({ state: 'visible', timeout: 12000 });
   assert.equal(await loginPage.locator('[role="alert"]').count(), 0, 'Signed-out visitor must not see an Auth session missing error');
   await loginPage.getByRole('button', { name: /Forgot your password/i }).waitFor({ state: 'visible' });
@@ -37,7 +37,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`http://127.0.0.1:${port}/?demo=1`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://127.0.0.1:${port}/apps/self-love-gym/?demo=1`, { waitUntil: 'domcontentloaded' });
   await page.locator('.bottom-nav').waitFor({ state: 'visible', timeout: 12000 });
   await page.screenshot({ path: 'qa-screenshots/self-love-gym-iphone-390.png', fullPage: true });
   assert.equal(await page.locator('.bottom-nav button').count(), 5, 'Five mobile navigation tabs');
@@ -99,7 +99,7 @@ try {
   const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const desktopErrors = [];
   desktop.on('pageerror', error => desktopErrors.push(error.message));
-  await desktop.goto(`http://127.0.0.1:${port}/?demo=1`, { waitUntil: 'domcontentloaded' });
+  await desktop.goto(`http://127.0.0.1:${port}/apps/self-love-gym/?demo=1`, { waitUntil: 'domcontentloaded' });
   await desktop.locator('.sidebar').waitFor({ state: 'visible', timeout: 12000 });
   await desktop.screenshot({ path: 'qa-screenshots/self-love-gym-desktop-1440.png', fullPage: true });
   assert.equal(await desktop.locator('.side-nav button').count(), await desktop.locator('.sidebar .nav-item').count(), 'Desktop sidebar navigation renders');
