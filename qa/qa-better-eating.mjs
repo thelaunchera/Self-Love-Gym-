@@ -35,7 +35,7 @@ requireText(landing,"I agree to receive the free app access link at this email a
 requireText(landing,'id="slg-freebie-form"',"existing free workout access form");
 requireText(landing,'href="https://thelaunchera.com/apps/self-love-gym/"',"existing Coach Desk destination");
 requireText(studio,"Better Eating · FREE","Studio product card");
-requireText(studio,'href="https://app.thelaunchera.com/self-love-gym/" target="_blank" rel="noopener">Open free app</a>',"correct workout app destination");
+requireText(studio,'href="/workout/" target="_blank" rel="noopener">Open free app</a>',"correct workout app destination");
 for(const id of ["be-mode","be-price","be-billing","be-save-settings"])requireText(studio,'id="'+id+'"',"Studio pricing control");
 requireText(studio,'from("slg_product_settings")',"Studio pricing persistence");
 requireText(studio,"does not activate checkout","checkout safety note");
