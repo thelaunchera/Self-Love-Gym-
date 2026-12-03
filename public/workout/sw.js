@@ -1,8 +1,8 @@
 const CACHE_PREFIX='self-love-gym-';
-const CACHE=CACHE_PREFIX+'v17';
+const CACHE='self-love-gym-v18';
 const ASSETS=[
   './','./index.html','./style.css?v=7','./presentation.css?v=9','./app.js?v=16','./manifest.webmanifest',
-  './icon.svg','./icon-192.png','./icon-512.png','./greeting-3d.webp',
+  '../shared/slg-free-app-auth.js?v=7','../vendor/supabase.js?v=2.117.2','./icon.svg','./icon-192.png','./icon-512.png','./greeting-3d.webp',
   './assets/moves/march.webp','./assets/moves/chair-stand.webp','./assets/moves/wall-pushup.webp','./assets/moves/side-step.webp',
   './assets/moves/calf-raise.webp','./assets/moves/knee-lift.webp','./assets/moves/breathing.webp','./assets/moves/shoulder-roll.webp',
   './assets/moves/side-reach.webp','./assets/moves/torso-turn.webp','./assets/moves/ankle-circle.webp','./assets/moves/hip-hinge.webp',
