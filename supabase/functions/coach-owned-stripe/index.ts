@@ -2,7 +2,7 @@ const PROJECT = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const ENCRYPTION_KEY = Deno.env.get("COACH_STRIPE_ENCRYPTION_KEY") ?? "";
 const LIVE_ENABLED = Deno.env.get("COACH_STRIPE_LIVE_ENABLED") === "true";
-const ALLOWED = new Set(["https://thelaunchera.com","https://www.thelaunchera.com","https://app.thelaunchera.com","http://localhost:5173"]);
+const ALLOWED = new Set(["https://gym.thelaunchera.com","https://thelaunchera.com","https://www.thelaunchera.com","https://app.thelaunchera.com","http://localhost:5173"]);
 const cors = (req:Request) => { const origin=req.headers.get("origin")??""; return {"Access-Control-Allow-Origin":ALLOWED.has(origin)?origin:"https://thelaunchera.com","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Vary":"Origin"}; };
 const json=(req:Request,body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors(req),"Content-Type":"application/json","Cache-Control":"no-store"}});
 const b64=(bytes:Uint8Array)=>btoa(String.fromCharCode(...bytes));
