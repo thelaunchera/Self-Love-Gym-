@@ -1926,7 +1926,7 @@ function App() {
         )}
       </main>
 
-      {moreOpen && <div className="more-menu" role="menu" aria-label={language === 'es' ? 'Otras secciones' : 'More sections'}>{nav.filter(item => ['Sessions', 'Workouts', 'Video Calls', 'Memberships', 'Messages', 'Check-ins', 'Settings'].includes(item.name)).map(({ name, Icon }) => <button key={name} role="menuitem" onClick={() => navigate(name)}><Icon size={18} />{language === 'es' ? ({ Sessions: 'Sesiones', Memberships: 'Membresías', Messages: 'Mensajes', 'Check-ins': 'Seguimientos', Settings: 'Ajustes' } as Record<string, string>)[name] : name}</button>)}</div>}
+      {moreOpen && <div className="more-menu" role="menu" aria-label={language === 'es' ? 'Otras secciones' : 'More sections'}>{nav.filter(item => ['Sessions', 'Workouts', 'Video Calls', 'Memberships', 'Messages', 'Check-ins', 'Settings'].includes(item.name)).map(({ name, Icon }) => <button key={name} role="menuitem" onClick={() => navigate(name)}><Icon size={18} />{language === 'es' ? ({ Sessions: 'Sesiones', Workouts: 'Rutinas', 'Video Calls': 'Videollamadas', Memberships: 'Membresías', Messages: 'Mensajes', 'Check-ins': 'Seguimientos', Settings: 'Ajustes' } as Record<string, string>)[name] : name}</button>)}</div>}
       <nav className="bottom-nav" aria-label="Mobile navigation">
         {nav.filter(item => ['Overview', 'Clients', 'Calendar', 'Payments'].includes(item.name)).map(({ name, Icon }) => (
           <button
