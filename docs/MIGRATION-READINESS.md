@@ -95,3 +95,11 @@ Required before any fresh-project reconstruction: recover the original migration
 ## Important repository metadata discrepancy
 
 GitHub repository metadata currently reports this repository as **public**, while the original README says it should be kept private. This audit did not change visibility because that may affect GitHub Pages and requires an explicit owner decision. Confirm the intended visibility before publishing sensitive owner-only source or deleting the legacy copies.
+
+
+## 2026-12-03 follow-up corrections
+
+- Updated live `slg_product_settings.app_url` values: Better Eating now returns to `https://gym.thelaunchera.com/eating/`; Workout now returns to `https://gym.thelaunchera.com/workout/`. Both remain published, free and email-authenticated. Read-back confirmed the new values.
+- Corrected Workout canonical, Open Graph and structured-data URL metadata to identify `/workout/` rather than the marketing landing page; added a regression assertion in `qa/qa-free-app-auth.mjs`.
+- Corrected Stripe Connect onboarding `APP_URL` and CORS allowlist to use `gym.thelaunchera.com`, while retaining legacy TLE origins temporarily for backward compatibility. Deployed `coach-stripe-connect` as version 9. No Stripe account onboarding or payment was initiated.
+- CI run `47189198222` passed all static, auth, Better Eating, billing, Studio route and iPhone/desktop browser smoke tests for commit `29b05b14fb2dc592d47b6ceb9834c5f7e541cbe1`. The Pages build job also succeeded; its deploy job was queued at the last check. The newer Stripe Connect source commit CI was still running at the last check.
