@@ -447,6 +447,19 @@ body{background:var(--canvas);color:var(--ink)}
 @media(max-width:760px){.hero-image{height:auto;min-height:0}.hero-image img{height:auto;max-height:none}.feature-image,.coach .feature-image,.contact-image{height:auto;min-height:0}}
 </style>
 <style>#coach-checkout.btn{background:#8e123f!important;border-color:#8e123f!important;color:#fff!important}#coach-checkout.btn:disabled{opacity:.7;cursor:wait}</style>
+<style id="slg-tablet-photo-layout">
+@media (min-width:761px) and (max-width:1180px){
+.hero{grid-template-columns:minmax(0,1fr);width:calc(100% - 48px)}
+.hero-content{grid-column:1;grid-row:1;padding:32px 40px}
+.hero .intro{max-width:720px}
+.hero .actions{max-width:none}
+.hero-image{grid-column:1;grid-row:2;min-height:0;height:auto;width:100%}
+.hero-image img{width:100%;height:auto;max-height:none;object-fit:contain}
+#free-app .feature,#better-eating .feature,#coach .feature{grid-template-columns:minmax(0,1fr);gap:24px}
+#free-app .feature-content,#better-eating .feature-content,#coach .feature-content{order:1}
+#free-app .feature-image,#better-eating .feature-image,#coach .feature-image{order:2;width:100%;height:auto;max-height:none;object-fit:contain}
+}
+</style>
 </head>
 <body>
 <a class="skip" href="#main" data-en="Skip to content" data-es="Ir al contenido">Skip to content</a>
