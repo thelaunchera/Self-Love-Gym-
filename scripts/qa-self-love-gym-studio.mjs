@@ -12,13 +12,11 @@ for (const [label, pattern] of [
   ["Better Eating link", /https:\/\/gym\.thelaunchera\.com\/eating\//],
   ["owner-only pricing panel", /id="slg-product-pricing"/],
   ["Coach Desk live pricing panel", /id="slg-coach-desk-pricing"/],
-  ["owner-only Coach Desk payment monitoring navigation", /data-page="payments"/],
-  ["private Stripe payment monitoring panel", /id="page-payments"/],
-  ["Stripe webhook health section", /stripe-events-list/],
   ["Better Eating product card", /Better Eating · FREE/],
   ["admin-only Supabase table access", /slg_product_settings/],
   ["price change scope note", /Price changes apply to new subscriptions/],
 ]) assert.match(html, pattern, label);
+assert.doesNotMatch(html, /data-page="payments"|id="page-payments"|stripe-events-list/, "Private Studio must not expose coach payment administration or webhook monitoring");
 assert.match(studioBilling, /action==="get_coach_payments"/, "Studio billing endpoint must expose owner-only Stripe monitoring");
 assert.ok(!studioBilling.includes("api_key_ciphertext") && !studioBilling.includes("webhook_secret_ciphertext"), "Studio endpoint must never return encrypted coach credentials");
 const productFile = file.replace(/index\.html$/, "../studio-products.json");
