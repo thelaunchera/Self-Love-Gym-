@@ -1707,3 +1707,16 @@ input, select, textarea { font-size:16px; }
   .membership-actions { display:flex; flex-wrap:wrap; gap:7px; }
   .membership-actions button, .membership-actions a { min-height:40px; }
 }
+
+/* Compact mobile authentication; preserve zoom accessibility. */
+.slg-login-shell{align-items:start!important;justify-items:center!important;padding: max(12px,env(safe-area-inset-top)) 12px max(16px,env(safe-area-inset-bottom))!important;min-height:100dvh!important}
+.slg-login-panel{padding:20px!important;box-shadow:none!important;border-radius:22px!important;min-width:0;animation:none!important}
+.slg-login-panel .brand-mark{display:flex;margin:0 auto 8px!important;background:transparent;width:48px;height:48px}
+.slg-login-panel h1{font-size:26px!important;line-height:1.15!important;margin:8px 0!important}
+.slg-login-panel p{margin:6px 0!important;font-size:14px;line-height:1.4}
+.slg-login-panel .language-switch{margin:12px 0!important}
+.slg-login-panel .language-switch button{min-height:40px;padding:8px 14px!important}
+.slg-login-panel form{gap:8px!important}
+.slg-login-panel input{font-size:16px!important;min-height:46px;box-sizing:border-box}
+.slg-login-panel button{touch-action:manipulation;min-height:44px;box-shadow:none!important}
+.slg-login-panel form+div{gap:4px!important;margin:10px 0!important}
