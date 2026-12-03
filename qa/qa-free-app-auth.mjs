@@ -63,3 +63,8 @@ assert(account.includes("verifyOtp({email:pendingEmail,token,type:verificationTy
 assert(!account.includes("signInWithOtp"), "Better Eating account must not send a separate magic-link email");
 assert(account.includes("font:16px/1.5 system-ui"), "Better Eating account email input must not trigger iPhone Safari auto-zoom");
 console.log("Free-app auth QA passed: shared OTP endpoint, rate-limit cooldowns, migrated Workout PWA, Better Eating identity and account OTP flow, and JavaScript syntax.");
+
+const reminderScript=readFileSync("public/shared/slg-free-notifications.js","utf8");
+new Script(reminderScript,{filename:"slg-free-notifications.js"});
+for(const page of [workout,eating])assert(page.includes("../shared/slg-free-notifications.js?v=1"),"Both free apps must load notification center");
+assert(workoutWorker.includes("../shared/slg-free-notifications.js?v=1"),"Workout caches reminder center offline");
