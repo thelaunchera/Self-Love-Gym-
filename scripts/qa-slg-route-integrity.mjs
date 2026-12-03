@@ -62,8 +62,8 @@ assert(read("public/workout/sw.js").includes("./assets/moves/wall-pushup.webp"),
 assert(read("public/self-love-gym/free-app/index.html").includes("/workout/"), "Free-app access handoff must open the migrated workout app.");
 const landing = read("public/self-love-gym/index.html");
 for (const route of [
-  'href="https://thelaunchera.com/eating/"',
-  'href="https://thelaunchera.com/apps/self-love-gym/"',
+  'href="https://gym.thelaunchera.com/eating/"',
+  'href="https://gym.thelaunchera.com/apps/self-love-gym/"',
   'id="slg-freebie-form"',
   'id="coach-checkout"',
   "/functions/v1/slg-coach-desk-checkout",

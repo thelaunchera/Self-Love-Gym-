@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 const PROJECT=Deno.env.get("SUPABASE_URL")??"",SERVICE_KEY=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
-const ALLOWED=new Set(["https://thelaunchera.com","https://www.thelaunchera.com","https://app.thelaunchera.com"]);
+const ALLOWED=new Set(["https://gym.thelaunchera.com","https://thelaunchera.com","https://www.thelaunchera.com","https://app.thelaunchera.com"]);
 const cors=(origin:string|null)=>({"Access-Control-Allow-Origin":origin&&ALLOWED.has(origin)?origin:"https://thelaunchera.com","Access-Control-Allow-Headers":"content-type, apikey, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Vary":"Origin"});
 const json=(body:unknown,status=200,origin:string|null=null)=>new Response(JSON.stringify(body),{status,headers:{...cors(origin),"Content-Type":"application/json","Cache-Control":"no-store"}});
 async function db(path:string,init:RequestInit={}) {
@@ -58,7 +58,7 @@ Deno.serve(async(req:Request)=>{
   }
   const emailOtp=String(link.email_otp??"").trim();
   const verificationType=String(link.verification_type??type);
-  if(!/^\d{6}$/.test(emailOtp)||!["signup","magiclink"].includes(verificationType))throw new Error("Supabase Auth did not return a valid six-digit email code.");
+  if(!/^\d{6}$/.test(emailOtp)||!["signup","magiclink"].includes(verificationType)){ console.warn("SLG OTP format diagnostic", JSON.stringify({otpLength:emailOtp.length,otpNumeric:/^\d+$/.test(emailOtp),verificationType:["signup","magiclink","email","invite","recovery","email_change"].includes(verificationType)?verificationType:"other",hasNestedProperties:!!link.properties})); throw new Error("Supabase Auth did not return a valid six-digit email code."); }
   const refreshedUsers=await db("rpc/slg_app_auth_user_lookup",{method:"POST",body:JSON.stringify({p_email:email})});
   const refreshed=Array.isArray(refreshedUsers)?refreshedUsers[0]:null;
   const userId=String(link.user?.id??existing?.user_id??refreshed?.user_id??"");
@@ -74,7 +74,7 @@ Deno.serve(async(req:Request)=>{
   }
   const hook=await db("rpc/slg_app_email_make_webhook_url",{method:"POST",body:"{}"});
   if(typeof hook!=="string"||!hook.startsWith("https://hook.us2.make.com/"))throw new Error("The email delivery route is not configured.");
-  const unsubscribeUrl=prefs?.unsubscribe_token?"https://thelaunchera.com/email-preferences/?token="+encodeURIComponent(String(prefs.unsubscribe_token)):"https://thelaunchera.com/email-preferences/";
+  const unsubscribeUrl=prefs?.unsubscribe_token?"https://gym.thelaunchera.com/email-preferences/?token="+encodeURIComponent(String(prefs.unsubscribe_token)):"https://gym.thelaunchera.com/email-preferences/";
   const subject=locale==="es"?"Tu código para entrar a "+app.name:"Your sign-in code for "+app.name;
   const title=locale==="es"?"Entra a tu espacio.":"Sign in to your space.";
   const intro=locale==="es"?"Escribe este código de seis dígitos en la aplicación para confirmar tu correo y entrar de forma segura. No compartas este código.":"Enter this six-digit code in the app to confirm your email and sign in securely. Do not share this code.";

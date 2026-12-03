@@ -1,12 +1,12 @@
 const PROJECT = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const APP_URL = "https://thelaunchera.com/apps/self-love-gym/";
+const APP_URL = "https://gym.thelaunchera.com/apps/self-love-gym/";
 const GOOGLE_CLIENT_ID = Deno.env.get("GOOGLE_CLIENT_ID") ?? "";
 const GOOGLE_CLIENT_SECRET = Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "";
 const MICROSOFT_CLIENT_ID = Deno.env.get("MICROSOFT_CLIENT_ID") ?? "";
 const MICROSOFT_CLIENT_SECRET = Deno.env.get("MICROSOFT_CLIENT_SECRET") ?? "";
 const TOKEN_KEY = Deno.env.get("SLG_EMAIL_TOKEN_ENCRYPTION_KEY") ?? "";
-const ALLOWED = new Set(["https://thelaunchera.com", "https://www.thelaunchera.com", "http://localhost:5173"]);
+const ALLOWED = new Set(["https://gym.thelaunchera.com","https://thelaunchera.com", "https://www.thelaunchera.com", "http://localhost:5173"]);
 type Provider = "google" | "microsoft";
 type Account = { coach_id:string; provider:Provider; email:string; refresh_token_encrypted:string; grant_status:string };
 const cors = (req:Request) => {
