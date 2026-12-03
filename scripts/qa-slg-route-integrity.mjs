@@ -91,13 +91,13 @@ const studio = read("public/self-love-gym/studio/index.html");
 assert(studio.includes("Coach Desk · $4.99") && studio.includes("Better Eating · FREE"), "Private Studio must retain its product and pricing controls.");
 const eating = read("public/eating/index.html");
 assert(eating.includes('data-app-id="better-eating"'), "Better Eating must retain its separate app identity.");
-assert(eating.includes("../shared/slg-free-app-auth.js?v=6"), "Better Eating must load the shared versioned sign-in flow.");
+assert(eating.includes("../shared/slg-free-app-auth.js?v=7"), "Better Eating must load the shared versioned sign-in flow.");
 assert(!/stripe|checkout/i.test(eating), "Better Eating must remain a free app without checkout code.");
 
 const sharedAuth = read("public/shared/slg-free-app-auth.js");
 assert(sharedAuth.includes("/functions/v1/slg-app-auth-link"), "Free apps must use the dedicated email authentication service.");
 assert(!sharedAuth.includes("signInWithOtp("), "Free apps must not bypass the shared email sender.");
-assert(sharedAuth.includes("marketingConsent") && sharedAuth.includes("followups_enabled"), "Email follow-ups must remain consent-gated.");
+assert(sharedAuth.includes('action:"register",marketingConsent:consent') && sharedAuth.includes('PENDING_KEY)==="1"'), "Email follow-ups must remain consent-gated.");
 const appEmail = read("supabase/functions/slg-app-email/index.ts");
 const worker = read("supabase/functions/slg-app-email-worker/index.ts");
 assert(appEmail.includes("marketing_consent") && appEmail.includes("followups_enabled"), "Email event creation must preserve marketing consent.");
