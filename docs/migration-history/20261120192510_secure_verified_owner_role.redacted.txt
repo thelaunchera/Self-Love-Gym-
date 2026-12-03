@@ -1,0 +1,25 @@
+# Restricted historical migration
+
+The owner-role migration (20261120192510) is preserved here as a redacted reference, not executable migration SQL. Its original is retained in production's Supabase migration history. Do not apply this file or substitute an arbitrary email. An authorized operator must retrieve the original from the protected database history before any reconstruction. Production ownership has not been changed.
+
+create table public.app_admins (
+ user_id uuid primary key references auth.users(id) on delete cascade,
+ created_at timestamptz not null default now()
+);
+alter table public.app_admins enable row level security;
+revoke all on public.app_admins from anon;
+grant select on public.app_admins to authenticated;
+create policy "Admins can read their own role" on public.app_admins for select to authenticated using ((select auth.uid()) = user_id);
+create or replace function public.assign_self_love_gym_owner()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+ if lower(new.email) = 'OWNER_EMAIL_REDACTED' and new.email_confirmed_at is not null then
+   insert into public.app_admins(user_id) values (new.id) on conflict do nothing;
+ end if;
+ return new;
+end;
+$$;
+create trigger self_love_gym_owner_signup
+after insert or update of email_confirmed_at on auth.users
+for each row execute function public.assign_self_love_gym_owner();
+revoke all on function public.assign_self_love_gym_owner() from public, anon, authenticated;

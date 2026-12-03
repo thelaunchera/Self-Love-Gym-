@@ -153,3 +153,8 @@ GitHub repository metadata currently reports this repository as **public**, whil
 2. Add `SLG_BILLING_STRIPE_SECRET_KEY` to the Gym Supabase Edge Function Secrets using the existing live Stripe secret; then verify checkout configuration without creating a charge.
 3. Confirm the latest CI/Pages run after the OTP QA changes, then complete public click-through and auth callback testing.
 4. Keep all legacy Gym copies in place until those gates pass and Pop & Peel isolation is re-confirmed. No old-repo code, Supabase data, secrets, Stripe objects or Make scenarios were deleted or reset during this audit.
+
+
+## 2026-12-03 historical source recovery
+
+Recovered 32 original missing SQL migrations from production migration history. 46 of 47 applied migrations now have corresponding source files by name; historical filename timestamp discrepancies remain. The remaining owner-role migration is preserved as a redacted, non-executable reference in docs/migration-history; its exact original stays in restricted production history. No migrations were reapplied. Do not rebuild or reset production from this repository until the owner bootstrap and version mapping are independently verified. The coach automation migration generates its token dynamically; no token value was copied.
