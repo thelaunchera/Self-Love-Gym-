@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   Activity,
+  Dumbbell,
+  Video,
   ArrowDownToLine,
   ArrowRight,
   CalendarDays,
@@ -91,7 +93,11 @@ type CheckIn = {
   energy: string;
   note: string;
 };
+type WorkoutAssignment = { id: string; title: string; details: string; target: string; createdAt: string };
+type VideoInvite = { id: string; title: string; date: string; time: string; duration: number; link: string; target: string; createdAt: string };
 type Workspace = {
+  workouts: WorkoutAssignment[];
+  videoInvites: VideoInvite[];
   clients: Client[];
   sessions: Session[];
   payments: Payment[];
@@ -101,7 +107,7 @@ type Workspace = {
   revision: number;
 };
 type Account = { userId: string; name?: string; email?: string };
-type Section = 'Overview' | 'Clients' | 'Calendar' | 'Sessions' | 'Memberships' | 'Payments' | 'Messages' | 'Check-ins' | 'Settings';
+type Section = 'Overview' | 'Clients' | 'Calendar' | 'Sessions' | 'Workouts' | 'Video Calls' | 'Memberships' | 'Payments' | 'Messages' | 'Check-ins' | 'Settings';
 type Kind = 'client' | 'session' | 'payment' | 'checkin' | 'membership' | 'reminder';
 
 const localDateKey = (value: Date) => [value.getFullYear(), String(value.getMonth() + 1).padStart(2, '0'), String(value.getDate()).padStart(2, '0')].join('-');
@@ -138,6 +144,8 @@ const prettyDate = (date: string, language: Language = 'en') =>
 
 const sample: Workspace = {
   revision: 0,
+  workouts: [{ id: 'demo-workout-1', title: 'Full-body at-home session', details: 'Warm-up 5 min · Squats 3×12 · Wall push-ups 3×10 · Glute bridges 3×15 · Stretch 5 min', target: 'demo-maya', createdAt: new Date().toISOString() }],
+  videoInvites: [{ id: 'demo-call-1', title: 'Weekly coaching check-in', date: shifted(1), time: '10:00', duration: 30, link: 'https://meet.google.com/abc-defg-hij', target: 'group', createdAt: new Date().toISOString() }],
   clients: [
     {
       id: 'demo-maya',
@@ -259,7 +267,7 @@ const sample: Workspace = {
 };
 
 function withDefaults(value: Workspace): Workspace {
-  return { ...value, memberships: value.memberships ?? [], reminders: value.reminders ?? [] };
+  return { ...value, workouts: value.workouts ?? [], videoInvites: value.videoInvites ?? [], memberships: value.memberships ?? [], reminders: value.reminders ?? [] };
 }
 
 function loadDemo(): Workspace {
@@ -276,6 +284,8 @@ const nav: { name: Section; Icon: typeof LayoutDashboard }[] = [
   { name: 'Clients', Icon: UsersRound },
   { name: 'Calendar', Icon: CalendarDays },
   { name: 'Sessions', Icon: Clock3 },
+  { name: 'Workouts', Icon: Dumbbell },
+  { name: 'Video Calls', Icon: Video },
   { name: 'Memberships', Icon: CreditCard },
   { name: 'Payments', Icon: CircleDollarSign },
   { name: 'Messages', Icon: MessageCircle },
@@ -349,6 +359,16 @@ function App() {
   const [language, setLanguage] = useState<Language>(() => localStorage.getItem('selflovegym-language') === 'es' ? 'es' : 'en');
   const [moreOpen, setMoreOpen] = useState(false);
   const [copiedPaymentLink, setCopiedPaymentLink] = useState<string | null>(null);
+  const [workoutTitle, setWorkoutTitle] = useState('');
+  const [workoutDetails, setWorkoutDetails] = useState('');
+  const [workoutTarget, setWorkoutTarget] = useState('group');
+  const [callTitle, setCallTitle] = useState('');
+  const [callDate, setCallDate] = useState(today());
+  const [callTime, setCallTime] = useState('10:00');
+  const [callDuration, setCallDuration] = useState('30');
+  const [callLink, setCallLink] = useState('');
+  const [callTarget, setCallTarget] = useState('group');
+  const [activityNotice, setActivityNotice] = useState('');
   const [visitStatuses, setVisitStatuses] = useState<VisitStatus[]>([]);
   const [visitUrls, setVisitUrls] = useState<Record<string, string>>({});
   const [visitBusy, setVisitBusy] = useState<string | null>(null);
@@ -407,7 +427,7 @@ function App() {
         try { setVisitStatuses(await visitConfirmation.list()); } catch { setVisitStatuses([]); }
       } else {
         setAccount(null);
-        setWorkspace(withDefaults({ revision: 0, clients: [], sessions: [], payments: [], checkins: [], memberships: [], reminders: [] }));
+        setWorkspace(withDefaults({ revision: 0, clients: [], sessions: [], payments: [], checkins: [], memberships: [], reminders: [], workouts: [], videoInvites: [] }));
         setMode('demo');
       }
     } catch (cause) {
@@ -1456,6 +1476,35 @@ function App() {
                 </>
               )}
 
+              {section === 'Workouts' && (
+                <section className="panel list-panel">
+                  <div className="list-toolbar"><div><span className="eyebrow">{language === 'es' ? 'ENTRENAMIENTO EN CASA' : 'AT-HOME TRAINING'}</span><h2>{language === 'es' ? 'Rutinas para tus clientes' : 'Client workouts'}</h2></div><span className="badge green">{workspace.workouts.length} {language === 'es' ? 'rutinas' : 'workouts'}</span></div>
+                  <form className="coach-extra-form" onSubmit={async event => { event.preventDefault(); const item: WorkoutAssignment = { id: uid(), title: workoutTitle.trim(), details: workoutDetails.trim(), target: workoutTarget, createdAt: new Date().toISOString() }; if (!item.title || !item.details) return; if (await save({ ...workspace, workouts: [item, ...workspace.workouts] })) { setWorkoutTitle(''); setWorkoutDetails(''); setActivityNotice(language === 'es' ? 'Rutina guardada.' : 'Workout saved.'); } }}>
+                    <label>{language === 'es' ? 'Nombre de la rutina' : 'Workout name'}<input required maxLength={90} value={workoutTitle} onChange={e => setWorkoutTitle(e.target.value)} placeholder={language === 'es' ? 'Ej. Fuerza en casa · 25 min' : 'e.g. At-home strength · 25 min'} /></label>
+                    <label>{language === 'es' ? 'Ejercicios e instrucciones' : 'Exercises and instructions'}<textarea required rows={4} maxLength={3000} value={workoutDetails} onChange={e => setWorkoutDetails(e.target.value)} placeholder={language === 'es' ? 'Series, repeticiones, descansos y modificaciones…' : 'Sets, reps, rest and modifications…'} /></label>
+                    <label>{language === 'es' ? 'Asignar a' : 'Assign to'}<select value={workoutTarget} onChange={e => setWorkoutTarget(e.target.value)}><option value="group">{language === 'es' ? 'Todos los clientes activos' : 'All active clients'}</option>{workspace.clients.filter(c => c.status === 'Active').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+                    <button className="primary-button" type="submit"><Send size={16}/>{language === 'es' ? 'Guardar rutina' : 'Save workout'}</button>
+                  </form>
+                  {activityNotice && <p role="status" className="form-hint">{activityNotice}</p>}
+                  <div className="coach-extra-list">{workspace.workouts.map(item => { const recipients = item.target === 'group' ? workspace.clients.filter(c => c.status === 'Active') : workspace.clients.filter(c => c.id === item.target); const emails = recipients.map(c => c.email).filter(Boolean); return <article className="coach-extra-card" key={item.id}><div><strong>{item.title}</strong><small>{item.target === 'group' ? (language === 'es' ? 'Grupo · clientes activos' : 'Group · active clients') : recipients[0]?.name ?? 'Client'}</small><p>{item.details}</p></div><button type="button" className="secondary-button" disabled={!emails.length} onClick={() => { window.location.href = 'mailto:' + emails.join(',') + '?subject=' + encodeURIComponent(item.title) + '&body=' + encodeURIComponent(item.details); }}>{language === 'es' ? 'Preparar envío' : 'Prepare email'}</button></article>; })}{!workspace.workouts.length && <p className="empty-mini">{language === 'es' ? 'Crea tu primera rutina.' : 'Create your first workout.'}</p>}</div>
+                </section>
+              )}
+
+              {section === 'Video Calls' && (
+                <section className="panel list-panel">
+                  <div className="list-toolbar"><div><span className="eyebrow">{language === 'es' ? 'SESIONES EN VIVO' : 'LIVE SESSIONS'}</span><h2>{language === 'es' ? 'Videollamadas' : 'Video calls'}</h2></div><span className="badge green">{workspace.videoInvites.length} {language === 'es' ? 'programadas' : 'scheduled'}</span></div>
+                  <form className="coach-extra-form" onSubmit={async event => { event.preventDefault(); let url: URL; try { url = new URL(callLink); } catch { setActivityNotice(language === 'es' ? 'Añade un enlace válido de Google Meet o Zoom.' : 'Add a valid Google Meet or Zoom link.'); return; } if (url.protocol !== 'https:' || !/(meet\.google\.com|zoom\.us)$/.test(url.hostname)) { setActivityNotice(language === 'es' ? 'Usa un enlace HTTPS de Google Meet o Zoom.' : 'Use an HTTPS Google Meet or Zoom link.'); return; } const item: VideoInvite = { id: uid(), title: callTitle.trim(), date: callDate, time: callTime, duration: Number(callDuration), link: url.toString(), target: callTarget, createdAt: new Date().toISOString() }; if (!item.title) return; if (await save({ ...workspace, videoInvites: [item, ...workspace.videoInvites] })) { setCallTitle(''); setCallLink(''); setActivityNotice(language === 'es' ? 'Videollamada guardada.' : 'Video call saved.'); } }}>
+                    <label>{language === 'es' ? 'Nombre de la sesión' : 'Session name'}<input required maxLength={90} value={callTitle} onChange={e => setCallTitle(e.target.value)} placeholder={language === 'es' ? 'Ej. Seguimiento semanal' : 'e.g. Weekly check-in'} /></label>
+                    <div className="form-grid"><label>{language === 'es' ? 'Fecha' : 'Date'}<input type="date" required value={callDate} onChange={e => setCallDate(e.target.value)} /></label><label>{language === 'es' ? 'Hora' : 'Time'}<input type="time" required value={callTime} onChange={e => setCallTime(e.target.value)} /></label></div>
+                    <div className="form-grid"><label>{language === 'es' ? 'Duración' : 'Duration'}<select value={callDuration} onChange={e => setCallDuration(e.target.value)}><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label><label>{language === 'es' ? 'Invitar a' : 'Invite'}<select value={callTarget} onChange={e => setCallTarget(e.target.value)}><option value="group">{language === 'es' ? 'Grupo · clientes activos' : 'Group · active clients'}</option>{workspace.clients.filter(c => c.status === 'Active').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label></div>
+                    <label>Google Meet / Zoom URL<input type="url" required value={callLink} onChange={e => setCallLink(e.target.value)} placeholder="https://meet.google.com/…" /></label>
+                    <button className="primary-button" type="submit"><Video size={16}/>{language === 'es' ? 'Programar videollamada' : 'Schedule video call'}</button>
+                  </form>
+                  {activityNotice && <p role="status" className="form-hint">{activityNotice}</p>}
+                  <div className="coach-extra-list">{workspace.videoInvites.map(item => { const recipients = item.target === 'group' ? workspace.clients.filter(c => c.status === 'Active') : workspace.clients.filter(c => c.id === item.target); const emails = recipients.map(c => c.email).filter(Boolean); return <article className="coach-extra-card" key={item.id}><div><strong>{item.title}</strong><small>{prettyDate(item.date, language)} · {item.time} · {item.duration} min · {item.target === 'group' ? (language === 'es' ? 'Grupo' : 'Group') : recipients[0]?.name ?? 'Client'}</small><p><a href={item.link} target="_blank" rel="noreferrer">{language === 'es' ? 'Abrir videollamada' : 'Open video call'}</a></p></div><button type="button" className="secondary-button" disabled={!emails.length} onClick={() => { window.location.href = 'mailto:' + emails.join(',') + '?subject=' + encodeURIComponent(item.title) + '&body=' + encodeURIComponent((language === 'es' ? 'Te invito a nuestra sesión: ' : 'You are invited to our session: ') + item.date + ' ' + item.time + '\n' + item.link); }}>{language === 'es' ? 'Enviar invitación' : 'Send invitation'}</button></article>; })}{!workspace.videoInvites.length && <p className="empty-mini">{language === 'es' ? 'Programa tu primera videollamada.' : 'Schedule your first video call.'}</p>}</div>
+                </section>
+              )}
+
               {section === 'Calendar' && (
                 <CoachCalendar
                   language={language}
@@ -1877,7 +1926,7 @@ function App() {
         )}
       </main>
 
-      {moreOpen && <div className="more-menu" role="menu" aria-label={language === 'es' ? 'Otras secciones' : 'More sections'}>{nav.filter(item => ['Sessions', 'Memberships', 'Messages', 'Check-ins', 'Settings'].includes(item.name)).map(({ name, Icon }) => <button key={name} role="menuitem" onClick={() => navigate(name)}><Icon size={18} />{language === 'es' ? ({ Sessions: 'Sesiones', Memberships: 'Membresías', Messages: 'Mensajes', 'Check-ins': 'Seguimientos', Settings: 'Ajustes' } as Record<string, string>)[name] : name}</button>)}</div>}
+      {moreOpen && <div className="more-menu" role="menu" aria-label={language === 'es' ? 'Otras secciones' : 'More sections'}>{nav.filter(item => ['Sessions', 'Workouts', 'Video Calls', 'Memberships', 'Messages', 'Check-ins', 'Settings'].includes(item.name)).map(({ name, Icon }) => <button key={name} role="menuitem" onClick={() => navigate(name)}><Icon size={18} />{language === 'es' ? ({ Sessions: 'Sesiones', Memberships: 'Membresías', Messages: 'Mensajes', 'Check-ins': 'Seguimientos', Settings: 'Ajustes' } as Record<string, string>)[name] : name}</button>)}</div>}
       <nav className="bottom-nav" aria-label="Mobile navigation">
         {nav.filter(item => ['Overview', 'Clients', 'Calendar', 'Payments'].includes(item.name)).map(({ name, Icon }) => (
           <button
@@ -1889,7 +1938,7 @@ function App() {
             <span>{name}</span>
           </button>
         ))}
-        <button className={moreOpen || ['Sessions', 'Memberships', 'Messages', 'Check-ins', 'Settings'].includes(section) ? 'active' : ''} onClick={() => setMoreOpen(value => !value)} aria-expanded={moreOpen} aria-label={language === 'es' ? 'Más secciones' : 'More sections'}><MoreHorizontal size={20} /><span>{language === 'es' ? 'Más' : 'More'}</span></button>
+        <button className={moreOpen || ['Sessions', 'Workouts', 'Video Calls', 'Memberships', 'Messages', 'Check-ins', 'Settings'].includes(section) ? 'active' : ''} onClick={() => setMoreOpen(value => !value)} aria-expanded={moreOpen} aria-label={language === 'es' ? 'Más secciones' : 'More sections'}><MoreHorizontal size={20} /><span>{language === 'es' ? 'Más' : 'More'}</span></button>
       </nav>
 
       {modal && (
