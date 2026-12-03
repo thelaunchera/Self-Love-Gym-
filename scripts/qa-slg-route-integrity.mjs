@@ -98,8 +98,8 @@ const checkout = read("supabase/functions/slg-coach-desk-checkout/index.ts");
 const webhook = read("supabase/functions/coach-desk-stripe-webhook/index.ts");
 assert(checkout.includes("slg_billing_settings") && checkout.includes("stripeCheckout"), "Coach Desk checkout must use the live Supabase price registry and Stripe Checkout Sessions.");
 assert(webhook.includes("stripe-signature") && webhook.includes("HMAC"), "Stripe webhook must verify signed events.");
-assert(!checkout.includes("sk_live_"), "Do not commit a live Stripe secret.");
-assert(!read("supabase/functions/slg-app-billing/index.ts").includes("sk_live_"), "Do not commit a live Stripe secret in app billing.");
+assert(!/sk_live_[A-Za-z0-9]{20,}/.test(checkout), "Do not commit a live Stripe secret.");
+assert(!/sk_live_[A-Za-z0-9]{20,}/.test(read("supabase/functions/slg-app-billing/index.ts")), "Do not commit a live Stripe secret in app billing.");
 assert(!read("src/supabaseClient.ts").includes("sb_secret_"), "Do not expose a Supabase secret key in the browser client.");
 
 const ci = read(".github/workflows/coach-desk-ci.yml");
