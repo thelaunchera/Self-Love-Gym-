@@ -1306,6 +1306,18 @@ function App() {
 
               {section === 'Overview' && (
                 <>
+                  <section className="welcome-hero">
+                    <div className="welcome-copy">
+                      <span>{language === 'es' ? 'TU ESPACIO DE COACHING' : 'YOUR COACHING SPACE'}</span>
+                      <h2>{language === 'es' ? '¡Buenos días' : 'Good morning'}, {account?.name?.split(' ')[0] || 'Coach'} ✨</h2>
+                      <p>{language === 'es' ? 'Pequeños pasos, grandes cambios. Aquí tienes el resumen de tu comunidad.' : 'Small steps create big changes. Here is what is happening in your community.'}</p>
+                      <div className="welcome-pills">
+                        <span>{workspace.clients.filter(item => item.status === 'Active').length} {language === 'es' ? 'clientes activos' : 'active clients'}</span>
+                        <span>{upcoming.length} {language === 'es' ? 'sesiones próximas' : 'upcoming sessions'}</span>
+                      </div>
+                    </div>
+                    <div className="welcome-orb" aria-hidden="true"><Heart size={35} fill="currentColor"/></div>
+                  </section>
                   <section className="action-center" aria-label={language === 'es' ? 'Prioridades de hoy' : "Today's priorities"}>
                     <div className="action-center-heading">
                       <div>
