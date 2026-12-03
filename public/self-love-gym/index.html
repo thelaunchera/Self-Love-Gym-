@@ -523,7 +523,17 @@ body{background:var(--canvas);color:var(--ink)}
 <p class="summary" data-en="Plan your meals, save simple recipe ideas, build a grocery list and make a gentle weekly reset. Flexible, beginner-friendly and completely free." data-es="Organiza tus comidas, guarda ideas de recetas sencillas, crea tu lista de compras y prepara tu semana con calma. Flexible, fácil de usar y completamente gratis.">Plan your meals, save simple recipe ideas, build a grocery list and make a gentle weekly reset. Flexible, beginner-friendly and completely free.</p>
 <div class="feature-line" data-en="Weekly meal planner · Recipe corner · Shopping list" data-es="Plan semanal · Recetas · Lista de compras">Weekly meal planner · Recipe corner · Shopping list</div>
 <div class="feature-line" data-en="Secure email access · Free · No subscription" data-es="Acceso por correo · Gratis · Sin suscripción">Secure email access · Free · No subscription</div>
-<a class="btn" href="https://gym.thelaunchera.com/eating/" target="_blank" rel="noopener" data-en="OPEN THE FREE MEAL PLANNER" data-es="ABRIR EL PLANIFICADOR GRATIS">OPEN THE FREE MEAL PLANNER</a>
+<a class="btn" href="#slg-meal-form" data-en="GET FREE ACCESS BY EMAIL" data-es="RECIBIR ACCESO GRATUITO POR CORREO">GET FREE ACCESS BY EMAIL</a><div class="slg-freebie-box" style="margin-top:22px;padding:20px;background:#fff;border:1px solid #ead7df;border-radius:14px;max-width:490px">
+ <div class="kicker label" data-en="GET THE FREE ACCESS LINK BY EMAIL" data-es="RECIBE ACCESO GRATUITO POR CORREO">GET THE FREE ACCESS LINK BY EMAIL</div>
+ <p style="font-size:13px;margin:8px 0 13px" data-en="Want the link in your inbox? We’ll send your Better Eating access directly to you." data-es="¿Quieres recibir el enlace en tu correo? Te enviaremos el enlace para acceder a Better Eating.">Want the link in your inbox? We’ll send your Better Eating access directly to you.</p>
+ <form id="slg-meal-form" style="display:grid;gap:9px">
+  <label style="display:grid;gap:5px;font-size:11px;font-weight:800"><span data-en="Your name (optional)" data-es="Tu nombre (opcional)">Your name (optional)</span><input name="name" maxlength="120" autocomplete="name" style="min-height:44px;border:1px solid #d8c7ce;border-radius:8px;padding:10px 12px"></label>
+  <label style="display:grid;gap:5px;font-size:11px;font-weight:800"><span data-en="Email address" data-es="Correo electrónico">Email address</span><input name="email" type="email" required maxlength="180" autocomplete="email" placeholder="you@example.com" style="min-height:44px;border:1px solid #d8c7ce;border-radius:8px;padding:10px 12px"></label>
+  <label style="display:flex;gap:9px;align-items:flex-start;font-size:11px;line-height:1.5"><input name="consent" type="checkbox" required style="margin-top:2px"><span data-en="I agree to receive the free app access link at this email address." data-es="Acepto recibir en este correo el enlace de acceso a la app gratuita.">I agree to receive the free app access link at this email address.</span></label>
+  <input name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px">
+  <button class="btn" type="submit" id="slg-meal-submit" style="border:0" data-en="EMAIL ME THE FREE ACCESS" data-es="ENVIARME EL ACCESO GRATUITO">EMAIL ME THE FREE ACCESS</button>
+  <p id="slg-meal-feedback" role="status" aria-live="polite" style="font-size:12px;margin:0;color:#34684b"></p>
+ </form></div>
 <p class="micro" data-en="Your weekly plan stays saved on your device. Meal Planner access is free and separate from Coach Desk." data-es="Tu plan semanal se guarda en tu dispositivo. El planificador es gratis e independiente de Coach Desk.">Your weekly plan stays saved on your device. Meal Planner access is free and separate from Coach Desk.</p>
 </div>
 <img class="feature-image" src="/self-love-gym/photos/eating-2026.jpeg" alt="Fresh ingredients and balanced meal preparation" loading="lazy" decoding="async">
@@ -732,6 +742,21 @@ freebieForm.addEventListener("submit",async e=>{
   if(!response.ok||!out?.ok)throw new Error(out?.error||"delivery_failed");
   freebieForm.reset();freebieFeedback.textContent="";showConfirmation(lang==="es"?"SOLICITUD RECIBIDA":"REQUEST RECEIVED",lang==="es"?"Revisa tu correo.":"Check your inbox.",lang==="es"?"Tu enlace de acceso a Free Workout App está en camino. Revisa también la carpeta de spam.":"Your Free Workout App access link is on its way. Please check your inbox and spam folder.");
  }catch(err){freebieFeedback.textContent=lang==="es"?"No pudimos enviar el acceso. Intenta de nuevo en unos minutos.":"We couldn't send the access link. Please try again in a few minutes."}
+ finally{button.disabled=false}
+});
+const mealForm=document.getElementById("slg-meal-form");
+const mealFeedback=document.getElementById("slg-meal-feedback");
+mealForm.addEventListener("submit",async e=>{
+ e.preventDefault();if(!mealForm.reportValidity())return;
+ const button=document.getElementById("slg-meal-submit");button.disabled=true;
+ mealFeedback.textContent=lang==="es"?"Enviando tu acceso…":"Sending your access link…";
+ const data=new FormData(mealForm);
+ try{
+  const response=await fetch("https://atrkarecooxkzmpkxrdu.supabase.co/functions/v1/slg-freebie-delivery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:String(data.get("name")||"").trim(),email:String(data.get("email")||"").trim(),consent:data.get("consent")==="on",website:String(data.get("website")||""),locale:lang,freebie_key:"better_eating"})});
+  const out=await response.json().catch(()=>null);
+  if(!response.ok||!out?.ok)throw new Error(out?.error||"delivery_failed");
+  mealForm.reset();mealFeedback.textContent="";showConfirmation(lang==="es"?"SOLICITUD RECIBIDA":"REQUEST RECEIVED",lang==="es"?"Revisa tu correo.":"Check your inbox.",lang==="es"?"Tu enlace de acceso a Better Eating está en camino. Revisa también la carpeta de spam.":"Your Better Eating access link is on its way. Please check your inbox and spam folder.");
+ }catch(err){mealFeedback.textContent=lang==="es"?"No pudimos enviar el acceso. Intenta de nuevo en unos minutos.":"We couldn't send the access link. Please try again in a few minutes."}
  finally{button.disabled=false}
 });
 
