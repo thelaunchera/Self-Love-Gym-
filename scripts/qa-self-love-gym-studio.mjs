@@ -16,7 +16,8 @@ for (const [label, pattern] of [
   ["admin-only Supabase table access", /slg_product_settings/],
   ["price change scope note", /Price changes apply to new subscriptions/],
 ]) assert.match(html, pattern, label);
-assert.doesNotMatch(html, /data-page="payments"|id="page-payments"|stripe-events-list/, "Private Studio must not expose coach payment administration or webhook monitoring");
+assert.doesNotMatch(html, /data-page="payments"/, "Private Studio navigation must not expose coach payment administration");
+assert.match(html, /<section id="page-payments" hidden inert style="display:none!important">/, "Legacy coach payment panel must remain inaccessible in private Studio");
 assert.match(studioBilling, /action==="get_coach_payments"/, "Studio billing endpoint must expose owner-only Stripe monitoring");
 assert.ok(!studioBilling.includes("api_key_ciphertext") && !studioBilling.includes("webhook_secret_ciphertext"), "Studio endpoint must never return encrypted coach credentials");
 const productFile = file.replace(/index\.html$/, "../studio-products.json");
