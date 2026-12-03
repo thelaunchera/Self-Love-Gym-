@@ -567,7 +567,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <button type="button" data-icon="⌂" aria-label="overview" title="overview" data-page="overview" aria-current="page">Overview</button>
 <button type="button" data-icon="✉" aria-label="inquiries" title="inquiries" data-page="inquiries">Inquiries <span id="inquiry-unread" hidden>0</span></button>
 <button type="button" data-icon="◇" aria-label="products" title="products" data-page="products">Products & links</button>
-<button type="button" data-icon="$" aria-label="payments" title="payments" data-page="payments">Payments</button>
+
 <button type="button" data-icon="▥" aria-label="analytics" title="analytics" data-page="analytics">Analytics</button>
 <button type="button" data-icon="♡" aria-label="freebies" title="freebies" data-page="freebies">Freebie orders</button>
 <button type="button" data-icon="♢" aria-label="notifications" title="notifications" data-page="notifications">Notifications <span id="notification-unread" hidden>0</span></button>
@@ -630,7 +630,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 </section>
 <div class="tip">Your new Studio handles Self Love Gym inquiries. It does not replace the separate Studio used for your other brand projects.</div>
 </section>
-<section id="page-payments" hidden>
+<section id="page-payments" hidden inert style="display:none!important">
 <div class="stripe-studio-intro"><div><span class="eyebrow">COACH DESK / STRIPE</span><h2>Coach-owned payments.</h2><p>Private monitoring for coaches' own Stripe accounts. No Stripe Connect and no access to their secret credentials.</p></div><button type="button" class="btn small ghost" id="refresh-coach-payments">↻ Refresh payments</button></div>
 <div class="metrics stripe-studio-metrics">
 <div class="metric"><strong id="stripe-coach-count">—</strong><span>CONNECTED COACHES</span></div>
@@ -797,7 +797,7 @@ const statusLabels={new:"New",contacted:"Contacted",in_progress:"In progress",re
 const topicLabels={general:"General question",free_workout:"Free workouts",coach_desk:"Coach Desk",billing:"Billing",other:"Other"};
 function setError(id,text){$(id).textContent=text||""}
 function setBusy(b){loading=b;$("refresh").disabled=b;$("refresh").textContent=b?(studioLang==="es"?"Actualizando…":"Refreshing…"):(studioLang==="es"?"↻ Actualizar":"↻ Refresh")}
-function setPage(page){currentPage=page;for(const p of ["overview","inquiries","products","payments","analytics","freebies","notifications"])$("page-"+p).hidden=p!==page;
+function setPage(page){if(page==="payments")page="overview";currentPage=page;for(const p of ["overview","inquiries","products","payments","analytics","freebies","notifications"])$("page-"+p).hidden=p!==page;
  document.querySelectorAll("[data-page]").forEach(b=>b.setAttribute("aria-current",b.dataset.page===page?"page":"false"));
  const headings=studioLang==="es"?{overview:"Tu <em>resumen.</em>",inquiries:"Tus <em>consultas.</em>",products:"Productos <em>y enlaces.</em>",payments:"Pagos de <em>coaches.</em>",analytics:"Tus <em>estadísticas.</em>",freebies:"Solicitudes <em>gratuitas.</em>",notifications:"Tus <em>notificaciones.</em>"}:{overview:"Your <em>overview.</em>",inquiries:"Your <em>inquiries.</em>",products:"Products <em>& links.</em>",analytics:"Your <em>analytics.</em>",freebies:"Freebie <em>orders.</em>",payments:"Coach <em>payments.</em>",notifications:"Your <em>notifications.</em>"};
  $("page-title").innerHTML=headings[page];if(page==="inquiries")renderList();if(page==="payments")loadCoachPayments();if(page==="analytics")loadAnalytics();if(page==="freebies")loadFreebies();if(page==="notifications")loadNotifications();
