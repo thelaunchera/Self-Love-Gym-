@@ -24,7 +24,7 @@ Standalone source repository for the complete Self Love Gym product. This reposi
 
 ## Supabase production source
 
-The `supabase/functions/` folder contains all 20 active Self Love Gym Edge Functions. On 2026-12-03, all 20 source files were reconciled against the deployed functions in project `atrkarecooxkzmpkxrdu`. Several stale source files were updated to match production. The `slg-app-auth-link` function was redeployed as version 12 with Self Love Gym branding and app-specific Workout/Better Eating visuals; the other source-only reconciliations were not redeployed. Do not rotate secrets just to complete the repository move.
+The `supabase/functions/` folder contains all 20 active Self Love Gym Edge Functions. On 2026-12-03, all 20 source files were reconciled against the deployed functions in project `atrkarecooxkzmpkxrdu`. Several stale source files were updated to match production. The `slg-app-auth-link` function was redeployed as version 12 with Self Love Gym branding and app-specific Workout/Better Eating visuals. `coach-stripe-connect` was deployed as version 9 with its onboarding return URL moved to the standalone Gym domain. The remaining source-only reconciliations were not redeployed. Do not rotate secrets just to complete the repository move.
 
 Production secrets, Stripe keys, webhook signing secrets, Resend credentials and Make webhook URLs remain in their existing secure providers. Never commit secret values here.
 
