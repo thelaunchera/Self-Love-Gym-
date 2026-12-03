@@ -23,6 +23,13 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Build Coach Desk
         run: npm run build
+      - name: Verify deployed static route assembly
+        run: |
+          test -s dist/apps/self-love-gym/index.html
+          test -d dist/apps/self-love-gym/assets
+          grep -q 'Self Love Gym | Coach Desk' dist/apps/self-love-gym/index.html
+          test -s dist/self-love-gym/index.html
+          test -s dist/demos/self-love-gym-coach-desk/index.html
       - name: Run billing and Studio regressions
         run: |
           node qa/billing-regression.mjs
