@@ -34,6 +34,14 @@ jobs:
           test -s dist/self-love-gym/index.html
           test -s dist/apps/self-love-gym/index.html
           test -d dist/apps/self-love-gym/assets
+          test -s dist/workout/index.html
+          test -s dist/workout/app.js
+          test -s dist/workout/assets/moves/wall-pushup.webp
+          test -s dist/vendor/supabase.js
+          test -s dist/workout/index.html
+          test -s dist/workout/app.js
+          test -s dist/workout/assets/moves/wall-pushup.webp
+          test -s dist/vendor/supabase.js
           test -s dist/eating/index.html
           test -s dist/email-preferences/index.html
           test -s dist/shared/slg-free-app-auth.js
