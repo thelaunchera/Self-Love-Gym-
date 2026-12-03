@@ -24,11 +24,11 @@ Standalone source repository for the complete Self Love Gym product. This reposi
 
 ## Supabase production source
 
-The `supabase/functions/` folder contains all 20 active Self Love Gym Edge Functions. Their source files were compared with the deployed functions in project `atrkarecooxkzmpkxrdu`; all 20 matched the active production versions at migration time. Do not redeploy or rotate secrets just to complete the repository move.
+The `supabase/functions/` folder contains all 20 active Self Love Gym Edge Functions. On 2026-12-03, all 20 source files were reconciled against the deployed functions in project `atrkarecooxkzmpkxrdu`. Several stale source files were updated to match production. The `slg-app-auth-link` function was redeployed as version 12 with Self Love Gym branding and app-specific Workout/Better Eating visuals; the other source-only reconciliations were not redeployed. Do not rotate secrets just to complete the repository move.
 
 Production secrets, Stripe keys, webhook signing secrets, Resend credentials and Make webhook URLs remain in their existing secure providers. Never commit secret values here.
 
-The live database currently has 43 applied migrations. This repository contains the 13 Gym migration files available in the previous source repository; 30 earlier/applied migration files were not present there. The live database is preserved and must not be reset. Recover or create a verified baseline migration set before using this repository to recreate a fresh Supabase project.
+The live database currently has 45 applied migrations. This repository contains 13 matching migration source files; 32 applied migration SQL files are missing from this repository and the inspected legacy website repository. The live database is preserved and must not be reset. See `docs/MIGRATION-READINESS.md`; recover the original SQL or create a separately reviewed baseline before using this repository to recreate a fresh Supabase project.
 
 ## Email automations
 
