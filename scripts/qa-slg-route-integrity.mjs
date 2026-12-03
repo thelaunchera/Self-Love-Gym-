@@ -97,7 +97,7 @@ assert(!/stripe|checkout/i.test(eating), "Better Eating must remain a free app w
 const sharedAuth = read("public/shared/slg-free-app-auth.js");
 assert(sharedAuth.includes("/functions/v1/slg-app-auth-link"), "Free apps must use the dedicated email authentication service.");
 assert(!sharedAuth.includes("signInWithOtp("), "Free apps must not bypass the shared email sender.");
-assert(sharedAuth.includes("marketingConsent") && sharedAuth.includes("followups_enabled"), "Email follow-ups must remain consent-gated.");
+assert(sharedAuth.includes('action:"register",marketingConsent:consent') && sharedAuth.includes('PENDING_KEY)==="1"'), "Email follow-ups must remain consent-gated.");
 const appEmail = read("supabase/functions/slg-app-email/index.ts");
 const worker = read("supabase/functions/slg-app-email-worker/index.ts");
 assert(appEmail.includes("marketing_consent") && appEmail.includes("followups_enabled"), "Email event creation must preserve marketing consent.");
