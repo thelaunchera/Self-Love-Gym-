@@ -1,1 +1,4 @@
 project_id = "atrkarecooxkzmpkxrdu"
+
+[functions.slg-app-email-worker]
+verify_jwt = false
