@@ -93,7 +93,9 @@ Deno.serve(async(req:Request)=>{
  }catch(e){
   const message=e instanceof Error?e.message:"Could not send the sign-in link.";
   console.error("SLG free app auth-link error",message);
-  const status=message.includes("Too many")?429:message.includes("not available")?403:422;
-  return json({error:message},status,origin);
+  const providerFailure=/email provider|email delivery route/i.test(message);
+  const status=message.includes("Too many")?429:message.includes("not available")?403:providerFailure?502:422;
+  const publicMessage=providerFailure?(locale==="es"?"No pudimos enviar tu código ahora mismo. El servicio de correo está temporalmente no disponible. Inténtalo de nuevo más tarde.":"We couldn't send your code just now. The email service is temporarily unavailable. Please try again later."):message;
+  return json({error:publicMessage},status,origin);
  }
 });
