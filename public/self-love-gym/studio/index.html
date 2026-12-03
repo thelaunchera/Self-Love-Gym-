@@ -507,6 +507,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
  body:has(#app .layout.menu-open){overflow:hidden!important}
 }
 @media(prefers-reduced-motion:reduce){#app:not([hidden]) .sidebar{transition:none!important}}
+@media(max-width:750px){#app:not([hidden]) .topbar{position:relative!important;top:auto!important;display:grid!important;grid-template-columns:48px minmax(0,1fr)!important;height:auto!important;min-height:0!important;align-items:start!important;gap:12px!important}#app:not([hidden]) .topbar .top-actions{grid-column:1/-1!important;display:flex!important;flex-wrap:wrap!important;position:static!important;width:100%!important}#app:not([hidden]) .topbar h1{overflow-wrap:normal!important;word-break:normal!important}#app:not([hidden]) .topbar>div:first-of-type{width:100%!important}#app:not([hidden]) .metrics{margin-top:0!important}}
 </style>
 <style id="better-eating-studio-css">
 .be-pricing{margin-top:18px;padding-bottom:18px}
