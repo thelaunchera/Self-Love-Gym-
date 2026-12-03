@@ -103,3 +103,6 @@ GitHub repository metadata currently reports this repository as **public**, whil
 - Corrected Workout canonical, Open Graph and structured-data URL metadata to identify `/workout/` rather than the marketing landing page; added a regression assertion in `qa/qa-free-app-auth.mjs`.
 - Corrected Stripe Connect onboarding `APP_URL` and CORS allowlist to use `gym.thelaunchera.com`, while retaining legacy TLE origins temporarily for backward compatibility. Deployed `coach-stripe-connect` as version 9. No Stripe account onboarding or payment was initiated.
 - CI run `47189198222` passed all static, auth, Better Eating, billing, Studio route and iPhone/desktop browser smoke tests for commit `29b05b14fb2dc592d47b6ceb9834c5f7e541cbe1`. The Pages build job also succeeded; its deploy job was queued at the last check. The newer Stripe Connect source commit CI was still running at the last check.
+
+
+- Follow-up deployment verification: standalone CI run `47189436171` passed for the Stripe Connect source commit `31b84a863edb10a96107d29e8071cc9c2bbb1070`. Pages deployment run `47189700724` completed successfully, including the build, route verification, artifact upload and deploy jobs. This verifies the GitHub Pages artifact/deployment workflow; direct browser access to the custom host remains unverified by the available web runtime.
