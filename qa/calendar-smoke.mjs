@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright';
 
 const port = 4173;
-mkdirSync('../../qa-screenshots', { recursive: true });
+mkdirSync('qa-screenshots', { recursive: true });
 const server = spawn('./node_modules/.bin/vite', ['preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { stdio: ['ignore','pipe','pipe'] });
 let logs = '';
 server.stdout.on('data', x => { logs += String(x); });
@@ -30,7 +30,7 @@ try {
   await loginPage.locator('input[type="email"]').waitFor({ state: 'visible', timeout: 12000 });
   assert.equal(await loginPage.locator('[role="alert"]').count(), 0, 'Signed-out visitor must not see an Auth session missing error');
   await loginPage.getByRole('button', { name: /Forgot your password/i }).waitFor({ state: 'visible' });
-  await loginPage.screenshot({ path: '../../qa-screenshots/self-love-gym-login-iphone-390.png', fullPage: true });
+  await loginPage.screenshot({ path: 'qa-screenshots/self-love-gym-login-iphone-390.png', fullPage: true });
   assert.equal(loginErrors.length, 0, 'No uncaught login-page browser errors: ' + loginErrors.join('; '));
   console.log('PASS: Signed-out iPhone login screen renders without a false missing-session error');
   await loginPage.close();
@@ -39,7 +39,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${port}/?demo=1`, { waitUntil: 'domcontentloaded' });
   await page.locator('.bottom-nav').waitFor({ state: 'visible', timeout: 12000 });
-  await page.screenshot({ path: '../../qa-screenshots/self-love-gym-iphone-390.png', fullPage: true });
+  await page.screenshot({ path: 'qa-screenshots/self-love-gym-iphone-390.png', fullPage: true });
   assert.equal(await page.locator('.bottom-nav button').count(), 5, 'Five mobile navigation tabs');
   await page.locator('.bottom-nav button').filter({ hasText: 'Calendar' }).click();
   await page.locator('.coach-calendar-grid').waitFor({ state: 'visible' });
@@ -101,7 +101,7 @@ try {
   desktop.on('pageerror', error => desktopErrors.push(error.message));
   await desktop.goto(`http://127.0.0.1:${port}/?demo=1`, { waitUntil: 'domcontentloaded' });
   await desktop.locator('.sidebar').waitFor({ state: 'visible', timeout: 12000 });
-  await desktop.screenshot({ path: '../../qa-screenshots/self-love-gym-desktop-1440.png', fullPage: true });
+  await desktop.screenshot({ path: 'qa-screenshots/self-love-gym-desktop-1440.png', fullPage: true });
   assert.equal(await desktop.locator('.side-nav button').count(), await desktop.locator('.sidebar .nav-item').count(), 'Desktop sidebar navigation renders');
   assert.equal(await desktop.locator('.bottom-nav').isVisible(), false, 'Mobile bottom navigation stays hidden on desktop');
   await desktop.locator('.side-nav button').filter({ hasText: 'Calendar' }).click();
