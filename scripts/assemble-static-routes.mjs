@@ -6,9 +6,11 @@ const dist = resolve(root, "dist");
 const target = resolve(dist, "apps/self-love-gym");
 await mkdir(target, { recursive: true });
 
-const required = ["index.html", "favicon.svg", "manifest.json", "privacy.html", "terms.html"];
+const required = ["coach-desk.html", "favicon.svg", "manifest.json", "privacy.html", "terms.html"];
 for (const file of required) {
-  await copyFile(resolve(dist, file), resolve(target, file));
+  const source = resolve(dist, file);
+  await access(source);
+  await copyFile(source, resolve(target, file === "coach-desk.html" ? "index.html" : file));
 }
 
 await rm(resolve(target, "assets"), { recursive: true, force: true });
@@ -19,4 +21,4 @@ if (!deployed.includes("<title>Self Love Gym | Coach Desk</title>")) {
   throw new Error("Standalone Coach Desk route does not contain the expected application entry.");
 }
 await access(resolve(target, "assets"));
-console.log("Assembled standalone Coach Desk at /apps/self-love-gym/.");
+console.log("Assembled standalone Coach Desk at /apps/self-love-gym/; landing page remains at /self-love-gym/.");
