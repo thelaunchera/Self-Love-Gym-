@@ -9,7 +9,7 @@ assert.ok(file, "Pass the archived Self Love Gym Studio index.html path");
 const html = readFileSync(file, "utf8");
 const studioBilling = readFileSync("supabase/functions/slg-studio-billing/index.ts", "utf8");
 for (const [label, pattern] of [
-  ["Better Eating link", /https:\/\/thelaunchera\.com\/eating\//],
+  ["Better Eating link", /https:\/\/gym\.thelaunchera\.com\/eating\//],
   ["owner-only pricing panel", /id="slg-product-pricing"/],
   ["Coach Desk live pricing panel", /id="slg-coach-desk-pricing"/],
   ["owner-only Coach Desk payment monitoring navigation", /data-page="payments"/],
