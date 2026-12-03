@@ -9,7 +9,7 @@ const migration=read("supabase/migrations/20261202172201_create_slg_product_sett
 const workflow=read(".github/workflows/coach-desk-ci.yml");
 const requireText=(source,needle,label)=>{if(!source.includes(needle))throw new Error("Missing "+label+": "+needle)};
 requireText(app,"<title>Better Eating | Free Meal Prep Planner</title>","Better Eating title");
-requireText(app,'rel="canonical" href="https://thelaunchera.com/eating/"',"canonical URL");
+requireText(app,'rel="canonical" href="https://gym.thelaunchera.com/eating/"',"canonical URL");
 for(const feature of ["Meal planner","Recipe corner","Shopping list","Weekly reset"])requireText(app,feature,"app feature");
 requireText(app,'const storageKey="better-eating-planner-v1";',"local plan storage");
 requireText(app,'localStorage.setItem(storageKey,JSON.stringify(state))',"local-only plan persistence");
@@ -28,12 +28,12 @@ if(/stripe|checkout/i.test(app))throw new Error("Better Eating must remain indep
 requireText(app,"state.checked[state.weekStart]","week-scoped grocery checks");
 requireText(app,"state.custom[state.weekStart]","week-scoped custom groceries");
 if(landing.includes('data-app-id="better-eating"')||landing.includes("better-eating-planner-v1"))throw new Error("Better Eating must remain a separate app and must not be embedded into the Self Love Gym landing.");
-requireText(landing,'href="https://thelaunchera.com/eating/"',"standalone Better Eating app link");
+requireText(landing,'href="https://gym.thelaunchera.com/eating/"',"standalone Better Eating app link");
 requireText(landing,'data-en="03 / COACH DESK · PAID SUBSCRIPTION" data-es="03 / COACH DESK · SUSCRIPCIÓN DE PAGO"',"Coach Desk section numbering");
 requireText(landing,"I agree to receive the free app access link at this email address.","free app access delivery consent copy");
 
 requireText(landing,'id="slg-freebie-form"',"existing free workout access form");
-requireText(landing,'href="https://thelaunchera.com/apps/self-love-gym/"',"existing Coach Desk destination");
+requireText(landing,'href="https://gym.thelaunchera.com/apps/self-love-gym/"',"existing Coach Desk destination");
 requireText(studio,"Better Eating · FREE","Studio product card");
 requireText(studio,'href="/workout/" target="_blank" rel="noopener">Open free app</a>',"correct workout app destination");
 for(const id of ["be-mode","be-price","be-billing","be-save-settings"])requireText(studio,'id="'+id+'"',"Studio pricing control");
@@ -41,7 +41,7 @@ requireText(studio,'from("slg_product_settings")',"Studio pricing persistence");
 requireText(studio,"does not activate checkout","checkout safety note");
 if(products.products.filter(p=>p.id==="better-eating").length!==1)throw new Error("Better Eating must appear exactly once in Studio product metadata");
 const item=products.products.find(p=>p.id==="better-eating");
-if(item.price_usd!==0||item.access!=="email_required"||item.access_requires_auth!==true||item.public_app!=="https://thelaunchera.com/eating/")throw new Error("Better Eating must remain free and require email sign-in at /eating/");
+if(item.price_usd!==0||item.access!=="email_required"||item.access_requires_auth!==true||item.public_app!=="https://gym.thelaunchera.com/eating/")throw new Error("Better Eating must remain free and require email sign-in at /eating/");
 const workout=products.products.find(p=>p.id==="self-love-gym-free");
 if(!workout||workout.access!=="email_required"||workout.access_requires_auth!==true)throw new Error("Workout must require email sign-in through the shared free-app auth gate.");
 const coach=products.products.find(p=>p.id==="self-love-gym-coach-desk");

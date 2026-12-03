@@ -1,5 +1,5 @@
 // Self Love Gym — public inquiry intake with Make-powered acknowledgement.
-const allowedOrigins=new Set(["https://thelaunchera.com","https://www.thelaunchera.com","https://thelaunchera.github.io"]);
+const allowedOrigins=new Set(["https://gym.thelaunchera.com","https://thelaunchera.com","https://www.thelaunchera.com","https://thelaunchera.github.io"]);
 
 function cors(origin:string|null){return {"Access-Control-Allow-Origin":origin&&allowedOrigins.has(origin)?origin:"https://thelaunchera.com","Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"content-type, apikey, authorization, x-client-info","Vary":"Origin","Cache-Control":"no-store"}}
 function response(body:unknown,status:number,origin:string|null){return new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json",...cors(origin)}})}
