@@ -1,4 +1,4 @@
-import { copyFile, cp, mkdir, readFile, rm } from "node:fs/promises";
+import { access, copyFile, cp, mkdir, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 const root = process.cwd();
@@ -18,5 +18,5 @@ const deployed = await readFile(resolve(target, "index.html"), "utf8");
 if (!deployed.includes("<title>Self Love Gym | Coach Desk</title>")) {
   throw new Error("Standalone Coach Desk route does not contain the expected application entry.");
 }
-await readFile(resolve(target, "assets"));
+await access(resolve(target, "assets"));
 console.log("Assembled standalone Coach Desk at /apps/self-love-gym/.");
