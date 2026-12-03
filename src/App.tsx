@@ -1102,12 +1102,12 @@ function App() {
 
   if (!account) {
     return (
-      <div className="shell" style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: 24 }}>
-        <main className="panel" style={{ width: '100%', maxWidth: 470, padding: 32, textAlign: 'center' }}>
-          <div className="brand-mark" style={{ margin: '0 auto 20px' }}><span>SL</span></div>
+      <div className="shell slg-login-shell" style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: 24 }}>
+        <main className="panel slg-login-panel" style={{ width: '100%', maxWidth: 470, padding: 32, textAlign: 'center' }}>
+          <div className="brand-mark" style={{ margin: '0 auto 20px' }}><img src="/self-love-gym/favicon-heart.svg" alt="Self Love Gym" width="42" height="42" /></div>
           <span className="eyebrow">SELF LOVE GYM · COACH DESK</span>
-          <h1>{language === 'es' ? 'Tu espacio de entrenamiento, organizado.' : 'Your coaching space, beautifully organized.'}</h1>
-          <p>{creatingAccount ? (language === 'es' ? '¿Es tu primera vez? Usa el mismo correo de tu compra, crea tu cuenta y confírmala. Tu suscripción activa permitirá entrar.' : 'First time here? Create your account with the same email used at checkout, then confirm it. An active subscription unlocks your workspace.') : (language === 'es' ? 'Entra para gestionar clientes, sesiones, membresías y pagos desde un solo lugar.' : 'Sign in to manage clients, sessions, memberships and payments in one place.')}</p>
+          <h1>{language === 'es' ? 'Bienvenida' : 'Welcome back'}</h1>
+          <p>{creatingAccount ? (language === 'es' ? '¿Es tu primera vez? Usa el mismo correo de tu compra, crea tu cuenta y confírmala. Tu suscripción activa permitirá entrar.' : 'First time here? Create your account with the same email used at checkout, then confirm it. An active subscription unlocks your workspace.') : (language === 'es' ? 'Entra a tu Coach Desk.' : 'Sign in to Coach Desk.')}</p>
           {errorMessage && <p role="alert">{errorMessage}</p>}
           {authNotice && <p role="status">{authNotice}</p>}
           <div className="language-switch" role="group" aria-label="Language / Idioma" style={{ justifyContent: 'center', margin: '20px 0' }}>
@@ -1119,11 +1119,11 @@ function App() {
             <label>{language === 'es' ? 'Correo electrónico' : 'Email'}<input type="email" autoComplete="email" required value={loginEmail} onChange={event => setLoginEmail(event.target.value)} style={{ width: '100%', padding: 12 }} /></label>
             <label>{language === 'es' ? 'Contraseña' : 'Password'}<input type="password" autoComplete={creatingAccount ? 'new-password' : 'current-password'} minLength={6} required value={loginPassword} onChange={event => setLoginPassword(event.target.value)} style={{ width: '100%', padding: 12 }} /></label>
           <button type="submit" className="primary-button" disabled={!ready} style={{ width: '100%', justifyContent: 'center', padding: 15 }}>
-            <LogIn size={18} /> {ready ? (creatingAccount ? (language === 'es' ? 'Crear cuenta' : 'Create account') : (language === 'es' ? 'Iniciar sesión' : 'Sign in to your account')) : (language === 'es' ? 'Cargando…' : 'Loading…')}
+            <LogIn size={18} /> {ready ? (creatingAccount ? (language === 'es' ? 'Crear cuenta' : 'Create account') : (language === 'es' ? 'Iniciar sesión' : 'Sign in')) : (language === 'es' ? 'Cargando…' : 'Loading…')}
           </button>
           </form>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, margin: '16px 0 24px' }}>
-            <button type="button" className="primary-button" onClick={() => { setCreatingAccount(true); setErrorMessage(''); setAuthNotice(''); }} style={{ width: '100%', justifyContent: 'center', padding: 14, background: creatingAccount ? undefined : '#f1ddf4', color: creatingAccount ? undefined : '#24172c' }}>{language === 'es' ? 'Crear una cuenta nueva' : 'Create a new account'}</button>
+            <button type="button" className="primary-button" onClick={() => { setCreatingAccount(true); setErrorMessage(''); setAuthNotice(''); }} style={{ width: '100%', justifyContent: 'center', padding: 14, background: creatingAccount ? undefined : '#f1ddf4', color: creatingAccount ? undefined : '#24172c' }}>{language === 'es' ? 'Crear una cuenta nueva' : 'Create account'}</button>
             <button type="button" className="text-action" onClick={() => { setCreatingAccount(false); setErrorMessage(''); setAuthNotice(''); }} style={{ width: '100%', padding: 12 }}>{language === 'es' ? 'Ya tengo una cuenta · Iniciar sesión' : 'I already have an account · Sign in'}</button>
           </div>
           {!creatingAccount && <button type="button" className="text-action" onClick={async () => {
@@ -1134,7 +1134,7 @@ function App() {
               setAuthNotice(language === 'es' ? 'Si existe una cuenta con ese correo, recibirás instrucciones para restablecer la contraseña.' : 'If an account exists for this email, you will receive password reset instructions.');
             } catch (cause) { setErrorMessage(cause instanceof Error ? cause.message : 'Could not request password reset'); }
           }} style={{ margin: '0 auto 14px' }}>{language === 'es' ? '¿Olvidaste tu contraseña?' : 'Forgot your password?'}</button>}
-          <p style={{ fontSize: 12, marginTop: 8 }}>{language === 'es' ? 'Acceso privado: usa el mismo correo de tu compra. Solo las suscripciones activas y la administradora pueden entrar.' : 'Private access: use your purchase email. Only active subscribers and the owner can sign in.'}</p>
+          <p style={{ fontSize: 12, marginTop: 8 }}>{language === 'es' ? 'Usa el correo de tu compra. Se requiere suscripción activa.' : 'Use your purchase email. Active subscription required.'}</p>
           <p style={{ marginTop: 20, fontSize: 12 }}><a href="./terms.html">{language === 'es' ? 'Términos' : 'Terms'}</a> · <a href="./privacy.html">{language === 'es' ? 'Privacidad' : 'Privacy'}</a></p>
           <p style={{ fontSize: 11 }}>POWERED BY THE LAUNCH ERA</p>
         </main>
