@@ -106,3 +106,50 @@ GitHub repository metadata currently reports this repository as **public**, whil
 
 
 - Follow-up deployment verification: standalone CI run `47189436171` passed for the Stripe Connect source commit `31b84a863edb10a96107d29e8071cc9c2bbb1070`. Pages deployment run `47189700724` completed successfully, including the build, route verification, artifact upload and deploy jobs. This verifies the GitHub Pages artifact/deployment workflow; direct browser access to the custom host remains unverified by the available web runtime.
+
+
+## 2026-12-03 — Auth, Stripe, Make and Supabase audit
+
+### Supabase / Auth
+
+- Project `atrkarecooxkzmpkxrdu` is `ACTIVE_HEALTHY`; all 20 listed Edge Functions are active.
+- Production `slg_product_settings` app URLs for Workout and Better Eating point to the independent Gym domain. Runtime auth-link requests passed the function's exact redirect URL comparison and proceeded to the Make delivery hook.
+- Root cause of the earlier OTP rejection was confirmed in function logs: Supabase Admin `generate_link` returned an 8-digit numeric `email_otp`, while the function and both app UIs accepted exactly six digits. Updated the server and both clients (shared auth and Better Eating account) to accept 6–8 numeric digits. Updated the email to code-only (no magic-link CTA) so clicking a one-time link cannot consume the code before it is entered. Auth Edge Function is deployed as version 18; source matches the active deployment.
+- Provider failures are now classified as HTTP 502 with a localized, user-friendly message rather than being mislabeled as invalid input. Gym is the default CORS origin; legacy origins remain temporarily allowlisted for compatibility.
+- No live OTP email was manually sent as part of this audit. The most recent auth requests reached Make but were rejected by Resend because the sender domain is not verified; see Resend section.
+
+### Email worker, consent and unsubscribe
+
+- A production bug in `slg-app-email-worker` was confirmed: `emailMarkup()` referenced `better` outside the scope where it had been declared. This caused five welcome events (3 Workout, 2 Better Eating) to fail after three attempts with `better is not defined`.
+- Fixed the scope, added separate green Better Eating versus pink Workout palette/photo treatment, and deployed worker version 12. Unsubscribe function version 7 now defaults CORS to the Gym domain. Active deployed sources match repository files.
+- Follow-up creation and delivery re-check `marketing_consent` and `followups_enabled`. The unsubscribe handler turns both off and cancels queued/failed follow-ups for that app. Make module 2 carries `Idempotency-Key` and `List-Unsubscribe` headers.
+- Failed welcome events were not manually replayed. Follow-up events remain queued; the existing worker schedule will retry after the upstream Resend domain is verified. No test emails were sent.
+
+### Resend / Make
+
+- Make free-app scenario `7278191` is active, has no incomplete executions, and its Resend connection reports healthy. Its Resend module nevertheless returned HTTP 403: `thelaunchera.com domain is not verified`. The most recent failed run is recorded at 2026-12-03 18:37 UTC; its failure is at module 2 (Resend send), not the webhook intake.
+- Coach Desk email/conversation/inbox scenarios `7277339`, `7277404`, `7277371`, `7277368` are active. Recent runs reviewed were successful; older reply scenario errors included a missing email (404) and missing html/text (422), followed by a successful run. No configuration was changed in those scenarios.
+- Resend domain `thelaunchera.com` is `partially_verified`, with sending enabled. DKIM TXT `resend._domainkey` and CNAME `rsend` are verified. Two records are still pending:
+  - CNAME `send` → `send.forge.rmta.net` (sending return-path/SPF)
+  - CNAME `links` → `links2.resend-dns.com` (tracking)
+- DNS is not managed by an available connected DNS tool in this session (the Vercel DNS lookup also reports this domain is not in that account). Add the two pending CNAME records at the authoritative DNS provider, then run Resend domain verification. Until the sending record verifies, free-app sign-in and welcome emails will not send.
+
+### Stripe / Coach Desk
+
+- Live Stripe account has an active recurring USD price `price_1UiItsCnlGzKRSIMKSW16RXl`: $4.99/month, lookup key `slg_coach_desk_usd_499_monthly`, metadata identifies Self Love Gym. The legacy $2.99 price is not the active price.
+- Stripe webhook endpoints for `slg-app-stripe-webhook` and `coach-desk-stripe-webhook` are enabled with the expected checkout, subscription, invoice and refund event types. Both corresponding signing secrets exist in Supabase Vault; values were not read or exposed.
+- Coach Desk checkout is still blocked: runtime logs report `hasStripeKey=false` and `Checkout is not configured` (HTTP 503). The checkout function reads the live Stripe API secret from Supabase Edge Function environment secret `SLG_BILLING_STRIPE_SECRET_KEY`; that secret is missing/blank. This cannot be repaired through the currently available Supabase tools. Add the existing live secret directly in the Gym Supabase project's Edge Function Secrets; do not paste it into chat. No charges or checkout sessions were created during this audit.
+- Stripe Connect onboarding return URL already points to the standalone Gym Coach Desk route. No price, subscription, webhook, or customer records were modified.
+
+### Supabase security posture
+
+- Supabase security advisor still reports warnings for SECURITY DEFINER functions executable by anon/authenticated roles and disabled leaked-password protection.
+- Reviewed the public appointment-response functions: they use 64-hex unguessable invitation tokens, store/compare SHA-256 token hashes, validate the appointment against the current coach workspace, and re-check after locking the response row. The authenticated coach approval function checks `auth.uid()`, verified email, active/trialing subscription and admin membership. The checkout archive function enforces admin for authenticated manual calls. These functions were not changed because removing public execution would break invitation links and modifying their grants without full integration QA could affect Coach Desk.
+- Leaked-password protection remains disabled; this is a security hardening item for the Auth settings owner, not a safe code-only migration change.
+
+### Current blockers / next actions
+
+1. Add the two pending Resend CNAME records and verify `thelaunchera.com`; then check the existing failed welcome events and new OTP requests. Do not manually replay them until the user authorizes real email testing.
+2. Add `SLG_BILLING_STRIPE_SECRET_KEY` to the Gym Supabase Edge Function Secrets using the existing live Stripe secret; then verify checkout configuration without creating a charge.
+3. Confirm the latest CI/Pages run after the OTP QA changes, then complete public click-through and auth callback testing.
+4. Keep all legacy Gym copies in place until those gates pass and Pop & Peel isolation is re-confirmed. No old-repo code, Supabase data, secrets, Stripe objects or Make scenarios were deleted or reset during this audit.
