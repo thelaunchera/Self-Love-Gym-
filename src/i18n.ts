@@ -5,6 +5,8 @@ const spanish: Record<string, string> = {
   'Clients': 'Clientes',
   'Calendar': 'Calendario',
   'Sessions': 'Sesiones',
+  'Workouts': 'Rutinas',
+  'Video Calls': 'Videollamadas',
   'Memberships': 'Membresías',
   'Payments': 'Pagos',
   'Messages': 'Mensajes',
