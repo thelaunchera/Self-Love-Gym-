@@ -1,0 +1,1 @@
+alter table public.slg_freebie_orders drop constraint slg_freebie_orders_freebie_key_check, add constraint slg_freebie_orders_freebie_key_check check (freebie_key in ('free_workout_app','better_eating'));
