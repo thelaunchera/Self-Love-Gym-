@@ -66,5 +66,5 @@ console.log("Free-app auth QA passed: shared OTP endpoint, rate-limit cooldowns,
 
 const reminderScript=readFileSync("public/shared/slg-free-notifications.js","utf8");
 new Script(reminderScript,{filename:"slg-free-notifications.js"});
-for(const page of [workout,eating])assert(page.includes("../shared/slg-free-notifications.js?v=1"),"Both free apps must load notification center");
-assert(workoutWorker.includes("../shared/slg-free-notifications.js?v=1"),"Workout caches reminder center offline");
+for(const page of [workout,eating])assert(page.includes("../shared/slg-free-notifications.js?v=2"),"Both free apps must load notification center");
+assert(workoutWorker.includes("../shared/slg-free-notifications.js?v=2"),"Workout caches reminder center offline");

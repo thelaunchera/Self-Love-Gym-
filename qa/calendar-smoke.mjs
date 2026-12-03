@@ -23,6 +23,26 @@ try {
   }
   assert(available, 'Vite preview did not start: ' + logs);
   browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  // Isolated reminder harness uses real published script, synthetic clock and storage; no login or customer data.
+  for (const [route,expectedColor,kind] of [['workout','rgb(128, 84, 117)','movement'],['eating','rgb(83, 100, 81)','meal']]) {
+    const reminderPage=await browser.newPage({viewport:{width:390,height:844}});
+    await reminderPage.route('**/'+route+'/reminder-qa',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="en"><head></head><body><div class="topbar-right top-right"></div><script src="/shared/slg-free-notifications.js?v=2"></script></body></html>'}));
+    await reminderPage.addInitScript(({route,kind})=>{localStorage.setItem('slg-reminders-v1-'+route,JSON.stringify({rules:[{id:kind,time:'00:00',enabled:true},{id:'water',time:'00:00',enabled:false}],done:{}}));},{route,kind});
+    await reminderPage.goto('http://127.0.0.1:'+port+'/'+route+'/reminder-qa');
+    const bell=reminderPage.locator('#slg-free-bell');
+    await bell.waitFor({state:'visible'});
+    assert.equal(await bell.evaluate(el=>getComputedStyle(el).color),expectedColor);
+    await reminderPage.locator('.slg-reminder-toast').waitFor({state:'visible'});
+    await bell.click();
+    await reminderPage.getByRole('button',{name:'Done for today'}).click();
+    assert.equal(await reminderPage.locator('.slg-free-bell-count').isVisible(),false);
+    assert((await reminderPage.locator('#slg-free-notifications').innerText()).includes('All caught up'));
+    await reminderPage.reload();
+    await reminderPage.locator('#slg-free-bell').waitFor({state:'visible'});
+    assert.equal(await reminderPage.locator('.slg-free-bell-count').isVisible(),false);
+    await reminderPage.close();
+    console.log('PASS: '+route+' reminder alert, matching brand color, completion and persistence');
+  }
   const loginPage = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const loginErrors = [];
   loginPage.on('pageerror', error => loginErrors.push(error.message));
