@@ -3,8 +3,24 @@ name: Self Love Gym standalone CI
 on:
   push:
     branches: [main]
+    paths:
+      - "src/**"
+      - "public/**"
+      - "qa/**"
+      - "supabase/**"
+      - "scripts/**"
+      - "package.json"
+      - ".github/workflows/coach-desk-ci.yml"
   pull_request:
     branches: [main]
+    paths:
+      - "src/**"
+      - "public/**"
+      - "qa/**"
+      - "supabase/**"
+      - "scripts/**"
+      - "package.json"
+      - ".github/workflows/coach-desk-ci.yml"
   workflow_dispatch:
 
 permissions:
@@ -32,6 +48,8 @@ jobs:
           test -s dist/demos/self-love-gym-coach-desk/index.html
       - name: Run billing and Studio regressions
         run: |
+          node qa/qa-free-app-auth.mjs
+          node qa/qa-better-eating.mjs
           node qa/billing-regression.mjs
           node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
       - name: Install Chromium
