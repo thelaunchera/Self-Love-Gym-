@@ -2,6 +2,10 @@ name: Publish Self Love Gym
 
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Self Love Gym standalone CI"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
@@ -14,11 +18,15 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout Self Love Gym
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
