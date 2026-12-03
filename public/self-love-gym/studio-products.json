@@ -13,7 +13,7 @@
       "type": "free_web_app",
       "price_usd": 0,
       "billing_period": null,
-      "public_app": "https://app.thelaunchera.com/self-love-gym/",
+      "public_app": "/workout/",
       "demo": "https://thelaunchera.com/self-love-gym/#preview",
       "access": "email_required",
       "status": "published",
