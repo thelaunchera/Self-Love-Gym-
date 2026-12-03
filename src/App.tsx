@@ -373,6 +373,9 @@ function App() {
   const [visitUrls, setVisitUrls] = useState<Record<string, string>>({});
   const [visitBusy, setVisitBusy] = useState<string | null>(null);
   const [visitNotice, setVisitNotice] = useState('');
+  const [visitFeedback, setVisitFeedback] = useState<Record<string, { message: string; error: boolean }>>({});
+  function reportVisit(id: string, message: string, error = false) { setVisitFeedback(current => ({ ...current, [id]: { message, error } })); setVisitNotice(message); }
+  function visitError(cause: unknown, fallback: string) { return cause && typeof cause === 'object' && 'message' in cause && typeof cause.message === 'string' ? cause.message : fallback; }
   // Automatic follow-ups remain in review until this coach explicitly approves them.
   const [emailQueue, setEmailQueue] = useState<CoachEmailQueueItem[]>([]);
   const [emailQueueLoading, setEmailQueueLoading] = useState(false);
@@ -596,18 +599,19 @@ function App() {
 
   async function issueVisit(session: Session) {
     if (mode !== 'account') {
-      setVisitNotice(language === 'es' ? 'Los enlaces privados se crean en el Coach Desk real, no en la vista de prueba.' : 'Private RSVP links are created in your real Coach Desk, not in sample preview.');
+      reportVisit(session.id, language === 'es' ? 'Los enlaces privados se crean en el Coach Desk real, no en la vista de prueba.' : 'Private RSVP links are created in your real Coach Desk, not in sample preview.', true);
       return;
     }
     setVisitBusy(session.id);
+    reportVisit(session.id, language === 'es' ? 'Generando enlace…' : 'Generating link…');
     setErrorMessage('');
     try {
       const url = await visitConfirmation.issue(session.id);
       setVisitUrls(current => ({ ...current, [session.id]: url }));
-      setVisitNotice(language === 'es' ? 'Enlace privado creado. Puedes copiarlo o abrir un mensaje para enviarlo.' : 'Private link created. Copy it or open a message to send it.');
+      reportVisit(session.id, language === 'es' ? 'Enlace privado creado. Puedes copiarlo o compartirlo.' : 'Private link created. You can copy or share it.');
       await loadVisitStatuses();
     } catch (cause) {
-      setErrorMessage(cause instanceof Error ? cause.message : 'Could not create your visit invitation.');
+      reportVisit(session.id, visitError(cause, language === 'es' ? 'No se pudo generar el enlace. Inténtalo nuevamente.' : 'Could not create your visit invitation. Please try again.'), true);
     } finally { setVisitBusy(null); }
   }
 
@@ -616,9 +620,9 @@ function App() {
     if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
-      setVisitNotice(language === 'es' ? 'Enlace copiado. Puedes enviarlo a tu cliente.' : 'Link copied. You can send it to your client.');
+      reportVisit(session.id, language === 'es' ? 'Enlace copiado.' : 'Link copied.');
     } catch {
-      setVisitNotice(language === 'es' ? 'Mantén presionado el enlace visible para copiarlo.' : 'Select the visible link to copy it manually.');
+      reportVisit(session.id, language === 'es' ? 'Mantén presionado el enlace visible para copiarlo.' : 'Press and hold the visible link to copy it manually.');
     }
   }
 
@@ -632,13 +636,13 @@ function App() {
   }
 
   async function markVisit(session: Session, status: 'Attended' | 'NoShow') {
-    if (mode !== 'account') { setVisitNotice('Attendance changes are available in your private workspace.'); return; }
+    if (mode !== 'account') { reportVisit(session.id, language === 'es' ? 'La asistencia se registra en tu cuenta real.' : 'Attendance changes are available in your private workspace.', true); return; }
     setVisitBusy(session.id);
     try {
       await visitConfirmation.mark(session.id, status);
       await loadVisitStatuses();
-      setVisitNotice(status === 'Attended' ? 'Attendance recorded.' : 'No-show recorded.');
-    } catch (cause) { setErrorMessage(cause instanceof Error ? cause.message : 'Could not save attendance.'); }
+      reportVisit(session.id, status === 'Attended' ? (language === 'es' ? 'Asistencia registrada.' : 'Attendance recorded.') : (language === 'es' ? 'Ausencia registrada.' : 'No-show recorded.'));
+    } catch (cause) { reportVisit(session.id, visitError(cause, language === 'es' ? 'No se pudo guardar la asistencia.' : 'Could not save attendance.'), true); }
     finally { setVisitBusy(null); }
   }
 
@@ -964,6 +968,7 @@ function App() {
   }
 
   async function signOut() {
+    setVisitUrls({}); setVisitFeedback({}); setVisitNotice('');
     if (isPublicPreview) { window.location.href = '/self-love-gym/'; return; }
     await auth.signOut();
     setAccount(null);
@@ -1533,6 +1538,7 @@ function App() {
                   onShareVisit={(item, channel) => shareVisit(item, channel)}
                   onMarkVisit={(item, status) => void markVisit(item, status)}
                   visitBusy={visitBusy}
+                  visitFeedbackFor={item => visitFeedback[item.id]}
                 />
               )}
 

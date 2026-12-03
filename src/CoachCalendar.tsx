@@ -30,6 +30,7 @@ type Props = {
   onShareVisit: (session: CalendarSession, channel: 'email' | 'sms') => void;
   onMarkVisit: (session: CalendarSession, status: 'Attended' | 'NoShow') => void;
   visitBusy: string | null;
+  visitFeedbackFor: (session: CalendarSession) => { message: string; error: boolean } | undefined;
 };
 
 const localKey = (date: Date) => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
@@ -50,7 +51,7 @@ const endTime = (startTime: string | undefined, duration: number, language: 'en'
 };
 const dayNames = { en: ['S', 'M', 'T', 'W', 'T', 'F', 'S'], es: ['D', 'L', 'M', 'X', 'J', 'V', 'S'] };
 
-export default function CoachCalendar({ language, sessions, clients, focusDate, onNewSession, onEditSession, onOpenClient, visitFor, inviteUrlFor, onIssueVisit, onCopyVisit, onShareVisit, onMarkVisit, visitBusy }: Props) {
+export default function CoachCalendar({ language, sessions, clients, focusDate, onNewSession, onEditSession, onOpenClient, visitFor, inviteUrlFor, onIssueVisit, onCopyVisit, onShareVisit, onMarkVisit, visitBusy, visitFeedbackFor }: Props) {
   const [selectedDate, setSelectedDate] = useState(focusDate || todayKey());
   const [month, setMonth] = useState(() => (focusDate || todayKey()).slice(0, 7));
   const [filter, setFilter] = useState('all');
@@ -186,9 +187,10 @@ export default function CoachCalendar({ language, sessions, clients, focusDate, 
             <p>{visitFor(selectedSession)?.status === 'Confirmed' ? (language === 'es' ? 'Cliente confirmó que asistirá.' : 'Client confirmed they will attend.') : visitFor(selectedSession)?.status === 'CannotAttend' ? (language === 'es' ? 'El cliente no puede asistir.' : 'Client cannot attend.') : (language === 'es' ? 'Esperando la respuesta del cliente.' : 'Awaiting client response.')}</p>
             <small>{language === 'es' ? 'El día anterior, envía el enlace único. La respuesta no equivale a asistencia presencial.' : 'Send the unique link the day before. RSVP is separate from attendance at the visit.'}</small>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '13px 0' }}>
-              <button type="button" disabled={visitBusy === selectedSession.id} onClick={() => onIssueVisit(selectedSession)}>{visitFor(selectedSession) ? (language === 'es' ? 'Nuevo enlace' : 'New link') : (language === 'es' ? 'Crear enlace' : 'Create RSVP link')}</button>
+              <button type="button" disabled={visitBusy === selectedSession.id} onClick={() => onIssueVisit(selectedSession)}>{visitBusy === selectedSession.id ? (language === 'es' ? 'Procesando…' : 'Working…') : inviteUrlFor(selectedSession) ? (language === 'es' ? 'Nuevo enlace' : 'New link') : (language === 'es' ? 'Generar enlace' : 'Generate link')}</button>
               {inviteUrlFor(selectedSession) && <>
-                <button type="button" onClick={() => onCopyVisit(selectedSession)}>{language === 'es' ? 'Copiar' : 'Copy'}</button>
+                <button type="button" onClick={() => onCopyVisit(selectedSession)}>{language === 'es' ? 'Copiar enlace' : 'Copy link'}</button>
+                <a href={inviteUrlFor(selectedSession)} target="_blank" rel="noopener noreferrer" style={{display:'inline-flex',alignItems:'center',padding:'6px 12px',borderRadius:20,background:'#f0e7f5',color:'#69358a',fontWeight:600}}>{language === 'es' ? 'Abrir enlace' : 'Open link'}</a>
                 <button type="button" onClick={() => onShareVisit(selectedSession, 'email')}>{language === 'es' ? 'Correo' : 'Email'}</button>
                 <button type="button" onClick={() => onShareVisit(selectedSession, 'sms')}>SMS</button>
               </>}
@@ -198,7 +200,8 @@ export default function CoachCalendar({ language, sessions, clients, focusDate, 
               </>}
             </div>
             {inviteUrlFor(selectedSession) && <p style={{ overflowWrap: 'anywhere', fontSize: 11 }}><a href={inviteUrlFor(selectedSession)} target="_blank" rel="noreferrer">{inviteUrlFor(selectedSession)}</a></p>}
-            <small>{language === 'es' ? 'Envío manual por ahora; los correos y SMS automáticos aún no están conectados.' : 'Manual send for now; automatic emails and SMS are not yet connected.'}</small>
+            {visitFeedbackFor(selectedSession) && <p role={visitFeedbackFor(selectedSession)?.error ? 'alert' : 'status'} style={{fontSize:14,overflowWrap:'anywhere',color:visitFeedbackFor(selectedSession)?.error ? '#a12640' : '#35634b'}}>{visitFeedbackFor(selectedSession)?.message}</p>}
+            <small>{language === 'es' ? 'Correo y SMS abren un mensaje para compartir el enlace.' : 'Email and SMS open a message to share this link.'}</small>
           </div>
           <div className="coach-session-note"><strong>{language === 'es' ? 'Nota privada' : 'Private note'}</strong><p>{selectedSession.note || (language === 'es' ? 'Sin notas registradas.' : 'No notes yet.')}</p></div>
           <button type="button" className="coach-session-edit" onClick={() => { setSelectedSessionId(null); onEditSession(selectedSession); }}>{language === 'es' ? 'Editar sesión u horario' : 'Edit session or time'} <ArrowRight size={17}/></button>

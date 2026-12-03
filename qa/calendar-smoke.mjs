@@ -62,6 +62,11 @@ try {
   assert(detailText.includes('3:00 PM'), 'Session shows calculated end time');
   assert(detailText.includes('30 min'), 'Session shows duration');
   console.log('PASS: Tap day → appointment → start and end times, client and duration');
+  await page.locator('.coach-session-detail').getByRole('button', { name: 'Generate link' }).click();
+  const rsvpAlert = page.locator('.coach-session-detail').getByRole('alert');
+  await rsvpAlert.waitFor({ state: 'visible' });
+  assert((await rsvpAlert.innerText()).includes('real Coach Desk'), 'Demo RSVP restriction is visible inside the appointment dialog');
+  console.log('PASS: RSVP feedback is visible inside the appointment dialog without issuing a real token');
 
   await page.locator('.coach-session-client').click();
   await page.locator('.coach-profile').waitFor({ state: 'visible' });
