@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /self-love-gym/studio/
+Disallow: /email-preferences/
+Disallow: /apps/self-love-gym/
+Disallow: /demos/
+Disallow: /self-love-gym/thanks.html
+
+Sitemap: https://gym.thelaunchera.com/sitemap.xml
