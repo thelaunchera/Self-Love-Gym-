@@ -130,7 +130,7 @@
   }
   async function verifyCode(){
     if(state.busy||!state.otpMode)return;
-    const token=state.root.querySelector("#slg-auth-code").value.replace(/\D/g,"").slice(0,6),msg=state.root.querySelector("#slg-auth-message");
+    const token=state.root.querySelector("#slg-auth-code").value.replace(/\D/g,"").slice(0,8),msg=state.root.querySelector("#slg-auth-message");
     if(!/^\d{6,8}$/.test(token)){msg.textContent=t("invalidCode");showToast(msg.textContent,"error");return;}
     state.busy=true;renderGate();msg.textContent="";
     try{const {data,error}=await state.client.auth.verifyOtp({email:state.email,token,type:state.verificationType});if(error)throw error;if(!data?.session)throw new Error(t("error"));state.session=data.session;await handleSession(data.session);if(state.root?.querySelector("#slg-auth-overlay")?.hidden)showToast(t("verified"),"success");}
