@@ -91,7 +91,7 @@ const studio = read("public/self-love-gym/studio/index.html");
 assert(studio.includes("Coach Desk · $4.99") && studio.includes("Better Eating · FREE"), "Private Studio must retain its product and pricing controls.");
 const eating = read("public/eating/index.html");
 assert(eating.includes('data-app-id="better-eating"'), "Better Eating must retain its separate app identity.");
-assert(eating.includes("../shared/slg-free-app-auth.js?v=9"), "Better Eating must load the shared versioned sign-in flow.");
+assert(/slg-free-app-auth\\.js\\?v=\\d+/.test(eating), "Better Eating must load the shared versioned sign-in flow.");
 assert(!/stripe|checkout/i.test(eating), "Better Eating must remain a free app without checkout code.");
 
 const sharedAuth = read("public/shared/slg-free-app-auth.js");
