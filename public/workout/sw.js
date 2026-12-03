@@ -1,3 +1,4 @@
+importScripts('../shared/slg-push-receiver.js');
 const CACHE_PREFIX='self-love-gym-';
 const CACHE=CACHE_PREFIX+'v19';
 const ASSETS=[

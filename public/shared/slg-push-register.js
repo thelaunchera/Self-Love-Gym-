@@ -1,0 +1,1 @@
+(()=>{'use strict';if(!('serviceWorker'in navigator)||!window.isSecureContext)return;const route=location.pathname.startsWith('/workout/')?'/workout/':location.pathname.startsWith('/eating/')?'/eating/':null;if(!route)return;navigator.serviceWorker.register(route+'sw.js',{scope:route}).catch(()=>{});})();
