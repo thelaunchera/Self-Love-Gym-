@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 const PROJECT=Deno.env.get("SUPABASE_URL")??"",SERVICE_KEY=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
-const ALLOWED=new Set(["https://thelaunchera.com","https://www.thelaunchera.com","https://app.thelaunchera.com"]);
+const ALLOWED=new Set(["https://gym.thelaunchera.com","https://thelaunchera.com","https://www.thelaunchera.com","https://app.thelaunchera.com"]);
 const cors=(origin:string|null)=>({"Access-Control-Allow-Origin":origin&&ALLOWED.has(origin)?origin:"https://thelaunchera.com","Access-Control-Allow-Headers":"content-type, apikey","Access-Control-Allow-Methods":"POST, OPTIONS","Vary":"Origin"});
 const json=(body:unknown,status=200,origin:string|null=null)=>new Response(JSON.stringify(body),{status,headers:{...cors(origin),"Content-Type":"application/json","Cache-Control":"no-store"}});
 async function db(path:string,init:RequestInit={}){const r=await fetch(PROJECT+"/rest/v1/"+path,{...init,headers:{apikey:SERVICE_KEY,Authorization:"Bearer "+SERVICE_KEY,"Content-Type":"application/json",...init.headers}});const raw=await r.text();if(!r.ok)throw new Error("Database request failed "+r.status);return raw?JSON.parse(raw):null}
