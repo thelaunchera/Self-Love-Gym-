@@ -143,6 +143,7 @@
     if(!session?.user){state.session=null;state.handledUser="";state.paywall=false;hideGate(false);return;}
     state.session=session;try{localStorage.setItem("slg-last-email",session.user.email||"")}catch{}const uid=session.user.id;if(state.handledUser===uid){if(!state.paywall)hideGate(true);return;}if(state.checking)return;state.checking=true;
     try{
+      if(new URLSearchParams(location.search).get("studio")==="1"){const {data:who,error:identityError}=await state.client.auth.getUser();if(identityError||!who?.user)throw new Error(t("error"));const {data:admin,error:adminError}=await state.client.from("app_admins").select("user_id").eq("user_id",who.user.id).maybeSingle();if(adminError||!admin)throw new Error("Studio administrator access required");state.paywall=false;state.handledUser=uid;hideGate(true);return;}
       const access=await callBilling({action:"access"});
       if(access.accessMode==="paid"&&!access.allowed){state.paywall=true;hideGate(false);renderGate();state.root.querySelector("#slg-auth-message").textContent=locale()==="es"?"Inicia el pago para activar tu acceso.":"Complete checkout to activate your access.";return;}
       state.paywall=false;
@@ -164,7 +165,7 @@
   async function start(){
     if(!APP_ID||!window.supabase?.createClient)return;makeRoot();state.root.querySelector("#slg-auth-email").value=safeLocalGet("slg-last-email")||"";
     if(state.cooldownUntil>Date.now()){state.cooldownTimer=setTimeout(()=>{state.cooldownUntil=0;safeSessionRemove(COOLDOWN_KEY);renderGate();},state.cooldownUntil-Date.now()+100);}
-    state.client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"implicit"}});
+    state.client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{...(new URLSearchParams(location.search).get("studio")==="1"?{storageKey:"slg-studio-owner-v1"}:{}),persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"implicit"}});
     state.client.auth.onAuthStateChange((event,session)=>{if(event==="SIGNED_OUT"){state.session=null;state.handledUser="";state.paywall=false;hideGate(false);return;}if(session&&(event==="SIGNED_IN"||event==="INITIAL_SESSION"))setTimeout(()=>handleSession(session),0);});
     const {data}=await state.client.auth.getSession();if(data?.session)await handleSession(data.session);else hideGate(false);
     new MutationObserver(()=>{if(state.root&&!state.session)renderGate();if(state.account)state.account.textContent=t("account");}).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
