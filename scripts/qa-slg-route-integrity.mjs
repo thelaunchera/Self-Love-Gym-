@@ -55,7 +55,7 @@ const assembler = read("scripts/assemble-static-routes.mjs");
 assert(assembler.includes("coach-desk.html") && assembler.includes("apps/self-love-gym"), "Coach Desk must be assembled at its own published route.");
 
 const workout = read("public/workout/index.html");
-assert(workout.includes("../shared/slg-free-app-auth.js?v=7") && workout.includes('data-app-id="self-love-gym-free"'), "Workout must use the shared free-app email sign-in gate.");
+assert(workout.includes("../shared/slg-free-app-auth.js?v=8") && workout.includes('data-app-id="self-love-gym-free"'), "Workout must use the shared free-app email sign-in gate.");
 assert(workout.includes("../vendor/supabase.js?v=2.117.2"), "Workout must use the pinned local Supabase browser client.");
 assert(read("public/workout/app.js").includes("self-love-gym-v1"), "Workout must preserve its existing local progress storage key.");
 assert(read("public/workout/sw.js").includes("./assets/moves/wall-pushup.webp"), "Workout offline cache must include the movement library.");
@@ -91,7 +91,7 @@ const studio = read("public/self-love-gym/studio/index.html");
 assert(studio.includes("Coach Desk · $4.99") && studio.includes("Better Eating · FREE"), "Private Studio must retain its product and pricing controls.");
 const eating = read("public/eating/index.html");
 assert(eating.includes('data-app-id="better-eating"'), "Better Eating must retain its separate app identity.");
-assert(eating.includes("../shared/slg-free-app-auth.js?v=7"), "Better Eating must load the shared versioned sign-in flow.");
+assert(eating.includes("../shared/slg-free-app-auth.js?v=8"), "Better Eating must load the shared versioned sign-in flow.");
 assert(!/stripe|checkout/i.test(eating), "Better Eating must remain a free app without checkout code.");
 
 const sharedAuth = read("public/shared/slg-free-app-auth.js");
