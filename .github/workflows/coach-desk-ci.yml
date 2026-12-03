@@ -1,0 +1,41 @@
+name: Self Love Gym standalone CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build Coach Desk
+        run: npm run build
+      - name: Run billing and Studio regressions
+        run: |
+          node qa/billing-regression.mjs
+          node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run iPhone and desktop Coach Desk smoke tests
+        run: node qa/calendar-smoke.mjs
+      - name: Upload responsive QA screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: self-love-gym-responsive-qa
+          path: qa-screenshots/
+          if-no-files-found: ignore
