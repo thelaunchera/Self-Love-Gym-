@@ -31,7 +31,7 @@ import {
 import CoachCalendar, { formatStart } from './CoachCalendar';
 import VisitResponse from './VisitResponse';
 import ClientProfile from './ClientProfile';
-import CoachPayments from './CoachPayments';
+
 import { api, auth, ownerAccess, visitConfirmation, coachEmailQueue, coachEmailMailbox } from './supabaseClient';
 import type { VisitStatus, CoachEmailQueueItem, CoachEmailInboxItem, CoachInquiry, CoachAssignmentOption } from './supabaseClient';
 import { translateUi } from './i18n';
@@ -62,7 +62,7 @@ type Payment = {
   amount: number;
   due: string;
   status: 'Due' | 'Paid';
-  method?: 'Cash' | 'Check' | 'Other' | '';
+  method?: 'Cash' | 'Check' | 'Other' | 'Stripe' | 'Transfer' | '';
   paidAt?: string;
   checkNumber?: string;
 };
@@ -762,7 +762,7 @@ function App() {
       return;
     }
     if (modal === 'membership' && form.paymentLink && !isStripePaymentLink(form.paymentLink)) {
-      setFormError(language === 'es' ? 'Pega un enlace válido de Stripe que comience con https://buy.stripe.com/. Comprueba en Stripe que sea recurrente y de tu propia cuenta.' : 'Paste a valid Stripe Payment Link beginning with https://buy.stripe.com/. Confirm in Stripe that it belongs to your account and uses recurring billing.');
+      setFormError(language === 'es' ? 'Pega un enlace válido de Stripe que comience con https://buy.stripe.com/. Comprueba en Stripe que sea de tu propia cuenta y coincida con el precio.' : 'Paste a valid Stripe Payment Link beginning with https://buy.stripe.com/. Confirm in Stripe that it belongs to your account and matches the price.');
       return;
     }
     if (modal === 'reminder' && (!form.subject?.trim() || !form.message?.trim())) {
@@ -1643,12 +1643,12 @@ function App() {
 
               {section === 'Memberships' && (
                 <>
-                  <CoachPayments language={language} mode={mode} clients={workspace.clients} view="links" />
+                  
                   <section className="panel list-panel coach-offline-payments">
-                    <div className="list-toolbar"><div><span className="eyebrow">EXISTING RECORDS</span><h2>{language === 'es' ? 'Membresías guardadas anteriormente' : 'Previously saved memberships'}</h2></div><button className="secondary-button" onClick={() => openModal('membership')} disabled={!workspace.clients.length}>{language === 'es' ? 'Añadir registro' : 'Add record'}</button></div>
+                    <div className="list-toolbar"><div><span className="eyebrow">PAYMENT LINKS</span><h2>{language === 'es' ? 'Membresías y enlaces de pago' : 'Memberships & payment links'}</h2></div><button className="secondary-button" onClick={() => openModal('membership')} disabled={!workspace.clients.length}>{language === 'es' ? 'Añadir enlace' : 'Add payment link'}</button></div>
                     {sortedMemberships.length ? sortedMemberships.map(item => {
                       const client = workspace.clients.find(row => row.id === item.clientId);
-                      return <div className="record-row" key={item.id}><div className="record-icon lavender"><CreditCard size={20}/></div><div className="record-main"><strong>{item.name} · {client?.name ?? 'Client'}</strong><span>{money(item.amount)} / {item.interval.toLowerCase()} · {language === 'es' ? 'Próxima fecha' : 'Next due'} {prettyDate(item.nextDue,language)} · {item.status}</span></div><div className="row-actions">{isStripePaymentLink(item.paymentLink) && <a href={item.paymentLink} target="_blank" rel="noopener noreferrer">{language === 'es' ? 'Abrir enlace' : 'Open link'}</a>}<button onClick={() => openModal('membership',item)}>{language === 'es' ? 'Editar' : 'Edit'}</button><button onClick={() => void remove('membership',item.id)} aria-label="Delete membership"><Trash2 size={17}/></button></div></div>;
+                      return <div className="record-row" key={item.id}><div className="record-icon lavender"><CreditCard size={20}/></div><div className="record-main"><strong>{item.name} · {client?.name ?? 'Client'}</strong><span>{money(item.amount)} / {item.interval.toLowerCase()} · {language === 'es' ? 'Próxima fecha' : 'Next due'} {prettyDate(item.nextDue,language)} · {item.status}</span></div><div className="row-actions">{isStripePaymentLink(item.paymentLink) && <button onClick={async () => { try { if (navigator.share) await navigator.share({title:item.name,url:item.paymentLink}); else await navigator.clipboard.writeText(item.paymentLink); } catch { window.prompt("Payment link",item.paymentLink); } }}>{language === "es" ? "Compartir" : "Share"}</button>}{isStripePaymentLink(item.paymentLink) && <a href={item.paymentLink} target="_blank" rel="noopener noreferrer">{language === 'es' ? 'Abrir enlace' : 'Open link'}</a>}<button onClick={() => openModal('membership',item)}>{language === 'es' ? 'Editar' : 'Edit'}</button><button onClick={() => void remove('membership',item.id)} aria-label="Delete membership"><Trash2 size={17}/></button></div></div>;
                     }) : <div className="empty-large">{language === 'es' ? 'No hay registros de membresías anteriores.' : 'No previously saved memberships.'}</div>}
                   </section>
                 </>
@@ -1656,15 +1656,15 @@ function App() {
 
               {section === 'Payments' && (
                 <>
-                  <CoachPayments language={language} mode={mode} clients={workspace.clients} view="payments" />
+                  
                   <section className="panel list-panel coach-offline-payments">
-                    <div className="list-toolbar"><div><span className="eyebrow">OFFLINE RECORDS</span><h2>{language === 'es' ? 'Efectivo y cheques' : 'Cash & check records'}</h2></div><button className="primary-button" onClick={() => openModal('payment')} disabled={!workspace.clients.length}>{language === 'es' ? 'Anotar pago' : 'Record payment'}</button></div>
-                    {sortedPayments.length ? sortedPayments.map(item => <div className="record-row" key={item.id}>
+                    <div className="list-toolbar"><div><span className="eyebrow">MANUAL PAYMENT RECORDS</span><h2>{language === 'es' ? 'Pagos registrados manualmente' : 'Manually recorded payments'}</h2></div><button className="primary-button" onClick={() => openModal('payment')} disabled={!workspace.clients.length}>{language === 'es' ? 'Anotar pago' : 'Record payment'}</button></div>
+                    <p className="section-note">{language === "es" ? "Confirma los cobros en Stripe antes de registrarlos. Estos registros no se verifican automáticamente." : "Confirm charges in Stripe before recording them. These records are not automatically verified."}</p>{sortedPayments.length ? sortedPayments.map(item => <div className="record-row" key={item.id}>
                       <div className="record-icon peach"><CircleDollarSign size={20}/></div>
                       <div className="record-main"><strong>{clientName(item.clientId)}</strong><span>{prettyDate(item.due,language)} · {money(item.amount)} · {item.method || (language === 'es' ? 'Pendiente' : 'Pending')}</span></div>
                       <button className={`badge badge-button ${item.status === 'Paid' ? 'green' : 'amber'}`} disabled={saving} onClick={() => openModal('payment',item)}>{item.status === 'Paid' ? '✓ Paid' : (language === 'es' ? 'Anotar pago' : 'Record payment')}</button>
                       <div className="row-actions"><button onClick={() => openModal('payment',item)}>{language === 'es' ? 'Editar' : 'Edit'}</button><button onClick={() => void remove('payment',item.id)} aria-label="Delete payment"><Trash2 size={17}/></button></div>
-                    </div>) : <div className="empty-large">{language === 'es' ? 'Todavía no hay pagos en efectivo o cheque.' : 'No cash or check payments recorded yet.'}</div>}
+                    </div>) : <div className="empty-large">{language === 'es' ? 'Todavía no hay pagos registrados.' : 'No payments recorded yet.'}</div>}
                   </section>
                 </>
               )}
@@ -2119,13 +2119,13 @@ function App() {
                           <option>Paid</option>
                         </select>
                       </label>
-                      {form.status === 'Paid' && <><div className="form-grid"><label>Paid with<select value={form.method} onChange={event => setForm({ ...form, method: event.target.value })}><option value="">Select method</option><option>Cash</option><option>Check</option><option>Other</option></select></label><label>Date received<input type="date" value={form.paidAt || today()} onChange={event => setForm({ ...form, paidAt: event.target.value })} /></label></div>{form.method === 'Check' && <label>Check number (optional)<input maxLength={40} value={form.checkNumber} onChange={event => setForm({ ...form, checkNumber: event.target.value })} placeholder="e.g. 1042" /></label>}</>}
+                      {form.status === 'Paid' && <><div className="form-grid"><label>Paid with<select value={form.method} onChange={event => setForm({ ...form, method: event.target.value })}><option value="">Select method</option><option>Cash</option><option>Check</option><option>Stripe</option><option>Transfer</option><option>Other</option></select></label><label>Date received<input type="date" value={form.paidAt || today()} onChange={event => setForm({ ...form, paidAt: event.target.value })} /></label></div>{form.method === 'Check' && <label>Check number (optional)<input maxLength={40} value={form.checkNumber} onChange={event => setForm({ ...form, checkNumber: event.target.value })} placeholder="e.g. 1042" /></label>}</>}
                       <p className="form-hint">
                         Manual record only. No charge is made here.
                       </p>
                     </>
                   )}
-                  {modal === 'membership' && <><label>Membership name<input maxLength={80} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} placeholder="e.g. Strong Start" required /></label><div className="form-grid"><label>Price (USD)<input type="number" step="0.01" min="0.01" max="100000" value={form.amount} onChange={event => setForm({ ...form, amount: event.target.value })} required /></label><label>Frequency<select value={form.interval} onChange={event => setForm({ ...form, interval: event.target.value })}><option>Monthly</option><option>Weekly</option></select></label></div><div className="form-grid"><label>Next review date<input type="date" value={form.nextDue} onChange={event => setForm({ ...form, nextDue: event.target.value })} required /></label><label>Status<select value={form.status} onChange={event => setForm({ ...form, status: event.target.value })}><option>Active</option><option>Paused</option></select></label></div><label>Stripe Payment Link (recurring subscription)<input type="url" maxLength={500} value={form.paymentLink} onChange={event => setForm({ ...form, paymentLink: event.target.value })} placeholder="https://buy.stripe.com/..." /></label><p className="form-hint">{language === 'es' ? 'Pega un Payment Link recurrente de tu propia cuenta de Stripe. Selecciona la misma frecuencia (semanal o mensual). Stripe procesa los pagos y las transferencias. Coach Desk no verifica la titularidad del enlace, la frecuencia ni los pagos.' : 'Paste a recurring Payment Link from your own Stripe account. Select the matching frequency (weekly or monthly). Stripe processes payments and payouts. Coach Desk does not verify link ownership, billing frequency or payments.'}</p></>}
+                  {modal === 'membership' && <><label>Membership name<input maxLength={80} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} placeholder="e.g. Strong Start" required /></label><div className="form-grid"><label>Price (USD)<input type="number" step="0.01" min="0.01" max="100000" value={form.amount} onChange={event => setForm({ ...form, amount: event.target.value })} required /></label><label>Frequency<select value={form.interval} onChange={event => setForm({ ...form, interval: event.target.value })}><option>Monthly</option><option>Weekly</option></select></label></div><div className="form-grid"><label>Next review date<input type="date" value={form.nextDue} onChange={event => setForm({ ...form, nextDue: event.target.value })} required /></label><label>Status<select value={form.status} onChange={event => setForm({ ...form, status: event.target.value })}><option>Active</option><option>Paused</option></select></label></div><label>Stripe Payment Link<input type="url" maxLength={500} value={form.paymentLink} onChange={event => setForm({ ...form, paymentLink: event.target.value })} placeholder="https://buy.stripe.com/..." /></label><p className="form-hint">{language === 'es' ? 'Pega un Payment Link recurrente de tu propia cuenta de Stripe. Selecciona la misma frecuencia (semanal o mensual). Stripe procesa los pagos y las transferencias. Coach Desk no verifica la titularidad del enlace, la frecuencia ni los pagos.' : 'Paste a recurring Payment Link from your own Stripe account. Select the matching frequency (weekly or monthly). Stripe processes payments and payouts. Coach Desk does not verify link ownership, billing frequency or payments.'}</p></>}
                   {modal === 'reminder' && <><label>Subject<input maxLength={100} value={form.subject} onChange={event => setForm({ ...form, subject: event.target.value })} placeholder="e.g. Session tomorrow" required /></label><label>Message<textarea maxLength={1000} value={form.message} onChange={event => setForm({ ...form, message: event.target.value })} placeholder="Write a personal note..." required /></label><label>Remind me on<input type="date" value={form.due} onChange={event => setForm({ ...form, due: event.target.value })} required /></label><label>Status<select value={form.status} onChange={event => setForm({ ...form, status: event.target.value })}><option>Pending</option><option>Done</option></select></label><p className="form-hint">Appears in your reminder list. You must open the email or text composer and send it yourself.</p></>}
                   {modal === 'checkin' && (
                     <>
