@@ -41,6 +41,15 @@ try {
   await page.locator('.bottom-nav').waitFor({ state: 'visible', timeout: 12000 });
   await page.screenshot({ path: 'qa-screenshots/self-love-gym-iphone-390.png', fullPage: true });
   assert.equal(await page.locator('.bottom-nav button').count(), 5, 'Five mobile navigation tabs');
+  const bell = page.getByRole('button', { name: 'Notifications', exact: true });
+  await bell.click();
+  await page.locator('#slg-notification-panel').waitFor({ state: 'visible' });
+  assert.equal(await bell.getAttribute('aria-expanded'), 'true');
+  const notificationBounds = await page.locator('#slg-notification-panel').boundingBox();
+  assert(notificationBounds && notificationBounds.x >= 0 && notificationBounds.x + notificationBounds.width <= 391, 'Notification panel fits mobile viewport');
+  await page.getByRole('button', { name: 'Close notifications' }).click();
+  assert.equal(await bell.getAttribute('aria-expanded'), 'false');
+  console.log('PASS: Coach Desk notification bell opens and closes on iPhone without horizontal overflow');
   await page.locator('.bottom-nav button').filter({ hasText: 'Calendar' }).click();
   await page.locator('.coach-calendar-grid').waitFor({ state: 'visible' });
   assert.equal(await page.locator('.coach-calendar-day').count(), 42, 'Monthly calendar shows 42 date cells');

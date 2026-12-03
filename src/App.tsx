@@ -358,6 +358,16 @@ function App() {
   const [clientFilter, setClientFilter] = useState<'all' | 'active' | 'paused'>('all');
   const [language, setLanguage] = useState<Language>(() => localStorage.getItem('selflovegym-language') === 'es' ? 'es' : 'en');
   const [moreOpen, setMoreOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const notificationRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!notificationsOpen) return;
+    const closeOutside = (event: PointerEvent) => { if (event.target instanceof Node && !notificationRef.current?.contains(event.target)) setNotificationsOpen(false); };
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setNotificationsOpen(false); notificationRef.current?.querySelector('button')?.focus(); } };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => { document.removeEventListener('pointerdown', closeOutside); document.removeEventListener('keydown', closeOnEscape); };
+  }, [notificationsOpen]);
   const [copiedPaymentLink, setCopiedPaymentLink] = useState<string | null>(null);
   const [workoutTitle, setWorkoutTitle] = useState('');
   const [workoutDetails, setWorkoutDetails] = useState('');
@@ -399,6 +409,7 @@ function App() {
   }, [language, section, workspace, modal, formError, errorMessage, moreOpen, ready]);
 
   function navigate(next: Section) {
+    setNotificationsOpen(false);
     setSection(next);
     if (next !== 'Clients') setSelectedClientId(null);
     setMoreOpen(false);
@@ -1068,6 +1079,16 @@ function App() {
   const remindersToReview = pendingReminders.filter(item => item.due <= todayKey);
   const sessionsToday = upcoming.filter(item => item.date === todayKey);
   const needsAttention = paymentsToReview.length + remindersToReview.length + sessionsToday.length;
+  const pendingVisits = upcoming.filter(item => visitFor(item)?.status === 'Pending');
+  const confirmedToday = sessionsToday.filter(item => visitFor(item)?.status === 'Confirmed');
+  const notificationItems: { key: string; count: number; label: string; Icon: typeof Bell; action: () => void }[] = [
+    { key: 'sessions', count: sessionsToday.length, label: language === 'es' ? 'Citas de hoy' : 'Appointments today', Icon: CalendarDays, action: () => { setCalendarFocusDate(today()); navigate('Calendar'); } },
+    { key: 'rsvp', count: pendingVisits.length, label: language === 'es' ? 'Confirmaciones pendientes' : 'Pending RSVPs', Icon: Clock3, action: () => navigate('Sessions') },
+    { key: 'confirmed', count: confirmedToday.length, label: language === 'es' ? 'Citas confirmadas de hoy' : 'Confirmed appointments today', Icon: Check, action: () => { setCalendarFocusDate(today()); navigate('Calendar'); } },
+    { key: 'reminders', count: remindersToReview.length, label: language === 'es' ? 'Recordatorios pendientes' : 'Reminders to review', Icon: Bell, action: () => navigate('Messages') },
+    { key: 'payments', count: paymentsToReview.length, label: language === 'es' ? 'Pagos por revisar' : 'Payments to review', Icon: CircleDollarSign, action: () => navigate('Payments') },
+  ].filter(item => item.count > 0);
+  const notificationCount = notificationItems.length;
   const selectedClient = workspace.clients.find(item => item.id === selectedClientId);
 
   const action =
@@ -1229,6 +1250,15 @@ function App() {
           </span>
           <div className="top-actions">
             <span className="today-tag">{prettyDate(today(), language)}</span>
+            <div ref={notificationRef} className="slg-notification-wrap">
+              <button type="button" className="slg-notification-bell" aria-label={language === 'es' ? 'Notificaciones' : 'Notifications'} aria-expanded={notificationsOpen} aria-controls="slg-notification-panel" onClick={() => setNotificationsOpen(open => !open)}>
+                <Bell size={20} aria-hidden="true" />{notificationCount > 0 && <span className="slg-notification-badge" aria-hidden="true">{notificationCount}</span>}
+              </button>
+              {notificationsOpen && <section id="slg-notification-panel" className="slg-notification-panel" aria-label={language === 'es' ? 'Notificaciones' : 'Notifications'}>
+                <div className="slg-notification-heading"><div><strong>{language === 'es' ? 'Notificaciones' : 'Notifications'}</strong><small>{language === 'es' ? 'Tu actividad actual' : 'Your current activity'}</small></div><button type="button" aria-label={language === 'es' ? 'Cerrar notificaciones' : 'Close notifications'} onClick={() => { setNotificationsOpen(false); notificationRef.current?.querySelector('button')?.focus(); }}><X size={18}/></button></div>
+                {notificationItems.length ? notificationItems.map(({key,count,label,Icon,action}) => <button type="button" className="slg-notification-row" key={key} onClick={action}><span className="slg-notification-icon"><Icon size={17}/></span><span>{label}</span><strong>{count}</strong><ChevronRight size={15}/></button>) : <p className="slg-notification-empty">{language === 'es' ? 'Todo al día. No tienes alertas pendientes.' : 'All caught up. No current alerts.'}</p>}
+              </section>}
+            </div>
             <span className="topbar-private-label">{isPublicPreview ? (language === 'es' ? 'Modo de demostración' : 'Sample preview') : (language === 'es' ? 'Espacio privado' : 'Private workspace')}</span>
           </div>
         </header>
