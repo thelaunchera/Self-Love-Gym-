@@ -13,7 +13,7 @@
 <script>
 let spanish=(navigator.language||"").toLowerCase().startsWith("es");try{spanish=spanish||localStorage.getItem("slg-site-lang")==="es"}catch(_){}
 if(spanish){document.documentElement.lang="es";document.getElementById("heading").textContent="Abriendo tu app gratuita de ejercicios…";document.getElementById("note").textContent="Un momento, ya te llevamos."}
-window.addEventListener("DOMContentLoaded",()=>setTimeout(()=>location.replace("https://app.thelaunchera.com/self-love-gym/"),350));
+window.addEventListener("DOMContentLoaded",()=>setTimeout(()=>location.replace("/workout/"),350));
 </script>
 </body>
 </html>
