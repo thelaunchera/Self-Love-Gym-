@@ -2,7 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const PROJECT = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const ALLOWED = new Set(["https://thelaunchera.com","https://www.thelaunchera.com","https://app.thelaunchera.com"]);
+const ALLOWED = new Set(["https://gym.thelaunchera.com","https://thelaunchera.com","https://www.thelaunchera.com","https://app.thelaunchera.com"]);
 const cors = (origin:string|null) => ({
   "Access-Control-Allow-Origin": origin && ALLOWED.has(origin) ? origin : "https://thelaunchera.com",
   "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info",
