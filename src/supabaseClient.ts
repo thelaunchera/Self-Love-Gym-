@@ -7,7 +7,7 @@ const supabase = createClient('https://atrkarecooxkzmpkxrdu.supabase.co', 'sb_pu
     detectSessionInUrl: true,
   },
 });
-const AUTH_RETURN_URL = 'https://thelaunchera.com/apps/self-love-gym/';
+const AUTH_RETURN_URL = 'https://gym.thelaunchera.com/apps/self-love-gym/';
 const empty = () => ({ revision: 0, clients: [], sessions: [], payments: [], checkins: [], memberships: [], reminders: [] });
 export const auth = {
   onPasswordRecovery(callback: () => void) {
@@ -116,7 +116,7 @@ export const visitConfirmation = {
   async issue(sessionId: string): Promise<string> {
     const { data, error } = await supabase.rpc('issue_coach_visit_link', { p_session_id: sessionId });
     if (error) throw error;
-    if (typeof data !== 'string' || !data.startsWith('https://thelaunchera.com/apps/self-love-gym/?visit=')) {
+    if (typeof data !== 'string' || !data.startsWith('https://gym.thelaunchera.com/apps/self-love-gym/?visit=')) {
       throw new Error('Could not issue this invitation.');
     }
     return data;
