@@ -34,6 +34,7 @@
     const style=document.createElement("style");style.id="slg-free-app-auth-style";
     style.textContent=`
       #slg-auth-overlay{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:18px;background:rgba(26,22,25,.72);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px)}
+      #slg-auth-overlay[hidden]{display:none!important}
       #slg-auth-card{--auth-accent:#a85e70;--auth-button:#242321;--auth-tint:#f4ece7;width:min(100%,470px);max-height:min(94dvh,820px);overflow:auto;background:#fffefa;color:#242321;border:1px solid #e8e0dc;border-radius:26px;padding:clamp(18px,4vw,28px);box-shadow:0 25px 80px rgba(0,0,0,.24);font:500 14px/1.55 system-ui,-apple-system,sans-serif}
       #slg-auth-card .slg-visual{position:relative;height:clamp(132px,23vw,174px);overflow:hidden;border-radius:18px;margin:0 0 22px;background:var(--auth-tint)}
       #slg-auth-card .slg-visual img{display:block;width:100%;height:100%;object-fit:cover;object-position:center 46%}
@@ -116,7 +117,7 @@
     const token=state.root.querySelector("#slg-auth-code").value.replace(/\D/g,"").slice(0,6),msg=state.root.querySelector("#slg-auth-message");
     if(!/^\d{6}$/.test(token)){msg.textContent=t("invalidCode");showToast(msg.textContent,"error");return;}
     state.busy=true;renderGate();msg.textContent="";
-    try{const {data,error}=await state.client.auth.verifyOtp({email:state.email,token,type:state.verificationType});if(error)throw error;if(!data?.session)throw new Error(t("error"));state.session=data.session;await handleSession(data.session);showToast(t("verified"),"success");}
+    try{const {data,error}=await state.client.auth.verifyOtp({email:state.email,token,type:state.verificationType});if(error)throw error;if(!data?.session)throw new Error(t("error"));state.session=data.session;await handleSession(data.session);if(state.root?.querySelector("#slg-auth-overlay")?.hidden)showToast(t("verified"),"success");}
     catch(err){msg.textContent=err?.message||t("error");showToast(msg.textContent,"error");}
     finally{state.busy=false;renderGate();}
   }
