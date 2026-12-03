@@ -25,11 +25,12 @@ assert(workout.includes("./manifest.webmanifest"), "Workout must retain its inst
 assert(workoutApp.includes("const KEY = 'self-love-gym-v1'"), "Workout progress must retain its existing localStorage key");
 assert(workoutApp.includes("new URL('/apps/self-love-gym/'"), "Coach Desk OAuth callbacks must return to the standalone Coach Desk route");
 for (const asset of ["greeting-3d.webp","icon.svg","icon-192.png","icon-512.png","assets/moves/ankle-circle.webp","assets/moves/breathing.webp","assets/moves/calf-raise.webp","assets/moves/chair-stand.webp","assets/moves/heel-tap-clean.webp","assets/moves/hip-hinge.webp","assets/moves/knee-lift.webp","assets/moves/march.webp","assets/moves/reach-pull-clean.webp","assets/moves/shoulder-roll.webp","assets/moves/side-reach.webp","assets/moves/side-step.webp","assets/moves/slow-walk-clean.webp","assets/moves/step-touch-clean.webp","assets/moves/torso-turn.webp","assets/moves/wall-pushup.webp"]) {
+  if(asset.startsWith("assets/moves/")) assert(workoutWorker.includes("./"+asset), "Offline cache missing movement: "+asset);
   assert(existsSync("public/workout/"+asset), "Workout PWA asset is missing: "+asset);
 }
-assert(workoutWorker.includes("self-love-gym-v17") && workoutWorker.includes("./assets/moves/wall-pushup.webp"), "Workout offline cache must retain its full movement library");
+assert(workoutWorker.includes("self-love-gym-v18") && workoutWorker.includes("./assets/moves/wall-pushup.webp"), "Workout offline cache must retain its full movement library");
 assert(existsSync("public/vendor/supabase.js"), "Pinned local Supabase client must be published with the workout app");
-assert(eating.includes("../shared/slg-free-app-auth.js?v=6"), "Better Eating must load the corrected shared auth asset");
+assert(eating.includes("../shared/slg-free-app-auth.js?v=7"), "Better Eating must load the corrected shared auth asset");
 assert(eating.includes('data-app-id="better-eating"'), "Better Eating must retain its own app ID");
 assert(!eating.includes("localhost:3000"), "Better Eating must not contain a localhost auth destination");
 assert(auth.includes("slg-auth-visual"), "Free-app sign-in must render its photo-led visual");
@@ -52,4 +53,6 @@ assert(account.includes("/functions/v1/slg-app-auth-link"), "Better Eating accou
 assert(account.includes("verifyOtp({email:pendingEmail,token,type:verificationType})"), "Better Eating account must verify the six-digit code");
 assert(!account.includes("signInWithOtp"), "Better Eating account must not send a separate magic-link email");
 assert(account.includes("font:16px/1.5 system-ui"), "Better Eating account email input must not trigger iPhone Safari auto-zoom");
+assert(auth.includes("#slg-auth-overlay[hidden]{display:none!important}"), "Verified session must hide the overlay despite grid CSS");
+assert(workoutWorker.includes("../shared/slg-free-app-auth.js?v=7"), "Workout offline cache must refresh shared auth");
 console.log("Free-app auth QA passed: shared OTP endpoint, rate-limit cooldowns, migrated Workout PWA, Better Eating identity and account OTP flow, and JavaScript syntax.");
