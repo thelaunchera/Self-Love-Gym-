@@ -5,21 +5,35 @@ on:
     branches: [main]
     paths:
       - "src/**"
-      - "public/**"
+      - "coach-desk.html"
+      - "index.html"
+      - "public/self-love-gym/**"
+      - "public/apps/self-love-gym/**"
+      - "public/eating/**"
+      - "public/shared/**"
+      - "public/email-preferences/**"
       - "qa/**"
-      - "supabase/**"
       - "scripts/**"
+      - "supabase/**"
       - "package.json"
+      - "vite.config.ts"
       - ".github/workflows/coach-desk-ci.yml"
   pull_request:
     branches: [main]
     paths:
       - "src/**"
-      - "public/**"
+      - "coach-desk.html"
+      - "index.html"
+      - "public/self-love-gym/**"
+      - "public/apps/self-love-gym/**"
+      - "public/eating/**"
+      - "public/shared/**"
+      - "public/email-preferences/**"
       - "qa/**"
-      - "supabase/**"
       - "scripts/**"
+      - "supabase/**"
       - "package.json"
+      - "vite.config.ts"
       - ".github/workflows/coach-desk-ci.yml"
   workflow_dispatch:
 
@@ -37,21 +51,27 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-      - name: Build Coach Desk
+      - name: Build landing, free apps and Coach Desk
         run: npm run build
-      - name: Verify deployed static route assembly
+      - name: Verify all published routes
         run: |
+          test -s dist/index.html
+          test -s dist/self-love-gym/index.html
           test -s dist/apps/self-love-gym/index.html
           test -d dist/apps/self-love-gym/assets
+          test -s dist/eating/index.html
+          test -s dist/email-preferences/index.html
+          test -s dist/shared/slg-free-app-auth.js
+          test -s dist/self-love-gym/studio/index.html
           grep -q 'Self Love Gym | Coach Desk' dist/apps/self-love-gym/index.html
-          test -s dist/self-love-gym/index.html
-          test -s dist/demos/self-love-gym-coach-desk/index.html
-      - name: Run billing and Studio regressions
+          grep -q 'Self Love Gym' dist/self-love-gym/index.html
+      - name: Run free-app, meal-planner, billing and route regressions
         run: |
           node qa/qa-free-app-auth.mjs
           node qa/qa-better-eating.mjs
           node qa/billing-regression.mjs
           node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
+          node scripts/qa-slg-route-integrity.mjs
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run iPhone and desktop Coach Desk smoke tests
