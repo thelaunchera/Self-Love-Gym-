@@ -827,6 +827,10 @@ function App() {
 
               {section === 'Overview' && (
                 <>
+                  <section className="welcome-hero">
+                    <div className="welcome-copy"><span>YOUR COACHING SPACE</span><h2>Good morning, Coach ✨</h2><p>Small steps create big changes. Here is what is happening in your community.</p><div className="welcome-pills"><span>{workspace.clients.filter(item => item.status === 'Active').length} active clients</span><span>{upcoming.length} upcoming sessions</span></div></div>
+                    <div className="welcome-orb" aria-hidden="true"><Heart size={35} fill="currentColor"/></div>
+                  </section>
                   <div className="focus-banner">
                     <div className="focus-copy"><span className="eyebrow">TODAY IN FOCUS</span><h2>Stay close to your people.</h2><p>{pendingReminders.length ? `${pendingReminders.length} personal follow-up${pendingReminders.length === 1 ? '' : 's'} waiting for you.` : 'Your follow-ups are all caught up.'} Keep the next step simple.</p></div>
                     <div className="focus-actions"><button onClick={() => navigate('Messages')}>Review reminders</button><button onClick={() => navigate('Memberships')}>See memberships</button></div>
