@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { Script } from "node:vm";
 
 const auth = readFileSync("public/shared/slg-free-app-auth.js", "utf8");
 const eating = readFileSync("public/eating/index.html", "utf8");
+const workout = readFileSync("public/workout/index.html", "utf8");
+const workoutApp = readFileSync("public/workout/app.js", "utf8");
+const workoutWorker = readFileSync("public/workout/sw.js", "utf8");
 
 new Script(auth, { filename: "slg-free-app-auth.js" });
+new Script(workoutApp, { filename: "self-love-gym-workout.js" });
 assert(auth.includes("/functions/v1/slg-app-auth-link"), "Free-app sign-in must use the dedicated auth-link Edge Function");
 assert(!auth.includes("signInWithOtp"), "Free-app sign-in must not use Supabase's built-in OTP email sender");
 assert(!auth.includes("location.origin+location.pathname"), "Email redirect must not be derived from the current host or localhost");
@@ -13,6 +17,18 @@ assert(auth.includes("COOLDOWN_KEY"), "A per-app cooldown must persist across re
 assert(auth.includes("15*60*1000"), "HTTP 429 must activate the 15-minute cooldown");
 assert(auth.includes("Date.now()+60000"), "Normal requests must activate a 60-second client cooldown");
 assert(auth.includes("state.cooldownUntil-Date.now()+100"), "Persisted cooldown must expire after reload instead of leaving the button disabled");
+assert(workout.includes("../shared/slg-free-app-auth.js?v=7"), "Workout must load the shared auth gate from this standalone repository");
+assert(workout.includes('data-app-id="self-love-gym-free"'), "Workout must retain its own free-app identity");
+assert(workout.includes("../vendor/supabase.js?v=2.117.2"), "Workout must use the pinned local Supabase client");
+assert(workout.includes("./app.js?v=16") && workout.includes("./style.css?v=7") && workout.includes("./presentation.css?v=9"), "Workout must load its versioned app and visual assets");
+assert(workout.includes("./manifest.webmanifest"), "Workout must retain its installable PWA manifest");
+assert(workoutApp.includes("const KEY = 'self-love-gym-v1'"), "Workout progress must retain its existing localStorage key");
+assert(workoutApp.includes("new URL('/apps/self-love-gym/'"), "Coach Desk OAuth callbacks must return to the standalone Coach Desk route");
+for (const asset of ["greeting-3d.webp","icon.svg","icon-192.png","icon-512.png","assets/moves/ankle-circle.webp","assets/moves/breathing.webp","assets/moves/calf-raise.webp","assets/moves/chair-stand.webp","assets/moves/heel-tap-clean.webp","assets/moves/hip-hinge.webp","assets/moves/knee-lift.webp","assets/moves/march.webp","assets/moves/reach-pull-clean.webp","assets/moves/shoulder-roll.webp","assets/moves/side-reach.webp","assets/moves/side-step.webp","assets/moves/slow-walk-clean.webp","assets/moves/step-touch-clean.webp","assets/moves/torso-turn.webp","assets/moves/wall-pushup.webp"]) {
+  assert(existsSync("public/workout/"+asset), "Workout PWA asset is missing: "+asset);
+}
+assert(workoutWorker.includes("self-love-gym-v17") && workoutWorker.includes("./assets/moves/wall-pushup.webp"), "Workout offline cache must retain its full movement library");
+assert(existsSync("public/vendor/supabase.js"), "Pinned local Supabase client must be published with the workout app");
 assert(eating.includes("../shared/slg-free-app-auth.js?v=6"), "Better Eating must load the corrected shared auth asset");
 assert(eating.includes('data-app-id="better-eating"'), "Better Eating must retain its own app ID");
 assert(!eating.includes("localhost:3000"), "Better Eating must not contain a localhost auth destination");
@@ -36,4 +52,4 @@ assert(account.includes("/functions/v1/slg-app-auth-link"), "Better Eating accou
 assert(account.includes("verifyOtp({email:pendingEmail,token,type:verificationType})"), "Better Eating account must verify the six-digit code");
 assert(!account.includes("signInWithOtp"), "Better Eating account must not send a separate magic-link email");
 assert(account.includes("font:16px/1.5 system-ui"), "Better Eating account email input must not trigger iPhone Safari auto-zoom");
-console.log("Free-app auth QA passed: shared OTP endpoint, rate-limit cooldowns, Better Eating identity and account OTP flow, and JavaScript syntax.");
+console.log("Free-app auth QA passed: shared OTP endpoint, rate-limit cooldowns, migrated Workout PWA, Better Eating identity and account OTP flow, and JavaScript syntax.");
