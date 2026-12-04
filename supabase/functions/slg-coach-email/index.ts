@@ -47,6 +47,23 @@ async function coach(req:Request) {
   if(!approval.ok || await approval.json()!==true) throw new Error("Active Coach Desk access required");
   return user;
 }
+async function coachRpc(token:string,name:string,args:Record<string,unknown>) {
+  const r=await fetch(PROJECT+"/rest/v1/rpc/"+name,{method:"POST",headers:{apikey:SERVICE_KEY,Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(args)});
+  const t=await r.text();
+  if(!r.ok) throw new Error("Private media authorization failed: "+r.status+" "+t.slice(0,180));
+  return t?JSON.parse(t):null;
+}
+async function waitForPrivateMedia(requestId:string,timeoutMs=105000) {
+  const until=Date.now()+timeoutMs;
+  while(Date.now()<until) {
+    const rows=await db("slg_coach_email_media_downloads?id=eq."+encodeURIComponent(requestId)+"&status=eq.downloaded&select=id,file_name,mime_type,sha256,content_base64,expires_at&limit=1");
+    if(rows?.length && rows[0].content_base64 && new Date(rows[0].expires_at).getTime()>Date.now()) return rows[0];
+    const state=await db("slg_coach_email_media_downloads?id=eq."+encodeURIComponent(requestId)+"&select=status,error_code,expires_at&limit=1");
+    if(!state?.length || ["failed","expired"].includes(state[0].status)) throw new Error("Private media retrieval failed: "+(state?.[0]?.error_code??"REQUEST_NOT_FOUND"));
+    await new Promise(resolve=>setTimeout(resolve,2500));
+  }
+  throw new Error("Private media retrieval is still processing. No email was sent; retry safely.");
+}
 async function db(path:string,init:RequestInit={}) {
   const r=await fetch(PROJECT+"/rest/v1/"+path,{...init,headers:{apikey:SERVICE_KEY,Authorization:"Bearer "+SERVICE_KEY,"Content-Type":"application/json",...init.headers}});
   const t=await r.text();
@@ -195,22 +212,43 @@ Deno.serve(async(req:Request)=>{
       if(!key) return json(req,{error:"Email delivery is not configured."},503);
       const profile=user.user_metadata?.coach_business_profile??{};
       const es=body.locale==="es";
-      const brand=String(profile.name??"").replace(/[\r\n<>\x00-\x1f\x7f]/g," ").trim().slice(0,120)||(es?"Tu entrenadora":"Your Coach");
+      const brand=String(profile.name??"").replace(/[\\r\\n<>\\x00-\\x1f\\x7f]/g," ").trim().slice(0,120)||(es?"Tu entrenadora":"Your Coach");
       const signature=String(profile.signature??"").slice(0,1000);
-      const subject=String(item.title??"").replace(/[\r\n]/g," ").slice(0,120);
+      const subject=String(item.title??"").replace(/[\\r\\n]/g," ").slice(0,120);
       const message=String(item.details??"").slice(0,20000);
       if(!subject||!message) return json(req,{error:"Workout is empty."},400);
-      const escape=(s:string)=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+      const media=Array.isArray(item.media)?item.media:[];
+      const attachments:any[]=[];
+      let totalBytes=0;
+      for(const entry of media) {
+        const mediaId=String(entry?.request_id??"");
+        if(!validId(mediaId)||entry?.status!=="completed") return json(req,{error:"Every workout file must finish secure storage before sending.",code:"MEDIA_NOT_READY"},409);
+        const queued=await coachRpc((req.headers.get("authorization")??"").replace(/^Bearer\\s+/i,""),"slg_queue_coach_email_media_download",{p_workout_id:workoutId,p_media_request_id:mediaId});
+        const requestId=String(queued?.request_id??"");
+        if(!validId(requestId)) throw new Error("Private media request could not be created.");
+        const downloaded=await waitForPrivateMedia(requestId);
+        const bytes=atob(downloaded.content_base64);
+        totalBytes+=bytes.length;
+        if(totalBytes>25*1024*1024) throw new Error("Workout attachments exceed the 25 MB email limit. Send fewer or smaller files.");
+        attachments.push({filename:String(downloaded.file_name).replace(/[\\r\\n"]/g,"_").slice(0,180),content:downloaded.content_base64,content_type:String(downloaded.mime_type||"application/octet-stream")});
+      }
+      const escape=(value:string)=>value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
       const color=/^#[0-9a-f]{6}$/i.test(profile.brandColor??"")?profile.brandColor:"#222222";
-      const html='<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto"><h2 style="color:'+color+'">'+escape(brand)+'</h2><h3>'+escape(subject)+'</h3><p style="white-space:pre-wrap">'+escape(message)+'</p>'+renderYoutubeLinks(message,es?"es":"en")+'<p style="white-space:pre-wrap">'+escape(signature)+'</p></div>';
+      const html='<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto"><h2 style="color:'+escape(color)+'">'+escape(brand)+'</h2><h3>'+escape(subject)+'</h3><p style="white-space:pre-wrap">'+escape(message)+'</p>'+renderYoutubeLinks(message,es?"es":"en")+'<p style="white-space:pre-wrap">'+escape(signature)+'</p></div>';
       let sent=0;
       for(const email of emails){
         const idem=await digest("workout:"+user.id+":"+workoutId+":"+email);
-        const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":idem},body:JSON.stringify({from:brand+" <hello@thelaunchera.com>",to:[email],subject,text:message+"\n\n"+signature,html,...(user.email_confirmed_at&&validEmail(String(user.email??""))?{reply_to:user.email}:{})})});
-        if(!response.ok) return json(req,{error:"Delivery could not be confirmed. Retry within 24 hours.",sent},502);
+        const payload:any={from:brand+" <hello@thelaunchera.com>",to:[email],subject,text:message+"\\n\\n"+signature,html,...(user.email_confirmed_at&&validEmail(String(user.email??""))?{reply_to:user.email}:{})};
+        if(attachments.length) payload.attachments=attachments;
+        const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":idem},body:JSON.stringify(payload)});
+        if(!response.ok) {
+          const detail=(await response.text()).slice(0,500);
+          console.error("Resend workout delivery failed",{status:response.status,detail,coachId:user.id,workoutId});
+          return json(req,{error:"Resend could not confirm delivery. No success was reported.",sent},502);
+        }
         sent++;
       }
-      return json(req,{ok:true,sent});
+      return json(req,{ok:true,sent,attachments:attachments.length});
     }
     if(action==="automation-status") {
       const rows=await db("coach_email_queue?coach_id=eq."+encodeURIComponent(user.id)+"&select=status");
