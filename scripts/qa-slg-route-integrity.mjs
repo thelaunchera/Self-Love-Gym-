@@ -67,7 +67,6 @@ for (const route of [
   'id="coach-checkout"',
   'id="coach"',
   'id="slg-freebie-form"',
-  'id="coach-checkout"',
   "/functions/v1/slg-coach-desk-checkout",
 ]) assert(landing.includes(route), `Landing is missing required link or checkout route: ${route}`);
 assert(!landing.includes("$2.99"), "Public landing must not show the retired Coach Desk price.");
