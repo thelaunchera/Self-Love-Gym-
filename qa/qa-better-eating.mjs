@@ -39,7 +39,7 @@ requireText(landing,'data-es="¿Better Eating es gratis?"',"current Spanish free
 requireText(landing,"I agree to receive the free app access link at this email address.","free app access delivery consent copy");
 
 requireText(landing,'id="slg-freebie-form"',"existing free workout access form");
-requireText(landing,'href="https://gym.thelaunchera.com/apps/self-love-gym/"',"existing Coach Desk destination");
+requireText(landing,'https://gym.thelaunchera.com/apps/self-love-gym/?demo=1',"existing Coach Desk interactive demo destination");
 requireText(studio,"Better Eating · FREE","Studio product card");
 requireText(studio,'href="/workout/" target="_blank" rel="noopener">Open free app</a>',"correct workout app destination");
 for(const id of ["be-mode","be-price","be-billing","be-save-settings"])requireText(studio,'id="'+id+'"',"Studio pricing control");
