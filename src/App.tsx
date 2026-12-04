@@ -465,6 +465,54 @@ function App() {
   const [workoutDetails, setWorkoutDetails] = useState('');
   const [workoutTarget, setWorkoutTarget] = useState('group');
   const [workoutMedia, setWorkoutMedia] = useState<WorkoutMedia[]>([]);
+  const [mediaReceipts, setMediaReceipts] = useState<Record<string, WorkoutMedia['status']>>({});
+  const mediaOwner = account?.userId;
+  const mediaOwnerRef = useRef(mediaOwner);
+  mediaOwnerRef.current = mediaOwner;
+  useEffect(() => { setMediaReceipts({}); }, [mediaOwner, mode]);
+  const mediaIds = [...new Set([...workoutMedia, ...workspace.workouts.flatMap(item => item.media ?? [])].map(item => item.request_id))].sort().join(',');
+  async function refreshWorkoutMedia(id: string) {
+    const owner = mediaOwner;
+    const receipt = await getCoachWorkoutMediaStatus(id);
+    if (mediaOwnerRef.current === owner && ['pending','processing','completed','failed'].includes(receipt.status)) {
+      setMediaReceipts(previous => ({...previous, [id]: receipt.status as WorkoutMedia['status']}));
+    }
+    return receipt.status;
+  }
+  useEffect(() => {
+    if (mode !== 'account' || !mediaOwner || !mediaIds) return;
+    let stopped = false, busy = false;
+    const terminal = new Set<string>();
+    async function poll() {
+      if (stopped || busy || document.visibilityState !== 'visible') return;
+      busy = true;
+      try {
+        for (const id of mediaIds.split(',')) {
+          if (stopped) break;
+          if (terminal.has(id)) continue;
+          try {
+            const receipt = await getCoachWorkoutMediaStatus(id);
+            if (stopped || mediaOwnerRef.current !== mediaOwner) break;
+            if (['pending','processing','completed','failed'].includes(receipt.status)) {
+              setMediaReceipts(previous => ({...previous,[id]:receipt.status as WorkoutMedia['status']}));
+              if (receipt.status === 'completed' || receipt.status === 'failed') terminal.add(id);
+            }
+          } catch { /* Keep unconfirmed files blocked and retry next cycle. */ }
+        }
+      } finally { busy = false; }
+    }
+    void poll();
+    const timer = window.setInterval(() => void poll(), 15000);
+    const visible = () => { if (document.visibilityState === 'visible') void poll(); };
+    document.addEventListener('visibilitychange', visible);
+    return () => { stopped = true; window.clearInterval(timer); document.removeEventListener('visibilitychange', visible); };
+  }, [mode, mediaOwner, mediaIds]);
+  function mediaLabel(status?: string) {
+    if (status === 'completed') return language === 'es' ? 'Listo para enviar' : 'Ready to send';
+    if (status === 'failed') return language === 'es' ? 'Error de almacenamiento' : 'Storage failed';
+    if (status === 'processing') return language === 'es' ? 'Guardando en almacenamiento privado…' : 'Saving to private storage…';
+    return language === 'es' ? 'Esperando almacenamiento privado…' : 'Waiting for private storage…';
+  }
   const [mediaBusy, setMediaBusy] = useState(false);
   const mediaLock = useRef(false);
   async function addWorkoutMedia(file: File, kind: 'photo' | 'video') {
@@ -1692,12 +1740,12 @@ function App() {
                       <label>{language === 'es' ? 'Añadir video' : 'Add video'}<input type="file" accept="video/mp4,video/quicktime,video/webm" disabled={mode !== 'account' || mediaBusy} onChange={e => { const file=e.target.files?.[0]; e.target.value=''; if(file) void addWorkoutMedia(file,'video'); }}/></label>
                       <small>{language === 'es' ? 'Máximo 15 MB por archivo. Almacenamiento privado.' : 'Maximum 15 MB per file. Private storage.'}</small>
                       {mediaBusy && <p role="status">{language === 'es' ? 'Subiendo…' : 'Uploading…'}</p>}
-                      {workoutMedia.map(media => <div key={media.request_id}><span>{media.name} · {media.status}</span> <button type="button" className="secondary-button" onClick={async () => { try { const result=await getCoachWorkoutMediaStatus(media.request_id); setWorkoutMedia(items=>items.map(item=>item.request_id===media.request_id?{...item,status:result.status}:item)); } catch {setActivityNotice(language==='es'?'No se pudo consultar el estado.':'Could not refresh status.');} }}>{language==='es'?'Actualizar':'Refresh'}</button></div>)}
+                      {workoutMedia.map(media => <div key={media.request_id}><span>{media.name} · {mediaLabel(mediaReceipts[media.request_id] ?? media.status)}</span> <button type="button" className="secondary-button" onClick={async () => { try { await refreshWorkoutMedia(media.request_id); } catch {setActivityNotice(language==='es'?'No se pudo consultar el estado.':'Could not refresh status.');} }}>{language==='es'?'Actualizar':'Refresh'}</button></div>)}
                     </div>
                     <button className="primary-button" type="submit" disabled={mediaBusy}><Send size={16}/>{language === 'es' ? 'Guardar rutina' : 'Save workout'}</button>
                   </form>
                   {activityNotice && <p role="status" className="form-hint">{activityNotice}</p>}
-                  <div className="coach-extra-list">{workspace.workouts.map(item => { const recipients = item.target === 'group' ? workspace.clients.filter(c => c.status === 'Active') : workspace.clients.filter(c => c.id === item.target); const emails = recipients.map(c => c.email).filter(Boolean); return <article className="coach-extra-card" key={item.id}><div><strong>{item.title}</strong><small>{item.target === 'group' ? (language === 'es' ? 'Grupo · clientes activos' : 'Group · active clients') : recipients[0]?.name ?? 'Client'}</small><p>{item.details}</p>{item.media?.map(media => <div key={media.request_id}><small>{media.name}</small> <button type="button" className="secondary-button" disabled={mode !== 'account'} onClick={async () => {try {const result=await getCoachWorkoutMediaStatus(media.request_id);setActivityNotice(media.name+' · '+result.status);}catch{setActivityNotice(language==='es'?'No se pudo consultar el estado.':'Could not refresh status.');}}}>{language==='es'?'Estado':'Status'}</button></div>)}</div><button type="button" className="secondary-button" disabled={!emails.length || mode !== 'account' || sendingWorkout !== null} onClick={async () => { if(workoutSendLock.current) return; workoutSendLock.current=true; setSendingWorkout(item.id); try { const count=await sendCoachWorkout(item.id, language); setActivityNotice(language === 'es' ? 'Envío aceptado: '+count : 'Delivery accepted: '+count); } catch { setActivityNotice(language === 'es' ? 'No se pudo confirmar el envío. Intenta nuevamente dentro de 24 horas.' : 'Delivery could not be confirmed. Retry within 24 hours.'); } finally { workoutSendLock.current=false; setSendingWorkout(null); } }}>{sendingWorkout === item.id ? (language === 'es' ? 'Enviando…' : 'Sending…') : (language === 'es' ? 'Enviar al cliente' : 'Send to client')}</button></article>; })}{!workspace.workouts.length && <p className="empty-mini">{language === 'es' ? 'Crea tu primera rutina.' : 'Create your first workout.'}</p>}</div>
+                  <div className="coach-extra-list">{workspace.workouts.map(item => { const recipients = item.target === 'group' ? workspace.clients.filter(c => c.status === 'Active') : workspace.clients.filter(c => c.id === item.target); const emails = recipients.map(c => c.email).filter(Boolean); return <article className="coach-extra-card" key={item.id}><div><strong>{item.title}</strong><small>{item.target === 'group' ? (language === 'es' ? 'Grupo · clientes activos' : 'Group · active clients') : recipients[0]?.name ?? 'Client'}</small><p>{item.details}</p>{item.media?.map(media => <div key={media.request_id}><small>{media.name} · {mediaLabel(mediaReceipts[media.request_id])}</small> <button type="button" className="secondary-button" disabled={mode !== 'account'} onClick={async () => {try {const result=await refreshWorkoutMedia(media.request_id);setActivityNotice(media.name+' · '+mediaLabel(result));}catch{setActivityNotice(language==='es'?'No se pudo consultar el estado.':'Could not refresh status.');}}}>{language==='es'?'Estado':'Status'}</button></div>)}</div><button type="button" className="secondary-button" disabled={!emails.length || mode !== 'account' || sendingWorkout !== null || (item.media ?? []).some(media => mediaReceipts[media.request_id] !== 'completed')} onClick={async () => { if(workoutSendLock.current) return; workoutSendLock.current=true; setSendingWorkout(item.id); try { for (const media of item.media ?? []) { if (await refreshWorkoutMedia(media.request_id) !== 'completed') { setActivityNotice(mediaLabel(mediaReceipts[media.request_id])); return; } } const count=await sendCoachWorkout(item.id, language); setActivityNotice(language === 'es' ? 'Envío aceptado: '+count : 'Delivery accepted: '+count); } catch { setActivityNotice(language === 'es' ? 'No se pudo confirmar el envío. Intenta nuevamente dentro de 24 horas.' : 'Delivery could not be confirmed. Retry within 24 hours.'); } finally { workoutSendLock.current=false; setSendingWorkout(null); } }}>{sendingWorkout === item.id ? (language === 'es' ? 'Enviando…' : 'Sending…') : (language === 'es' ? 'Enviar al cliente' : 'Send to client')}</button></article>; })}{!workspace.workouts.length && <p className="empty-mini">{language === 'es' ? 'Crea tu primera rutina.' : 'Create your first workout.'}</p>}</div>
                 </section>
               )}
 
