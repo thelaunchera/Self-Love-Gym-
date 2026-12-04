@@ -17,12 +17,12 @@ Deno.serve(async(req:Request)=>{
  const data=await req.json();
  if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).some(k=>k!=="action")||!["status","connection_test"].includes(data.action))return reply(req,{error:"Unsupported request"},400);
  if(data.action==="connection_test"){
- const secret=Deno.env.get("SLG_COACH_MAKE_SECRET"), endpoint=Deno.env.get("SLG_COACH_MAKE_WEBHOOK_URL");
- if(!secret||!endpoint)return reply(req,{error:"Connection not configured"},503);
- const url=new URL(endpoint);
- if(url.origin!=="https://hook.us2.make.com"||url.username||url.password||url.search||url.hash||!/^\/[a-zA-Z0-9]+$/.test(url.pathname))return reply(req,{error:"Connection not configured"},503);
+ const secret=Deno.env.get("SLG_COACH_MAKE_SECRET")?.trim(), endpoint=Deno.env.get("SLG_COACH_MAKE_WEBHOOK_URL");
+ if(!secret||!endpoint)return reply(req,{error:"Connection not configured",code:!secret?"MAKE_SECRET_MISSING":"MAKE_URL_MISSING"},503);
+ let url:URL;try{url=new URL(endpoint.trim());}catch{return reply(req,{error:"Invalid webhook URL",code:"MAKE_URL_INVALID"},503);}
+ if(url.origin!=="https://hook.us2.make.com"||url.username||url.password||url.search||url.hash||!/^\/[a-zA-Z0-9_-]+$/.test(url.pathname))return reply(req,{error:"Invalid webhook URL",code:"MAKE_URL_INVALID"},503);
  const result=await fetch(url,{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{"Content-Type":"application/json","x-make-apikey":secret},body:JSON.stringify({action:"connection_test",request_id:crypto.randomUUID()})});
- return reply(req,{gateway_accepted:result.ok,upload_enabled:false},result.ok?200:502);
+ return reply(req,{gateway_accepted:result.ok,code:result.ok?"MAKE_ACCEPTED":"MAKE_HTTP_"+result.status,upload_enabled:false},result.ok?200:502);
  }
  const rows=await fetch(PROJECT+"/rest/v1/coach_drive_folders?coach_id=eq."+encodeURIComponent(user.id)+"&select=coach_id&limit=1",{headers:{apikey:KEY,Authorization:"Bearer "+KEY}});
  if(!rows.ok)return reply(req,{error:"Storage unavailable"},503);
