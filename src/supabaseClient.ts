@@ -323,6 +323,10 @@ export type CoachEmailInboxItem = {
 
 export async function testCoachPrivateStorage(): Promise<boolean> {
   const { data, error } = await supabase.functions.invoke('slg-coach-media', { body: { action: 'connection_test' } });
-  if (error) throw new Error('Private storage connection could not be verified.');
+  if (error) {
+    let code = 'UNKNOWN';
+    try { const payload = await error.context?.json(); if (/^MAKE_[A-Z0-9_]+$/.test(payload?.code || '')) code = payload.code; } catch { /* no response body */ }
+    throw new Error(code);
+  }
   return data?.gateway_accepted === true;
 }
