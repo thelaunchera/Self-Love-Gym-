@@ -805,7 +805,12 @@ const statusLabels={new:"New",contacted:"Contacted",in_progress:"In progress",re
 const topicLabels={general:"General question",free_workout:"Free workouts",coach_desk:"Coach Desk",billing:"Billing",other:"Other"};
 function setError(id,text){$(id).textContent=text||""}
 function setBusy(b){loading=b;$("refresh").disabled=b;$("refresh").textContent=b?(studioLang==="es"?"Actualizando…":"Refreshing…"):(studioLang==="es"?"↻ Actualizar":"↻ Refresh")}
-function setPage(page){if(page==="payments")page="overview";currentPage=page;for(const p of ["overview","inquiries","products","payments","analytics","freebies","notifications"])$("page-"+p).hidden=p!==page;
+const studioResumeKey=()=>activeUser?'slg-studio-resume:'+activeUser.id:null;
+function rememberStudioPage(){const k=studioResumeKey();if(k)try{localStorage.setItem(k,JSON.stringify({page:currentPage,at:Date.now()}))}catch{}}
+function recoverStudioPage(){try{const v=JSON.parse(localStorage.getItem(studioResumeKey())||'null');return v&&Date.now()-v.at>=0&&Date.now()-v.at<900000&&['overview','inquiries','products','analytics','freebies','notifications'].includes(v.page)?v.page:'overview'}catch{return 'overview'}}
+window.addEventListener('pagehide',rememberStudioPage);
+document.addEventListener('visibilitychange',()=>{if(!ownerReady)return;if(document.hidden)rememberStudioPage();else{const p=recoverStudioPage();if(p!==currentPage)setPage(p)}});
+function setPage(page){if(page==="payments")page="overview";currentPage=page;rememberStudioPage();for(const p of ["overview","inquiries","products","payments","analytics","freebies","notifications"])$("page-"+p).hidden=p!==page;
  document.querySelectorAll("[data-page]").forEach(b=>b.setAttribute("aria-current",b.dataset.page===page?"page":"false"));
  const headings=studioLang==="es"?{overview:"Tu <em>resumen.</em>",inquiries:"Tus <em>consultas.</em>",products:"Productos <em>y enlaces.</em>",payments:"Pagos de <em>coaches.</em>",analytics:"Tus <em>estadísticas.</em>",freebies:"Solicitudes <em>gratuitas.</em>",notifications:"Tus <em>notificaciones.</em>"}:{overview:"Your <em>overview.</em>",inquiries:"Your <em>inquiries.</em>",products:"Products <em>& links.</em>",analytics:"Your <em>analytics.</em>",freebies:"Freebie <em>orders.</em>",payments:"Coach <em>payments.</em>",notifications:"Your <em>notifications.</em>"};
  $("page-title").innerHTML=headings[page];if(page==="inquiries")renderList();if(page==="payments")loadCoachPayments();if(page==="analytics")loadAnalytics();if(page==="freebies")loadFreebies();if(page==="notifications")loadNotifications();
@@ -914,7 +919,7 @@ async function verifyOwner(){
  activeUser=who.user;ownerReady=true;
  $("signin").hidden=true;$("app").hidden=false;
  $("admin-email").textContent=who.user.email||"";$("current-date").textContent=new Intl.DateTimeFormat("en-US",{month:"long",day:"numeric",timeZone:"America/New_York"}).format(new Date());
- setPage("overview");await refresh();return true;
+ setPage(recoverStudioPage());await refresh();return true;
 }
 $("login-form").addEventListener("submit",async e=>{
  e.preventDefault();setError("login-error","");$("login-submit").disabled=true;
@@ -927,7 +932,7 @@ $("login-form").addEventListener("submit",async e=>{
  }catch(err){setError("login-error",err.message||"Sign-in unavailable.")}
  finally{$("login-submit").disabled=false;$("login-password").value=""}
 });
-async function signOut(){await client.auth.signOut();ownerReady=false;rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
+async function signOut(){try{localStorage.removeItem(studioResumeKey())}catch{}await client.auth.signOut();ownerReady=false;rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
 $("signout").addEventListener("click",signOut);$("mobile-logout").addEventListener("click",signOut);
 $("refresh").addEventListener("click",refresh);$("view-all").addEventListener("click",()=>setPage("inquiries"));
 $("filter-search").addEventListener("input",renderList);$("filter-status").addEventListener("change",renderList);
