@@ -20,7 +20,7 @@ assert(auth.includes("COOLDOWN_KEY"), "A per-app cooldown must persist across re
 assert(auth.includes("15*60*1000"), "HTTP 429 must activate the 15-minute cooldown");
 assert(auth.includes("Date.now()+60000"), "Normal requests must activate a 60-second client cooldown");
 assert(auth.includes("state.cooldownUntil-Date.now()+100"), "Persisted cooldown must expire after reload instead of leaving the button disabled");
-assert(workout.includes("../shared/slg-free-app-auth.js?v=9"), "Workout must load the shared auth gate from this standalone repository");
+assert(workout.includes("../shared/slg-free-app-auth.js?v=10"), "Workout must load the full-name enabled shared auth gate");
 assert(workout.includes('data-app-id="self-love-gym-free"'), "Workout must retain its own free-app identity");
 assert(workout.includes("../vendor/supabase.js?v=2.117.2"), "Workout must use the pinned local Supabase client");
 assert(workout.includes("./app.js?v=16") && workout.includes("./style.css?v=7") && workout.includes("./presentation.css?v=9"), "Workout must load its versioned app and visual assets");
@@ -33,7 +33,7 @@ for (const asset of ["greeting-3d.webp","icon.svg","icon-192.png","icon-512.png"
   assert(workoutWorker.includes(`'./${asset}'`), `Workout offline cache is missing: ${asset}`);
 }
 assert(existsSync("public/vendor/supabase.js"), "Pinned local Supabase client must be published with the workout app");
-assert(eating.includes("../shared/slg-free-app-auth.js?v=9"), "Better Eating must load the corrected shared auth asset");
+assert(eating.includes("../shared/slg-free-app-auth.js?v=10"), "Better Eating must load the full-name enabled shared auth gate");
 assert(eating.includes('data-app-id="better-eating"'), "Better Eating must retain its own app ID");
 assert(!eating.includes("localhost:3000"), "Better Eating must not contain a localhost auth destination");
 assert(auth.includes('pattern="[0-9]{6,8}" maxlength="8" minlength="6"') && auth.includes("if(!/^\\d{6,8}$/.test(token))"), "Shared auth UI must accept Supabase six-to-eight digit codes");
@@ -43,6 +43,9 @@ assert(emailWorker.includes('x-slg-app-email-token') && emailWorker.includes("sl
 assert(emailWorker.includes('const better=event.app_id==="better-eating"'), "Welcome email renderer must define the Better Eating brand branch in its own scope");
 assert(emailWorker.includes('const accent=better?"#35634b":"#9b365b"') && emailWorker.includes("slg_app_email_preferences") && emailWorker.includes("marketing_consent"), "Free-app emails must keep app-specific branding and consent preferences");
 assert(auth.includes("slg-auth-visual"), "Free-app sign-in must render its photo-led visual");
+assert(auth.includes("id=\\"slg-auth-name\\"") && auth.includes("autocomplete=\\"name\\""), "Both free-app login pages must collect a full name");
+assert(auth.includes("auth.updateUser({data:{full_name:profileName}})"), "Free-app sign-in must persist the submitted name in the authenticated account profile");
+assert(auth.includes("id=\\"slg-account-name\\"") && auth.includes("slg-save-name"), "The signed-in account panel must allow the name to be edited and saved");
 assert(auth.includes("function showToast(message,kind=\"success\")"), "Free-app auth must show accessible popup confirmations");
 assert(auth.includes("aria-live"), "Popup confirmations must be announced to assistive technology");
 assert(auth.includes("showToast(msg.textContent,\"success\")"), "Successful code requests must show a confirmation banner");
