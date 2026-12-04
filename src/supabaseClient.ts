@@ -338,3 +338,30 @@ export async function sendCoachWorkout(workoutId: string, locale: 'en' | 'es') {
   if (error || !data?.ok) throw new Error('Workout delivery could not be confirmed.');
   return Number(data.sent);
 }
+
+export type CoachMediaReceipt = { request_id: string; status: 'pending' | 'processing' | 'completed' | 'failed'; duplicate?: boolean };
+async function coachMediaRequest(body: Record<string, unknown>): Promise<CoachMediaReceipt> {
+  const { data, error } = await supabase.functions.invoke('slg-coach-media', { body });
+  if (error) {
+    let message = 'Private storage request failed.';
+    try { const payload = await error.context?.json(); if (typeof payload?.error === 'string') message = payload.error; } catch { /* safe fallback */ }
+    throw new Error(message);
+  }
+  if (!data?.request_id || !['pending','processing','completed','failed'].includes(data.status)) throw new Error('Invalid storage response.');
+  return data as CoachMediaReceipt;
+}
+export async function uploadCoachWorkoutMedia(file: File, kind: 'photo' | 'video') {
+  if (!file.size || file.size > 15 * 1024 * 1024) throw new Error('Maximum file size: 15 MB.');
+  const allowed = kind === 'photo' ? ['image/png','image/jpeg','image/webp'] : ['video/mp4','video/quicktime','video/webm'];
+  if (!allowed.includes(file.type)) throw new Error('Unsupported file format.');
+  const content_base64 = await new Promise<string>((resolve,reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read file.'));
+    reader.onload = () => { const value = String(reader.result); resolve(value.slice(value.indexOf(',') + 1)); };
+    reader.readAsDataURL(file);
+  });
+  return coachMediaRequest({ action: 'upload', kind, file_name: file.name, mime_type: file.type, content_base64 });
+}
+export function getCoachWorkoutMediaStatus(request_id: string) {
+  return coachMediaRequest({ action: 'upload_status', request_id });
+}
