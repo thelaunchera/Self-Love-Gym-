@@ -17,15 +17,16 @@ Deno.serve(async(req:Request)=>{
  const data=await req.json();
  if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).some(k=>k!=="action")||!["status","connection_test"].includes(data.action))return reply(req,{error:"Unsupported request"},400);
  if(data.action==="connection_test"){
- const vault=await fetch(PROJECT+"/rest/v1/rpc/slg_coach_media_credentials",{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+KEY,"Content-Type":"application/json"},body:"{}"});
- if(!vault.ok)return reply(req,{error:"Connection not configured",code:"VAULT_READ_FAILED"},503);
- const credentials=await vault.json();
- const secret=credentials?.SLG_COACH_MAKE_SECRET?.trim(), endpoint=credentials?.SLG_COACH_MAKE_WEBHOOK_URL;
- if(!secret||!endpoint)return reply(req,{error:"Connection not configured",code:!secret?"MAKE_SECRET_MISSING":"MAKE_URL_MISSING"},503);
- let url:URL;try{url=new URL(endpoint.trim());}catch{return reply(req,{error:"Invalid webhook URL",code:"MAKE_URL_INVALID"},503);}
- if(url.origin!=="https://hook.us2.make.com"||url.username||url.password||url.search||url.hash||!/^\/[a-zA-Z0-9_-]+$/.test(url.pathname))return reply(req,{error:"Invalid webhook URL",code:"MAKE_URL_INVALID"},503);
- const result=await fetch(url,{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{"Content-Type":"application/json","x-make-apikey":secret},body:JSON.stringify({action:"connection_test",request_id:crypto.randomUUID()})});
- return reply(req,{gateway_accepted:result.ok,code:result.ok?"MAKE_ACCEPTED":"MAKE_HTTP_"+result.status,upload_enabled:false},result.ok?200:502);
+ const admin={apikey:KEY,Authorization:"Bearer "+KEY,"Content-Type":"application/json"};
+ const base=PROJECT+"/rest/v1/slg_coach_media_requests";
+ const filter="?coach_id=eq."+encodeURIComponent(user.id)+"&action=eq.connection_test";
+ const latest=await fetch(base+filter+"&order=created_at.desc&limit=1",{headers:admin});
+ if(!latest.ok)return reply(req,{code:"QUEUE_READ_FAILED"},503);
+ const row=(await latest.json())[0];
+ if(row && (row.status==="pending" || Date.now()-Date.parse(row.created_at)<20*60*1000))return reply(req,{gateway_accepted:row.status==="completed",queue_status:row.status,upload_enabled:false});
+ const inserted=await fetch(base,{method:"POST",headers:admin,body:JSON.stringify({coach_id:user.id,action:"connection_test"})});
+ if(!inserted.ok&&inserted.status!==409)return reply(req,{code:"QUEUE_WRITE_FAILED"},503);
+ return reply(req,{gateway_accepted:false,queue_status:"pending",upload_enabled:false});
  }
  const rows=await fetch(PROJECT+"/rest/v1/coach_drive_folders?coach_id=eq."+encodeURIComponent(user.id)+"&select=coach_id&limit=1",{headers:{apikey:KEY,Authorization:"Bearer "+KEY}});
  if(!rows.ok)return reply(req,{error:"Storage unavailable"},503);
