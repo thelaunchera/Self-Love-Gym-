@@ -105,10 +105,26 @@ async function isAdmin(userId:string) {
 }
 function mimeHeader(value:string) { return "=?UTF-8?B?"+btoa(unescape(encodeURIComponent(value)))+"?="; }
 function htmlEscape(value:string) { return String(value??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]!)); }
+function renderYoutubeLinks(body:string,locale:string) {
+  const urls=body.match(/https:\/\/[^\s<>"']+/g)??[];
+  const videos=new Map<string,string>();
+  for(const raw of urls){
+    try{
+      const u=new URL(raw.replace(/[.,;!?)] +$/g,"").replace(/[.,;!?)]$/g,""));
+      if(u.protocol!=="https:"||u.username||u.password||u.port)continue;
+      const host=u.hostname.toLowerCase();
+      const id=host==="youtu.be"?u.pathname.split("/")[1]:["youtube.com","www.youtube.com","m.youtube.com"].includes(host)?(u.pathname==="/watch"?u.searchParams.get("v"): /^\/(shorts|live|embed)\//.test(u.pathname)?u.pathname.split("/")[2]:null):null;
+      if(id&&/^[A-Za-z0-9_-]{11}$/.test(id))videos.set(id,"https://www.youtube.com/watch?v="+id);
+      if(videos.size>=5)break;
+    }catch{/* ignore invalid URLs */}
+  }
+  const label=locale==="es"?"Ver video en YouTube":"Watch video on YouTube";
+  return [...videos].map(([id,url])=>'<div style="margin:20px 0"><a href="'+url+'"><img src="https://i.ytimg.com/vi/'+id+'/hqdefault.jpg" alt="'+label+'" width="480" style="display:block;width:100%;max-width:480px;height:auto;border:0;border-radius:10px"></a><p><a href="'+url+'" style="color:#315b9b;font-weight:bold">&#9654; '+label+'</a><br><a href="'+url+'" style="color:#315b9b;word-break:break-all">'+url+'</a></p></div>').join("");
+}
 function renderEmailHtml(subject:string,body:string,locale:string) {
   const paragraphs=String(body??"").split(/\n{2,}/).map(p=>'<p style="margin:0 0 16px;line-height:1.7;color:#39343a">'+htmlEscape(p).replace(/\n/g,"<br>")+'</p>').join("");
   const footer=locale==="es"?"Pequeños pasos. Progreso real.":"Small steps. Real progress.";
-  return '<!doctype html><html><body style="margin:0;padding:24px 10px;background:#f7f3f1;font-family:Arial,Helvetica,sans-serif;color:#19141e"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#fff;border-radius:18px;overflow:hidden"><tr><td style="padding:28px 34px;background:#211b24;color:#fff"><img src="https://gym.thelaunchera.com/self-love-gym/photos/self-love-gym-logo.png?v=20261204" alt="Self Love Gym" width="150" height="137" style="display:block;width:150px;max-width:100%;height:auto;border:0"><div style="font-size:11px;letter-spacing:1.5px;color:#e6d5df;margin-top:6px">COACHING · A LITTLE MORE CARE, EVERY DAY</div></td></tr><tr><td style="padding:34px"><h1 style="font-size:22px;line-height:1.3;margin:0 0 22px;color:#211b24">'+htmlEscape(subject)+'</h1>'+paragraphs+'<div style="height:1px;background:#eee7e9;margin:28px 0 18px"></div><div style="font-size:12px;color:#817780;line-height:1.6">SELF LOVE GYM<br>'+footer+'</div></td></tr></table><div style="font-size:11px;color:#968d94;padding:18px;text-align:center">Self Love Gym · The Launch Era</div></td></tr></table></body></html>';
+  return '<!doctype html><html><body style="margin:0;padding:24px 10px;background:#f7f3f1;font-family:Arial,Helvetica,sans-serif;color:#19141e"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#fff;border-radius:18px;overflow:hidden"><tr><td style="padding:28px 34px;background:#211b24;color:#fff"><img src="https://gym.thelaunchera.com/self-love-gym/photos/self-love-gym-logo.png?v=20261204" alt="Self Love Gym" width="150" height="137" style="display:block;width:150px;max-width:100%;height:auto;border:0"><div style="font-size:11px;letter-spacing:1.5px;color:#e6d5df;margin-top:6px">COACHING · A LITTLE MORE CARE, EVERY DAY</div></td></tr><tr><td style="padding:34px"><h1 style="font-size:22px;line-height:1.3;margin:0 0 22px;color:#211b24">'+htmlEscape(subject)+'</h1>'+paragraphs+renderYoutubeLinks(body,locale)+'<div style="height:1px;background:#eee7e9;margin:28px 0 18px"></div><div style="font-size:12px;color:#817780;line-height:1.6">SELF LOVE GYM<br>'+footer+'</div></td></tr></table><div style="font-size:11px;color:#968d94;padding:18px;text-align:center">Self Love Gym · The Launch Era</div></td></tr></table></body></html>';
 }
 function mimeMessage(to:string,subject:string,body:string,reply?:{messageId:string;references:string},locale="en") {
   const boundary="slg_"+crypto.randomUUID().replaceAll("-","");
@@ -141,7 +157,7 @@ async function outlookSend(token:string,to:string,subject:string,body:string,rep
     await api("https://graph.microsoft.com/v1.0/me/messages/"+encodeURIComponent(draft.id)+"/send",token,{method:"POST"});
     return {id:"outlook:"+draft.id,threadId:draft.conversationId};
   }
-  await api("https://graph.microsoft.com/v1.0/me/sendMail",token,{method:"POST",body:JSON.stringify({message:{subject,body:{contentType:"Text",content:body},toRecipients:[{emailAddress:{address:to}}]},saveToSentItems:true})});
+  await api("https://graph.microsoft.com/v1.0/me/sendMail",token,{method:"POST",body:JSON.stringify({message:{subject,body:{contentType:"HTML",content:renderEmailHtml(subject,body,locale)},toRecipients:[{emailAddress:{address:to}}]},saveToSentItems:true})});
   return {id:null,threadId:null};
 }
 async function inbox(account:Account,token:string,limit:number) {
@@ -186,7 +202,7 @@ Deno.serve(async(req:Request)=>{
       if(!subject||!message) return json(req,{error:"Workout is empty."},400);
       const escape=(s:string)=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
       const color=/^#[0-9a-f]{6}$/i.test(profile.brandColor??"")?profile.brandColor:"#222222";
-      const html='<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto"><h2 style="color:'+color+'">'+escape(brand)+'</h2><h3>'+escape(subject)+'</h3><p style="white-space:pre-wrap">'+escape(message)+'</p><p style="white-space:pre-wrap">'+escape(signature)+'</p></div>';
+      const html='<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto"><h2 style="color:'+color+'">'+escape(brand)+'</h2><h3>'+escape(subject)+'</h3><p style="white-space:pre-wrap">'+escape(message)+'</p>'+renderYoutubeLinks(message,es?"es":"en")+'<p style="white-space:pre-wrap">'+escape(signature)+'</p></div>';
       let sent=0;
       for(const email of emails){
         const idem=await digest("workout:"+user.id+":"+workoutId+":"+email);
