@@ -95,7 +95,10 @@ type CheckIn = {
 };
 type WorkoutAssignment = { id: string; title: string; details: string; target: string; createdAt: string };
 type VideoInvite = { id: string; title: string; date: string; time: string; duration: number; link: string; target: string; createdAt: string };
+type AutomationTemplate = { subject: string; body: string };
+type AutomationTemplates = Record<string, Partial<Record<'en' | 'es', AutomationTemplate>>>;
 type Workspace = {
+  emailTemplates?: AutomationTemplates;
   workouts: WorkoutAssignment[];
   videoInvites: VideoInvite[];
   clients: Client[];
@@ -451,6 +454,18 @@ function App() {
   const [emailConnectionNotice, setEmailConnectionNotice] = useState('');
   const [emailPreferences, setEmailPreferences] = useState<CoachEmailPreferences>({ inquiry_followups: false, new_client_followups: false, session_reminders: false, checkin_reminders: false, timezone: 'America/New_York' });
   const [emailPreferencesBusy, setEmailPreferencesBusy] = useState(false);
+  const [templateKind, setTemplateKind] = useState('inquiry');
+  const [templateLocale, setTemplateLocale] = useState<'en' | 'es'>('en');
+  const [templateDraft, setTemplateDraft] = useState<AutomationTemplate>({subject:'',body:''});
+  useEffect(() => {
+    setTemplateDraft(workspace.emailTemplates?.[templateKind]?.[templateLocale] ?? {subject:'',body:''});
+  }, [workspace.emailTemplates, templateKind, templateLocale, account?.userId]);
+  async function saveAutomationTemplate() {
+    if(mode !== 'account' || !templateDraft.subject.trim() || !templateDraft.body.trim()) return;
+    const templates = workspace.emailTemplates ?? {};
+    const ok = await save({...workspace,emailTemplates:{...templates,[templateKind]:{...templates[templateKind],[templateLocale]:{subject:templateDraft.subject.trim(),body:templateDraft.body.trim()}}}});
+    setEmailQueueNotice(ok ? (language==='es'?'Plantilla guardada.':'Template saved.') : (language==='es'?'No se pudo guardar.':'Could not save.'));
+  }
   const [emailInbox, setEmailInbox] = useState<CoachEmailInboxItem[]>([]);
   const [coachInquiries, setCoachInquiries] = useState<CoachInquiry[]>([]);
   const [assignmentCoaches, setAssignmentCoaches] = useState<CoachAssignmentOption[]>([]);
@@ -1888,6 +1903,16 @@ function App() {
                           <label className="email-timezone"><span>{language === 'es' ? 'Zona horaria' : 'Time zone'}</span><select value={emailPreferences.timezone} onChange={event => updateEmailPreference('timezone',event.target.value)}><option value="America/New_York">Eastern</option><option value="America/Chicago">Central</option><option value="America/Denver">Mountain</option><option value="America/Los_Angeles">Pacific</option><option value="America/Puerto_Rico">Puerto Rico</option></select></label>
                         </div>
                       </div>
+                      {mode === 'account' && <section className="panel" style={{display:'grid',gap:12,padding:16}}>
+                        <h3>{language==='es'?'Editor de automatizaciones':'Automation templates'}</h3>
+                        <label>{language==='es'?'Tipo de correo':'Email type'}<select value={templateKind} onChange={e=>setTemplateKind(e.target.value)}><option value="inquiry">{language==='es'?'Consultas':'Inquiries'}</option><option value="new_client">{language==='es'?'Clientes nuevos':'New clients'}</option><option value="session_reminder">{language==='es'?'Recordatorios':'Session reminders'}</option><option value="checkin_reminder">{language==='es'?'Seguimientos':'Check-ins'}</option></select></label>
+                        <label>{language==='es'?'Idioma':'Language'}<select value={templateLocale} onChange={e=>setTemplateLocale(e.target.value as 'en'|'es')}><option value="en">English</option><option value="es">Español</option></select></label>
+                        <label>{language==='es'?'Asunto':'Subject'}<input maxLength={200} value={templateDraft.subject} onChange={e=>setTemplateDraft(d=>({...d,subject:e.target.value}))}/></label>
+                        <label>{language==='es'?'Mensaje':'Message'}<textarea rows={6} maxLength={8000} value={templateDraft.body} onChange={e=>setTemplateDraft(d=>({...d,body:e.target.value}))}/></label>
+                        <small>{'{{client_name}} · {{coach_name}} · {{session_date}}'}</small>
+                        <div style={{padding:16,border:'1px solid #ddd',borderRadius:12,overflowWrap:'anywhere'}}><strong>{businessProfile.name || 'Coach'}</strong><h4>{templateDraft.subject.replaceAll('{{coach_name}}',businessProfile.name).replaceAll('{{client_name}}','Alex')}</h4><p style={{whiteSpace:'pre-wrap'}}>{templateDraft.body.replaceAll('{{coach_name}}',businessProfile.name).replaceAll('{{client_name}}','Alex').replaceAll('{{session_date}}',language==='es'?'Lunes, 10:00':'Monday, 10:00')}</p></div>
+                        <button className="primary-button" disabled={saving||!templateDraft.subject.trim()||!templateDraft.body.trim()} onClick={()=>void saveAutomationTemplate()}>{language==='es'?'Guardar plantilla':'Save template'}</button>
+                      </section>}
                       {emailConnectionNotice && <p role="status">{emailConnectionNotice}</p>}
                       {emailQueueNotice && <p role="status">{emailQueueNotice}</p>}
                       {emailQueueLoading ? <div className="empty-large">{language === 'es' ? 'Cargando borradores…' : 'Loading drafts…'}</div> : emailQueue.length ? emailQueue.map(item => {
