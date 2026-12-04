@@ -30,7 +30,12 @@ requireText(app,"state.custom[state.weekStart]","week-scoped custom groceries");
 if(landing.includes('data-app-id="better-eating"')||landing.includes("better-eating-planner-v1"))throw new Error("Better Eating must remain a separate app and must not be embedded into the Self Love Gym landing.");
 requireText(landing,'href="https://gym.thelaunchera.com/eating/"',"standalone Better Eating app link");
 requireText(landing,'href="#coach"',"Coach Desk landing navigation");
-requireText(landing,'data-en="Only Coach Desk requires a paid subscription."',"Coach Desk paid-subscription distinction");
+requireText(landing,'data-en="Only Coach Desk requires a paid subscription."',"current English free-versus-paid distinction");
+requireText(landing,'data-es="Solo Coach Desk requiere una suscripción de pago."',"current Spanish free-versus-paid distinction");
+requireText(landing,'data-en="COACH DESK · $4.99/MONTH"',"current Coach Desk pricing call to action");
+requireText(landing,'data-es="COACH DESK · $4.99/MES"',"current Spanish Coach Desk pricing call to action");
+requireText(landing,'data-en="Is Better Eating free?"',"current free meal-planner FAQ");
+requireText(landing,'data-es="¿Better Eating es gratis?"',"current Spanish free meal-planner FAQ");
 requireText(landing,"I agree to receive the free app access link at this email address.","free app access delivery consent copy");
 
 requireText(landing,'id="slg-freebie-form"',"existing free workout access form");
