@@ -34,7 +34,7 @@ import CoachCalendar, { formatStart } from './CoachCalendar';
 import VisitResponse from './VisitResponse';
 import ClientProfile from './ClientProfile';
 
-import { api, auth, ownerAccess, visitConfirmation, coachEmailQueue, coachEmailMailbox } from './supabaseClient';
+import { api, auth, ownerAccess, visitConfirmation, coachEmailQueue, coachEmailMailbox, testCoachPrivateStorage } from './supabaseClient';
 import type { VisitStatus, CoachEmailQueueItem, CoachEmailInboxItem, CoachInquiry, CoachAssignmentOption, CoachEmailPreferences } from './supabaseClient';
 import { translateUi } from './i18n';
 import type { Language } from './i18n';
@@ -451,6 +451,8 @@ function App() {
   const [emailQueueNotice, setEmailQueueNotice] = useState('');
   const [emailConnection, setEmailConnection] = useState<{ connected: boolean; email?: string; provider?: string }>({ connected: false });
   const [emailConnectionBusy, setEmailConnectionBusy] = useState(false);
+  const [storageTestBusy,setStorageTestBusy]=useState(false);
+  const [storageTestNotice,setStorageTestNotice]=useState('');
   const [emailConnectionNotice, setEmailConnectionNotice] = useState('');
   const [emailPreferences, setEmailPreferences] = useState<CoachEmailPreferences>({ inquiry_followups: false, new_client_followups: false, session_reminders: false, checkin_reminders: false, timezone: 'America/New_York' });
   const [emailPreferencesBusy, setEmailPreferencesBusy] = useState(false);
@@ -1913,6 +1915,7 @@ function App() {
                         <div style={{padding:16,border:'1px solid #ddd',borderRadius:12,overflowWrap:'anywhere'}}><strong>{businessProfile.name || 'Coach'}</strong><h4>{templateDraft.subject.replaceAll('{{coach_name}}',businessProfile.name).replaceAll('{{client_name}}','Alex')}</h4><p style={{whiteSpace:'pre-wrap'}}>{templateDraft.body.replaceAll('{{coach_name}}',businessProfile.name).replaceAll('{{client_name}}','Alex').replaceAll('{{session_date}}',language==='es'?'Lunes, 10:00':'Monday, 10:00')}</p></div>
                         <button className="primary-button" disabled={saving||!templateDraft.subject.trim()||!templateDraft.body.trim()} onClick={()=>void saveAutomationTemplate()}>{language==='es'?'Guardar plantilla':'Save template'}</button>
                       </section>}
+                      {mode==='account' && <section className="panel"><h3>{language==='es'?'Almacenamiento privado':'Private storage'}</h3><button type="button" className="primary-button" disabled={storageTestBusy} onClick={async()=>{setStorageTestBusy(true);setStorageTestNotice('');try{const ok=await testCoachPrivateStorage();setStorageTestNotice(ok?(language==='es'?'Make aceptó la solicitud.':'Make accepted the request.'):(language==='es'?'Conexión no verificada.':'Connection not verified.'));}catch{setStorageTestNotice(language==='es'?'No se pudo verificar la conexión.':'Could not verify the connection.');}finally{setStorageTestBusy(false);}}}>{storageTestBusy?(language==='es'?'Comprobando…':'Testing…'):(language==='es'?'Probar conexión privada':'Test private storage connection')}</button>{storageTestNotice&&<p role="status">{storageTestNotice}</p>}</section>}
                       {emailConnectionNotice && <p role="status">{emailConnectionNotice}</p>}
                       {emailQueueNotice && <p role="status">{emailQueueNotice}</p>}
                       {emailQueueLoading ? <div className="empty-large">{language === 'es' ? 'Cargando borradores…' : 'Loading drafts…'}</div> : emailQueue.length ? emailQueue.map(item => {
