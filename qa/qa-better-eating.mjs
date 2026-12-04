@@ -66,4 +66,4 @@ let studioScript=(studio.match(/<script type="module">([\s\S]*?)<\/script>/)||[]
 if(!studioScript)throw new Error("Self Love Gym Studio module missing");
 studioScript=studioScript.replace(/^\s*import\s+\{createClient\}.*?;\s*/,"");
 new Script("(async()=>{"+studioScript+"})()",{filename:"self-love-gym-studio-module.js"});
-console.log("Better Eating QA passed: standalone app, bilingual/local persistence, weekly grocery scoping, landing, Studio pricing editor, free workout destination, product metadata, RLS migration and JS syntax.");
+console.log("Better Eating QA passed: standalone free app, current bilingual landing copy, local persistence, weekly grocery scoping, Studio pricing editor, free workout destination, product metadata, RLS migration and JS syntax.");
