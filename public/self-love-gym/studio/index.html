@@ -508,6 +508,9 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 }
 @media(prefers-reduced-motion:reduce){#app:not([hidden]) .sidebar{transition:none!important}}
 @media(max-width:750px){#app:not([hidden]) .topbar{position:relative!important;top:auto!important;display:grid!important;grid-template-columns:48px minmax(0,1fr)!important;height:auto!important;min-height:0!important;align-items:start!important;gap:12px!important}#app:not([hidden]) .topbar .top-actions{grid-column:1/-1!important;display:flex!important;flex-wrap:wrap!important;position:static!important;width:100%!important}#app:not([hidden]) .topbar h1{overflow-wrap:normal!important;word-break:normal!important}#app:not([hidden]) .topbar>div:first-of-type{width:100%!important}#app:not([hidden]) .metrics{margin-top:0!important}}
+
+/* Compact owner dashboard — no changes to access or billing */
+#app .studio-quick-panel{margin-bottom:16px}#app .studio-quick-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;padding:14px}#app .studio-quick-grid .btn{min-height:44px;display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;background:#fff3f7;border:1px solid #eed6df;color:#751d42;font-weight:750;padding:10px 7px}#app .metric{padding:15px;min-width:0}#app .metric strong{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}#app .metric span{margin-top:6px;font-size:11px}#app .panel-head{padding:14px 16px}#app .panel-head h2{font:750 17px/1.25 "DM Sans",sans-serif}#app .topbar{margin-bottom:18px}#app .topbar h1{font-size:clamp(30px,4vw,45px)}#app .studio-help>summary{cursor:pointer;font-weight:700;min-height:44px;display:list-item;padding:10px 0}#app .studio-help p{margin:4px 0}#app .nav button{min-height:44px}#app #page-overview .inquiry .sub{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}#app #page-freebies .toolbar{flex-wrap:wrap}#app #page-freebies .toolbar>*{min-width:0;flex:1 1 135px}@media(max-width:600px){#app .studio-quick-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#app .metric strong{font-size:28px}#app .metrics{gap:8px;margin-bottom:15px}#app .panel-head{gap:8px}}
 </style>
 <style id="better-eating-studio-css">
 .be-pricing{margin-top:18px;padding-bottom:18px}
@@ -565,11 +568,11 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <aside class="sidebar" id="sidebar"><div class="sidebar-head"><div><div class="brand">SELF LOVE <i>GYM</i></div><p class="sidebar-desc">THE LAUNCH ERA / PRIVATE STUDIO</p></div><span class="eyebrow" style="color:#dca9ba">ADMIN</span><button type="button" class="menu-close" id="menu-close" aria-label="Close menu">×</button></div>
 <nav class="nav" aria-label="Studio sections">
 <button type="button" data-icon="⌂" aria-label="overview" title="overview" data-page="overview" aria-current="page">Overview</button>
-<button type="button" data-icon="✉" aria-label="inquiries" title="inquiries" data-page="inquiries">Inquiries <span id="inquiry-unread" hidden>0</span></button>
-<button type="button" data-icon="◇" aria-label="products" title="products" data-page="products">Products & links</button>
+<button type="button" data-icon="✉" aria-label="inquiries" title="inquiries" data-page="inquiries">Messages <span id="inquiry-unread" hidden>0</span></button>
+<button type="button" data-icon="◇" aria-label="products" title="products" data-page="products">My apps</button>
 
 <button type="button" data-icon="▥" aria-label="analytics" title="analytics" data-page="analytics">Analytics</button>
-<button type="button" data-icon="♡" aria-label="freebies" title="freebies" data-page="freebies">Freebie orders</button>
+<button type="button" data-icon="♡" aria-label="freebies" title="freebies" data-page="freebies">Freebies</button>
 <button type="button" data-icon="♢" aria-label="notifications" title="notifications" data-page="notifications">Notifications <span id="notification-unread" hidden>0</span></button>
 </nav>
 <div class="side-bottom"><span class="eyebrow">PRIVATE ACCESS</span><small id="admin-email"></small><a href="https://gym.thelaunchera.com/self-love-gym/" target="_blank" rel="noopener">Open marketing site</a><button id="signout" type="button">Sign out</button></div>
@@ -585,11 +588,12 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <div class="metric"><strong id="metric-progress">—</strong><span>IN PROGRESS</span></div>
 <div class="metric"><strong id="metric-closed">—</strong><span>RESOLVED</span></div>
 </div>
+<section class="panel studio-quick-panel"><div class="panel-head"><h2>Quick actions</h2></div><div class="studio-quick-grid"><button type="button" class="btn ghost" data-quick-page="inquiries">Messages</button><button type="button" class="btn ghost" data-quick-page="products">My apps</button><button type="button" class="btn ghost" data-quick-page="freebies">Freebies</button><button type="button" class="btn ghost" data-quick-page="analytics">Analytics</button><button type="button" class="btn ghost" data-quick-page="notifications">Notifications</button><a class="btn ghost" href="https://gym.thelaunchera.com/self-love-gym/" target="_blank" rel="noopener">Open landing</a></div></section>
 <div class="workspace-grid">
 <section class="panel"><div class="panel-head"><h2>Recent inquiries</h2><button class="btn small ghost" type="button" id="view-all">View all</button></div><div id="recent-list" class="list"><p class="mini-note" style="padding:18px">Loading inquiries…</p></div></section>
 <section class="panel"><div class="panel-head"><h2>Inquiry details</h2><small>Choose a message</small></div><div id="overview-detail" class="detail"></div></section>
 </div>
-<div class="tip">All inquiries from the Contact Me form arrive here. Sign-in and stored messages are protected by Supabase permissions, not by hiding this page.</div>
+<details class="tip studio-help"><summary>Details</summary><p>All inquiries from the Contact Me form arrive here. Sign-in and stored messages are protected by Supabase permissions, not by hiding this page.</p></details>
 </section>
 <section id="page-inquiries" hidden>
 <div class="workspace-grid">
@@ -601,11 +605,11 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 </div></section>
 <section id="page-products" hidden>
 <div class="products">
-<div class="product"><div class="eyebrow">PUBLIC WEBSITE</div><strong>Self Love Gym</strong><p>Main landing page with the free workout offer, email access form and Coach Desk information.</p><a href="https://gym.thelaunchera.com/self-love-gym/" target="_blank" rel="noopener">Open landing</a></div>
-<div class="product"><div class="eyebrow">FREE APP</div><strong>Free Workout App · FREE</strong><p>Beginner-friendly workout app. Sign in by email to access your app space. This is the actual app link, separate from the marketing landing page.</p><a href="/workout/" target="_blank" rel="noopener">Open free app</a><a href="/workout/?studio=1" target="_blank" rel="noopener">Open &amp; Test (Admin)</a></div>
-<div class="product"><div class="eyebrow">FREE MEAL PLANNER</div><strong>Better Eating · FREE</strong><p>A separate meal-prep planner with weekly planning, simple recipes and a grocery list. Free access uses email sign-in.</p><a href="https://gym.thelaunchera.com/eating/" target="_blank" rel="noopener">Open Better Eating</a><a href="/eating/?studio=1" target="_blank" rel="noopener">Open &amp; Test (Admin)</a></div>
-<div class="product"><div class="eyebrow">MONTHLY SUBSCRIPTION</div><strong>Coach Desk · $4.99</strong><p>Private coaching workspace, billed through Stripe plus applicable taxes.</p><a href="https://dashboard.stripe.com/" target="_blank" rel="noopener">Open Stripe</a></div>
-<div class="product"><div class="eyebrow">INTERACTIVE SAMPLE</div><strong>Coach Desk demo</strong><p>Public demonstration with sample data. No client information.</p><a href="https://gym.thelaunchera.com/apps/self-love-gym/?demo=1" target="_blank" rel="noopener">Open demo</a></div>
+<div class="product"><div class="eyebrow">PUBLIC WEBSITE</div><strong>Self Love Gym</strong><p>Main landing page.</p><a href="https://gym.thelaunchera.com/self-love-gym/" target="_blank" rel="noopener">Open landing</a></div>
+<div class="product"><div class="eyebrow">FREE APP</div><strong>Free Workout App · FREE</strong><p>Workouts · email access.</p><a href="/workout/" target="_blank" rel="noopener">Open free app</a><a href="/workout/?studio=1" target="_blank" rel="noopener">Open &amp; Test (Admin)</a></div>
+<div class="product"><div class="eyebrow">FREE MEAL PLANNER</div><strong>Better Eating · FREE</strong><p>Meal planning · recipes · grocery list.</p><a href="https://gym.thelaunchera.com/eating/" target="_blank" rel="noopener">Open Better Eating</a><a href="/eating/?studio=1" target="_blank" rel="noopener">Open &amp; Test (Admin)</a></div>
+<div class="product"><div class="eyebrow">MONTHLY SUBSCRIPTION</div><strong>Coach Desk · $4.99</strong><p>Coaching workspace · monthly billing.</p><a href="https://dashboard.stripe.com/" target="_blank" rel="noopener">Open Stripe</a></div>
+<div class="product"><div class="eyebrow">INTERACTIVE SAMPLE</div><strong>Coach Desk demo</strong><p>Sample data only.</p><a href="https://gym.thelaunchera.com/apps/self-love-gym/?demo=1" target="_blank" rel="noopener">Open demo</a></div>
 </div>
 <section id="slg-product-pricing" aria-label="App pricing settings">
 <section class="panel be-pricing" id="better-eating-pricing" aria-labelledby="be-pricing-title">
@@ -628,7 +632,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <p class="slg-pricing-note">Price changes apply to new subscriptions. Existing subscriptions keep their current price unless you separately change them in Stripe.</p>
 </section>
 </section>
-<div class="tip">Your new Studio handles Self Love Gym inquiries. It does not replace the separate Studio used for your other brand projects.</div>
+<details class="tip studio-help"><summary>Details</summary><p>Your new Studio handles Self Love Gym inquiries. It does not replace the separate Studio used for your other brand projects.</p></details>
 </section>
 <section id="page-payments" hidden inert style="display:none!important">
 <div class="stripe-studio-intro"><div><span class="eyebrow">COACH DESK / STRIPE</span><h2>Coach-owned payments.</h2><p>Private monitoring for coaches' own Stripe accounts. No Stripe Connect and no access to their secret credentials.</p></div><button type="button" class="btn small ghost" id="refresh-coach-payments">↻ Refresh payments</button></div>
@@ -667,11 +671,11 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <div class="metric"><strong id="freebie-pending">—</strong><span>PENDING / FAILED</span></div>
 <div class="metric"><strong id="freebie-rate">—</strong><span>DELIVERY RATE</span></div>
 </div>
-<div class="panel"><div class="panel-head"><h2>Free Workout App requests</h2><small id="freebie-count">—</small></div><div class="toolbar"><input id="freebie-search" type="search" placeholder="Search email or name" aria-label="Search freebie orders"><select id="freebie-status" aria-label="Filter delivery status"><option value="all">All deliveries</option><option value="sent">Sent</option><option value="pending">Pending</option><option value="failed">Failed</option></select></div><div id="freebie-list" class="list"></div></div>
+<div class="panel"><div class="panel-head"><h2>Freebie requests</h2><small id="freebie-count">—</small></div><div class="toolbar"><input id="freebie-search" type="search" placeholder="Search email or name" aria-label="Search freebie orders"><select id="freebie-product" aria-label="Filter by freebie"><option value="all">All freebies</option><option value="free_workout_app">Workout</option><option value="better_eating">Better Eating</option><option value="pink_sticker_collection">Pink Stickers</option></select><select id="freebie-status" aria-label="Filter delivery status"><option value="all">All deliveries</option><option value="sent">Sent</option><option value="pending">Pending</option><option value="failed">Failed</option></select></div><div id="freebie-list" class="list"></div></div>
 </section>
 <section id="page-notifications" hidden>
 <div class="panel"><div class="panel-head"><h2>Studio notifications</h2><button type="button" class="btn small ghost" id="mark-notifications-read">Mark all read</button></div><div id="notifications-list" class="list"></div></div>
-<div class="tip">New freebie requests and delivery problems appear here automatically.</div>
+<details class="tip studio-help"><summary>Details</summary><p>New freebie requests and delivery problems appear here automatically.</p></details>
 </section>
 <div class="private">Private workspace · Self Love Gym · Powered by The Launch Era</div>
 </main></div></div>
@@ -684,6 +688,10 @@ const $=id=>document.getElementById(id);
 let rows=[],selected=null,currentPage="overview",loading=false,ownerReady=false,activeUser=null;
 let studioLang=(()=>{try{const saved=localStorage.getItem("slg-studio-language");return (saved===null?localStorage.getItem("slg-site-lang"):saved)==="es"?"es":"en"}catch{return "en"}})();
 const studioDictionary={
+"Meal planning · recipes · grocery list.":"Comidas · recetas · lista de compras.",
+"Workouts · email access.":"Entrenamientos · acceso por correo.",
+ "Quick actions":"Acciones rápidas","Messages":"Mensajes","My apps":"Mis apps","Freebies":"Regalos","Freebie requests":"Solicitudes de regalos","All freebies":"Todos los regalos","Filter by freebie":"Filtrar por regalo","Pink Stickers":"Stickers Pink","Workout":"Entrenamientos","Open landing":"Abrir página", "Details":"Detalles",
+
  "Overview":"Resumen","Inquiries":"Consultas","Products & links":"Productos y enlaces","Payments":"Pagos","Analytics":"Estadísticas","Freebie orders":"Solicitudes gratuitas","Notifications":"Notificaciones",
  "PRIVATE ACCESS":"ACCESO PRIVADO","Open marketing site":"Abrir sitio web","Sign out":"Cerrar sesión","SELF LOVE GYM / ADMIN":"SELF LOVE GYM / ADMINISTRACIÓN",
  "Your space.":"Tu espacio.","Organized.":"Organizado.","Owner access only. Powered by The Launch Era.":"Acceso exclusivo para la propietaria. Con tecnología de The Launch Era.",
@@ -724,11 +732,11 @@ const studioDictionary={
  "Your inquiries":"Tus consultas","Products":"Productos","Updated":"Actualizado","Last update":"Última actualización",
  
  "Your inbox —":"Tu bandeja de consultas —","All statuses":"Todos los estados","Message":"Mensaje","Private follow-up":"Seguimiento privado",
- "PUBLIC WEBSITE":"SITIO WEB PÚBLICO","Main landing page with the free workout offer, email access form and Coach Desk information.":"Página principal con la oferta de ejercicios gratuitos, el formulario de acceso por correo y la información de Coach Desk.",
+ "PUBLIC WEBSITE":"SITIO WEB PÚBLICO","Main landing page.":"Página principal con la oferta de ejercicios gratuitos, el formulario de acceso por correo y la información de Coach Desk.",
  "Open landing":"Abrir página principal","FREE APP":"APP GRATUITA","Free Workout App · FREE":"Free Workout App · GRATIS",
  "Beginner-friendly workout app.":"App de ejercicios para principiantes.","This is the actual app link, separate from the marketing landing page.":"Este enlace abre la aplicación y es independiente de la página principal.",
- "Open free app":"Abrir app gratuita","MONTHLY SUBSCRIPTION":"SUSCRIPCIÓN MENSUAL","Private coaching workspace, billed through Stripe plus applicable taxes.":"Espacio privado para entrenadores, con cobro mediante Stripe más los impuestos aplicables.",
- "Open Stripe":"Abrir Stripe","INTERACTIVE SAMPLE":"DEMOSTRACIÓN INTERACTIVA","Coach Desk demo":"Demostración de Coach Desk","Public demonstration with sample data. No client information.":"Demostración pública con datos de ejemplo. No incluye información de clientes.",
+ "Open free app":"Abrir app gratuita","MONTHLY SUBSCRIPTION":"SUSCRIPCIÓN MENSUAL","Coaching workspace · monthly billing.":"Espacio privado para entrenadores, con cobro mediante Stripe más los impuestos aplicables.",
+ "Open Stripe":"Abrir Stripe","INTERACTIVE SAMPLE":"DEMOSTRACIÓN INTERACTIVA","Coach Desk demo":"Demostración de Coach Desk","Sample data only.":"Demostración pública con datos de ejemplo. No incluye información de clientes.",
  "Open demo":"Abrir demostración","FREEBIE REQUESTS":"SOLICITUDES DE ACCESO GRATUITO","DELIVERED":"ENTREGADAS","PENDING / FAILED":"PENDIENTES / FALLIDAS","DELIVERY RATE":"TASA DE ENTREGA",
  "Free Workout App requests":"Solicitudes de Free Workout App","All deliveries":"Todas las entregas","Sent":"Enviada","Pending":"Pendiente","Failed":"Fallida","Studio notifications":"Notificaciones del Studio",
  "Your new Studio handles Self Love Gym inquiries. It does not replace the separate Studio used for your other brand projects.":"Este Studio centraliza las consultas de Self Love Gym. Los demás proyectos de marca mantienen sus propios espacios.",
@@ -923,7 +931,7 @@ async function signOut(){await client.auth.signOut();ownerReady=false;rows=[];se
 $("signout").addEventListener("click",signOut);$("mobile-logout").addEventListener("click",signOut);
 $("refresh").addEventListener("click",refresh);$("view-all").addEventListener("click",()=>setPage("inquiries"));
 $("filter-search").addEventListener("input",renderList);$("filter-status").addEventListener("change",renderList);
-document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>setPage(b.dataset.page)));
+document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>setPage(b.dataset.page)));document.querySelectorAll("[data-quick-page]").forEach(b=>b.addEventListener("click",()=>{setPage(b.dataset.quickPage);window.scrollTo({top:0,behavior:"instant"})}));
 document.querySelectorAll("[data-studio-language]").forEach(b=>b.addEventListener("click",()=>setStudioLanguage(b.dataset.studioLanguage)));
 $("analytics-range").addEventListener("change",e=>{analyticsDays=Number(e.target.value)||30;loadAnalytics()});
 applyStudioLanguage();
@@ -1000,14 +1008,14 @@ async function loadAnalytics(){
  }
 }
 function renderFreebies(){
- const q=$("freebie-search").value.trim().toLowerCase(),s=$("freebie-status").value;
- const rows=freebieRows.filter(r=>(s==="all"||r.delivery_status===s)&&[r.email,r.full_name].join(" ").toLowerCase().includes(q));
+ const q=$("freebie-search").value.trim().toLowerCase(),s=$("freebie-status").value,product=$("freebie-product").value;
+ const rows=freebieRows.filter(r=>(s==="all"||r.delivery_status===s)&&(product==="all"||r.freebie_key===product)&&[r.email,r.full_name].join(" ").toLowerCase().includes(q));
  const target=$("freebie-list");target.replaceChildren();$("freebie-count").textContent=rows.length+" requests";
  if(!rows.length){showEmpty(target,"No freebie requests match this view.");return}
- for(const r of rows){const item=make("div","inquiry");const avatar=make("span","avatar",(r.full_name||r.email||"?").slice(0,1).toUpperCase());const wrap=make("span","");wrap.append(make("strong","",r.full_name||"Free Workout App"),make("span","sub",r.email),make("span","under"));const under=wrap.lastChild;under.append(make("time","",formatDate(r.created_at)));const tag=make("span","tag",r.delivery_status);tag.dataset.status=r.delivery_status==="sent"?"resolved":r.delivery_status==="pending"?"contacted":"in_progress";under.append(tag);item.append(avatar,wrap);target.append(item)}
+ for(const r of rows){const item=make("div","inquiry");const avatar=make("span","avatar",(r.full_name||r.email||"?").slice(0,1).toUpperCase());const wrap=make("span","");wrap.append(make("strong","",r.full_name||r.email),make("span","sub",({free_workout_app:"Workout",better_eating:"Better Eating",pink_sticker_collection:"Pink Stickers"}[r.freebie_key]||r.freebie_key||"—")+" · "+r.email),make("span","under"));const under=wrap.lastChild;under.append(make("time","",formatDate(r.created_at)));const tag=make("span","tag",r.delivery_status);tag.dataset.status=r.delivery_status==="sent"?"resolved":r.delivery_status==="pending"?"contacted":"in_progress";under.append(tag);item.append(avatar,wrap);target.append(item)}
 }
 async function loadFreebies(){
- try{const {data,error}=await client.from("slg_freebie_orders").select("id,email,full_name,locale,delivery_status,created_at,delivered_at").order("created_at",{ascending:false}).limit(500);if(error)throw error;freebieRows=data||[];
+ try{const {data,error}=await client.from("slg_freebie_orders").select("id,email,full_name,locale,freebie_key,delivery_status,created_at,delivered_at").order("created_at",{ascending:false}).limit(500);if(error)throw error;freebieRows=data||[];
   const sent=freebieRows.filter(r=>r.delivery_status==="sent").length,pending=freebieRows.length-sent;
   $("freebie-total").textContent=freebieRows.length;$("freebie-sent").textContent=sent;$("freebie-pending").textContent=pending;$("freebie-rate").textContent=freebieRows.length?Math.round(sent/freebieRows.length*100)+"%":"—";renderFreebies();
  }catch(e){$("freebie-list").textContent="Could not load freebie requests. "+(e.message||"")}
@@ -1019,7 +1027,7 @@ async function loadNotifications(){
   for(const n of notificationRows){const item=make("div","inquiry");const avatar=make("span","avatar",n.kind==="freebie_order"?"✦":n.kind==="delivery_failed"?"!":"•");const wrap=make("span","");wrap.append(make("strong","",n.title),make("span","sub",n.body),make("span","under",formatDate(n.created_at)+(n.read_at?" · Read":" · New")));item.append(avatar,wrap);if(!n.read_at){item.style.background="#fff3f7";item.addEventListener("click",async()=>{await client.from("slg_studio_notifications").update({read_at:new Date().toISOString()}).eq("id",n.id);loadNotifications()})}target.append(item)}
  }catch(e){$("notifications-list").textContent="Could not load notifications. "+(e.message||"")}
 }
-$("freebie-search").addEventListener("input",renderFreebies);$("freebie-status").addEventListener("change",renderFreebies);
+$("freebie-search").addEventListener("input",renderFreebies);$("freebie-status").addEventListener("change",renderFreebies);$("freebie-product").addEventListener("change",renderFreebies);
 $("mark-notifications-read").addEventListener("click",async()=>{const unread=notificationRows.filter(n=>!n.read_at).map(n=>n.id);if(unread.length){await client.from("slg_studio_notifications").update({read_at:new Date().toISOString()}).in("id",unread);await loadNotifications()}});
 
 // Mobile drawer behavior mirrors Pop & Peel Studio: open, dismiss, lock scroll, and restore focus.
