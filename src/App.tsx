@@ -593,6 +593,7 @@ function App() {
   }
 
   async function saveEmailQueueItem(item: CoachEmailQueueItem) {
+    if (!window.confirm(language === 'es' ? '¿Guardar los cambios de este borrador?' : 'Save changes to this draft?')) return;
     setEmailQueueBusy(item.id);
     try {
       await coachEmailQueue.update({ id: item.id, recipient: item.recipient, subject: item.subject, body: item.body, locale: item.locale });
@@ -603,6 +604,7 @@ function App() {
   }
 
   async function approveEmailQueueItem(item: CoachEmailQueueItem) {
+    if (!window.confirm(language === 'es' ? '¿Confirmas programar este correo para el destinatario indicado?' : 'Confirm scheduling this email for the displayed recipient?')) return;
     setEmailQueueBusy(item.id);
     try {
       await coachEmailQueue.approve(item.id);
@@ -613,6 +615,7 @@ function App() {
   }
 
   async function cancelEmailQueueItem(item: CoachEmailQueueItem) {
+    if (!window.confirm(language === 'es' ? '¿Cancelar este correo antes del envío?' : 'Cancel this email before delivery?')) return;
     setEmailQueueBusy(item.id);
     try {
       await coachEmailQueue.cancel(item.id);
