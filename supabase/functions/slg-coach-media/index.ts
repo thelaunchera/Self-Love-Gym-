@@ -22,13 +22,31 @@ Deno.serve(async(req:Request)=>{
  const decoder=new TextDecoder(); let raw="",total=0;
  while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>Math.ceil(max/3)*4+4096){await reader.cancel();return reply(req,{error:"File too large"},413);}raw+=decoder.decode(value,{stream:true});}
  raw+=decoder.decode();
- let data;try{data=JSON.parse(raw);}catch{return reply(req,{error:"Invalid JSON"},400);}
+ let data;try{data=JSON.parse(raw);}catch{return reply(req,{error:"Invalid JSON"},400);}finally{raw="";}
  if(data?.action==="upload"){
  if(Object.keys(data).some(k=>!["action","kind","file_name","mime_type","content_base64"].includes(k)))return reply(req,{error:"Unsupported field"},400);
  const {kind,file_name,mime_type,content_base64}=data;
  const allowed:Record<string,string[]>={logo:["image/png","image/jpeg","image/webp"],photo:["image/png","image/jpeg","image/webp"],video:["video/mp4","video/quicktime","video/webm"],document:["application/pdf"]};
  if(typeof kind!=="string"||!Object.hasOwn(allowed,kind)||!allowed[kind].includes(mime_type)||typeof file_name!=="string"||!file_name.trim()||file_name.length>140||/[\\/\x00-\x1f]/.test(file_name)||typeof content_base64!=="string"||content_base64.length>Math.ceil(max/3)*4)return reply(req,{error:"Invalid file"},400);
- let bytes:Uint8Array;try{bytes=Uint8Array.from(atob(content_base64),c=>c.charCodeAt(0));}catch{return reply(req,{error:"Invalid base64"},400);}
+ // Decode bounded blocks into one preallocated buffer; avoid Uint8Array.from(string),
+ // which materializes millions of temporary array entries for large uploads.
+ let bytes:Uint8Array;try{
+ const encodedLength=content_base64.length;
+ if(!encodedLength||encodedLength%4!==0)throw Error("Invalid base64 length");
+ const padding=content_base64.endsWith("==")?2:content_base64.endsWith("=")?1:0;
+ const size=encodedLength/4*3-padding;
+ if(size<1||size>max)return reply(req,{error:"File size invalid"},413);
+ bytes=new Uint8Array(size);
+ const blockSize=65536;let offset=0;
+ for(let start=0;start<encodedLength;start+=blockSize){
+ const part=content_base64.slice(start,start+blockSize);
+ if(!/^[A-Za-z0-9+/]*={0,2}$/.test(part)||(start+part.length<encodedLength&&part.includes("=")))throw Error("Invalid base64 block");
+ const decoded=atob(part);
+ if(offset+decoded.length>size)throw Error("Invalid decoded size");
+ for(let i=0;i<decoded.length;i++)bytes[offset++]=decoded.charCodeAt(i);
+ }
+ if(offset!==size)throw Error("Invalid decoded size");
+ }catch{return reply(req,{error:"Invalid base64"},400);}
  if(!bytes.length||bytes.length>max)return reply(req,{error:"File size invalid"},413);
  const ascii=(a:number,b:number)=>String.fromCharCode(...bytes.slice(a,b));
  const valid=mime_type==="image/png"?bytes[0]===137&&ascii(1,4)==="PNG"&&bytes[4]===13&&bytes[5]===10&&bytes[6]===26&&bytes[7]===10:mime_type==="image/jpeg"?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:mime_type==="image/webp"?ascii(0,4)==="RIFF"&&ascii(8,12)==="WEBP":mime_type==="application/pdf"?ascii(0,5)==="%PDF-":mime_type==="video/webm"?bytes[0]===26&&bytes[1]===69&&bytes[2]===223&&bytes[3]===163:ascii(4,8)==="ftyp";
