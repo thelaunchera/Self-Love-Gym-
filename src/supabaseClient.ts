@@ -42,15 +42,17 @@ export const auth = {
     if (error) throw error;
     if (!data.user) throw new Error('Sign in required');
     const profile = data.user.user_metadata?.coach_business_profile;
-    return { coachName: typeof profile?.coachName === 'string' ? profile.coachName : '', name: typeof profile?.name === 'string' ? profile.name : '', phone: typeof profile?.phone === 'string' ? profile.phone : '' };
+    return { coachName: typeof profile?.coachName === 'string' ? profile.coachName : '', name: typeof profile?.name === 'string' ? profile.name : '', phone: typeof profile?.phone === 'string' ? profile.phone : '', brandColor: /^#[0-9a-f]{6}$/i.test(profile?.brandColor ?? '') ? profile.brandColor as string : '#222222', signature: typeof profile?.signature === 'string' ? profile.signature : '' };
   },
-  async saveBusinessProfile(profile: { name: string; phone: string; coachName?: string }) {
+  async saveBusinessProfile(profile: { name: string; phone: string; coachName?: string; brandColor?: string; signature?: string }) {
     const name = profile.name.trim(), phone = profile.phone.trim(), coachName = (profile.coachName ?? '').trim();
     if (coachName.length > 120 || coachName.includes('@')) throw new Error('Enter a valid coach name.');
-    if (!name || name.length > 120 || phone.length > 40 || !/^[+()0-9 .-]{7,40}$/.test(phone) || phone.replace(/\D/g, '').length < 7) throw new Error('Enter a valid business name and phone number.');
-    const { error } = await supabase.auth.updateUser({ data: { coach_business_profile: { name, phone, coachName } } });
+    if (name.length > 120 || phone.length > 40 || !/^[+()0-9 .-]{7,40}$/.test(phone) || phone.replace(/\D/g, '').length < 7) throw new Error('Enter a valid business name and phone number.');
+    const brandColor = profile.brandColor ?? '#222222', signature = (profile.signature ?? '').trim();
+    if (!/^#[0-9a-f]{6}$/i.test(brandColor) || signature.length > 1000) throw new Error('Invalid branding preferences.');
+    const { error } = await supabase.auth.updateUser({ data: { coach_business_profile: { name, phone, coachName, brandColor, signature } } });
     if (error) throw error;
-    return { name, phone, coachName };
+    return { name, phone, coachName, brandColor, signature };
   },
   async updatePassword(password: string) {
     const { error } = await supabase.auth.updateUser({ password });
