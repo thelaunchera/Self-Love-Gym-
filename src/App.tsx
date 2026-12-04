@@ -34,7 +34,7 @@ import CoachCalendar, { formatStart } from './CoachCalendar';
 import VisitResponse from './VisitResponse';
 import ClientProfile from './ClientProfile';
 
-import { sendCoachWorkout, api, auth, ownerAccess, visitConfirmation, coachEmailQueue, coachEmailMailbox, testCoachPrivateStorage } from './supabaseClient';
+import { sendCoachWorkout, api, auth, ownerAccess, visitConfirmation, coachEmailQueue, coachEmailMailbox, testCoachPrivateStorage, uploadCoachWorkoutMedia, getCoachWorkoutMediaStatus } from './supabaseClient';
 import type { VisitStatus, CoachEmailQueueItem, CoachEmailInboxItem, CoachEmailPreferences } from './supabaseClient';
 import { translateUi } from './i18n';
 import type { Language } from './i18n';
@@ -94,7 +94,8 @@ type CheckIn = {
   energy: string;
   note: string;
 };
-type WorkoutAssignment = { id: string; title: string; details: string; target: string; createdAt: string };
+type WorkoutMedia = { request_id: string; name: string; kind: 'photo' | 'video'; status: 'pending' | 'processing' | 'completed' | 'failed' };
+type WorkoutAssignment = { media?: WorkoutMedia[]; id: string; title: string; details: string; target: string; createdAt: string };
 type VideoInvite = { id: string; title: string; date: string; time: string; duration: number; link: string; target: string; createdAt: string };
 type AutomationTemplate = { subject: string; body: string };
 type AutomationTemplates = Record<string, Partial<Record<'en' | 'es', AutomationTemplate>>>;
@@ -463,6 +464,19 @@ function App() {
   const [workoutTitle, setWorkoutTitle] = useState('');
   const [workoutDetails, setWorkoutDetails] = useState('');
   const [workoutTarget, setWorkoutTarget] = useState('group');
+  const [workoutMedia, setWorkoutMedia] = useState<WorkoutMedia[]>([]);
+  const [mediaBusy, setMediaBusy] = useState(false);
+  const mediaLock = useRef(false);
+  async function addWorkoutMedia(file: File, kind: 'photo' | 'video') {
+    if (mode !== 'account' || mediaLock.current) return;
+    mediaLock.current = true; setMediaBusy(true);
+    try {
+      const receipt = await uploadCoachWorkoutMedia(file, kind);
+      setWorkoutMedia(items => items.some(item => item.request_id === receipt.request_id) ? items : [...items, {request_id: receipt.request_id, name: file.name, kind, status: receipt.status}]);
+      setActivityNotice(language === 'es' ? 'Archivo aceptado. La entrega privada puede tardar hasta el próximo ciclo de Make.' : 'File accepted. Private delivery may take until the next Make cycle.');
+    } catch (error) { setActivityNotice((language === 'es' ? 'No se pudo subir: ' : 'Upload failed: ') + (error instanceof Error ? error.message : 'Storage unavailable')); }
+    finally { mediaLock.current = false; setMediaBusy(false); }
+  }
   const [callTitle, setCallTitle] = useState('');
   const [callDate, setCallDate] = useState(today());
   const [callTime, setCallTime] = useState('10:00');
@@ -1646,14 +1660,21 @@ function App() {
               {section === 'Workouts' && (
                 <section className="panel list-panel">
                   <div className="list-toolbar"><div><span className="eyebrow">{language === 'es' ? 'ENTRENAMIENTO EN CASA' : 'AT-HOME TRAINING'}</span><h2>{language === 'es' ? 'Rutinas para tus clientes' : 'Client workouts'}</h2></div><span className="badge green">{workspace.workouts.length} {language === 'es' ? 'rutinas' : 'workouts'}</span></div>
-                  <form className="coach-extra-form" onSubmit={async event => { event.preventDefault(); const item: WorkoutAssignment = { id: uid(), title: workoutTitle.trim(), details: workoutDetails.trim(), target: workoutTarget, createdAt: new Date().toISOString() }; if (!item.title || !item.details) return; if (await save({ ...workspace, workouts: [item, ...workspace.workouts] })) { setWorkoutTitle(''); setWorkoutDetails(''); setActivityNotice(language === 'es' ? 'Rutina guardada.' : 'Workout saved.'); } }}>
+                  <form className="coach-extra-form" onSubmit={async event => { event.preventDefault(); const item: WorkoutAssignment = { id: uid(), title: workoutTitle.trim(), details: workoutDetails.trim(), target: workoutTarget, media: workoutMedia, createdAt: new Date().toISOString() }; if (!item.title || !item.details) return; if (await save({ ...workspace, workouts: [item, ...workspace.workouts] })) { setWorkoutTitle(''); setWorkoutDetails(''); setWorkoutMedia([]); setActivityNotice(language === 'es' ? 'Rutina guardada.' : 'Workout saved.'); } }}>
                     <label>{language === 'es' ? 'Nombre de la rutina' : 'Workout name'}<input required maxLength={90} value={workoutTitle} onChange={e => setWorkoutTitle(e.target.value)} placeholder={language === 'es' ? 'Ej. Fuerza en casa · 25 min' : 'e.g. At-home strength · 25 min'} /></label>
                     <label>{language === 'es' ? 'Ejercicios e instrucciones' : 'Exercises and instructions'}<textarea required rows={4} maxLength={3000} value={workoutDetails} onChange={e => setWorkoutDetails(e.target.value)} placeholder={language === 'es' ? 'Series, repeticiones, descansos y modificaciones…' : 'Sets, reps, rest and modifications…'} /></label>
                     <label>{language === 'es' ? 'Asignar a' : 'Assign to'}<select value={workoutTarget} onChange={e => setWorkoutTarget(e.target.value)}><option value="group">{language === 'es' ? 'Todos los clientes activos' : 'All active clients'}</option>{workspace.clients.filter(c => c.status === 'Active').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-                    <button className="primary-button" type="submit"><Send size={16}/>{language === 'es' ? 'Guardar rutina' : 'Save workout'}</button>
+                    <div className="coach-extra-form">
+                      <label>{language === 'es' ? 'Añadir foto' : 'Add photo'}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={mode !== 'account' || mediaBusy} onChange={e => { const file=e.target.files?.[0]; e.target.value=''; if(file) void addWorkoutMedia(file,'photo'); }}/></label>
+                      <label>{language === 'es' ? 'Añadir video' : 'Add video'}<input type="file" accept="video/mp4,video/quicktime,video/webm" disabled={mode !== 'account' || mediaBusy} onChange={e => { const file=e.target.files?.[0]; e.target.value=''; if(file) void addWorkoutMedia(file,'video'); }}/></label>
+                      <small>{language === 'es' ? 'Máximo 15 MB por archivo. Almacenamiento privado.' : 'Maximum 15 MB per file. Private storage.'}</small>
+                      {mediaBusy && <p role="status">{language === 'es' ? 'Subiendo…' : 'Uploading…'}</p>}
+                      {workoutMedia.map(media => <div key={media.request_id}><span>{media.name} · {media.status}</span> <button type="button" className="secondary-button" onClick={async () => { try { const result=await getCoachWorkoutMediaStatus(media.request_id); setWorkoutMedia(items=>items.map(item=>item.request_id===media.request_id?{...item,status:result.status}:item)); } catch {setActivityNotice(language==='es'?'No se pudo consultar el estado.':'Could not refresh status.');} }}>{language==='es'?'Actualizar':'Refresh'}</button></div>)}
+                    </div>
+                    <button className="primary-button" type="submit" disabled={mediaBusy}><Send size={16}/>{language === 'es' ? 'Guardar rutina' : 'Save workout'}</button>
                   </form>
                   {activityNotice && <p role="status" className="form-hint">{activityNotice}</p>}
-                  <div className="coach-extra-list">{workspace.workouts.map(item => { const recipients = item.target === 'group' ? workspace.clients.filter(c => c.status === 'Active') : workspace.clients.filter(c => c.id === item.target); const emails = recipients.map(c => c.email).filter(Boolean); return <article className="coach-extra-card" key={item.id}><div><strong>{item.title}</strong><small>{item.target === 'group' ? (language === 'es' ? 'Grupo · clientes activos' : 'Group · active clients') : recipients[0]?.name ?? 'Client'}</small><p>{item.details}</p></div><button type="button" className="secondary-button" disabled={!emails.length || mode !== 'account' || sendingWorkout !== null} onClick={async () => { if(workoutSendLock.current) return; workoutSendLock.current=true; setSendingWorkout(item.id); try { const count=await sendCoachWorkout(item.id, language); setActivityNotice(language === 'es' ? 'Envío aceptado: '+count : 'Delivery accepted: '+count); } catch { setActivityNotice(language === 'es' ? 'No se pudo confirmar el envío. Intenta nuevamente dentro de 24 horas.' : 'Delivery could not be confirmed. Retry within 24 hours.'); } finally { workoutSendLock.current=false; setSendingWorkout(null); } }}>{sendingWorkout === item.id ? (language === 'es' ? 'Enviando…' : 'Sending…') : (language === 'es' ? 'Enviar al cliente' : 'Send to client')}</button></article>; })}{!workspace.workouts.length && <p className="empty-mini">{language === 'es' ? 'Crea tu primera rutina.' : 'Create your first workout.'}</p>}</div>
+                  <div className="coach-extra-list">{workspace.workouts.map(item => { const recipients = item.target === 'group' ? workspace.clients.filter(c => c.status === 'Active') : workspace.clients.filter(c => c.id === item.target); const emails = recipients.map(c => c.email).filter(Boolean); return <article className="coach-extra-card" key={item.id}><div><strong>{item.title}</strong><small>{item.target === 'group' ? (language === 'es' ? 'Grupo · clientes activos' : 'Group · active clients') : recipients[0]?.name ?? 'Client'}</small><p>{item.details}</p>{item.media?.map(media => <div key={media.request_id}><small>{media.name}</small> <button type="button" className="secondary-button" disabled={mode !== 'account'} onClick={async () => {try {const result=await getCoachWorkoutMediaStatus(media.request_id);setActivityNotice(media.name+' · '+result.status);}catch{setActivityNotice(language==='es'?'No se pudo consultar el estado.':'Could not refresh status.');}}}>{language==='es'?'Estado':'Status'}</button></div>)}</div><button type="button" className="secondary-button" disabled={!emails.length || mode !== 'account' || sendingWorkout !== null} onClick={async () => { if(workoutSendLock.current) return; workoutSendLock.current=true; setSendingWorkout(item.id); try { const count=await sendCoachWorkout(item.id, language); setActivityNotice(language === 'es' ? 'Envío aceptado: '+count : 'Delivery accepted: '+count); } catch { setActivityNotice(language === 'es' ? 'No se pudo confirmar el envío. Intenta nuevamente dentro de 24 horas.' : 'Delivery could not be confirmed. Retry within 24 hours.'); } finally { workoutSendLock.current=false; setSendingWorkout(null); } }}>{sendingWorkout === item.id ? (language === 'es' ? 'Enviando…' : 'Sending…') : (language === 'es' ? 'Enviar al cliente' : 'Send to client')}</button></article>; })}{!workspace.workouts.length && <p className="empty-mini">{language === 'es' ? 'Crea tu primera rutina.' : 'Create your first workout.'}</p>}</div>
                 </section>
               )}
 
