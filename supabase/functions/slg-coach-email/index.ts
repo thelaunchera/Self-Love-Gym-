@@ -166,6 +166,36 @@ Deno.serve(async(req:Request)=>{
   let action="";
   try {
     const user=await coach(req); const body=await req.json(); action=String(body.action??"");
+    if(action==="send-workout") {
+      const workoutId=String(body.workoutId??"");
+      const rows=await db("coach_workspaces?user_id=eq."+encodeURIComponent(user.id)+"&select=workspace&limit=1");
+      const workspace=rows?.[0]?.workspace;
+      const item=workspace?.workouts?.find((w:any)=>w.id===workoutId);
+      if(!item) return json(req,{error:"Workout not found."},404);
+      const recipients=(workspace.clients??[]).filter((c:any)=>c.status==="Active"&&(item.target==="group"||c.id===item.target));
+      const emails=[...new Set<string>(recipients.map((c:any)=>String(c.email??"").trim().toLowerCase()).filter(validEmail))];
+      if(!emails.length||emails.length>100) return json(req,{error:"Select between 1 and 100 registered recipients."},400);
+      const key=Deno.env.get("RESEND_API_KEY");
+      if(!key) return json(req,{error:"Email delivery is not configured."},503);
+      const profile=user.user_metadata?.coach_business_profile??{};
+      const es=body.locale==="es";
+      const brand=String(profile.name??"").replace(/[\r\n<>\x00-\x1f\x7f]/g," ").trim().slice(0,120)||(es?"Tu entrenadora":"Your Coach");
+      const signature=String(profile.signature??"").slice(0,1000);
+      const subject=String(item.title??"").replace(/[\r\n]/g," ").slice(0,120);
+      const message=String(item.details??"").slice(0,20000);
+      if(!subject||!message) return json(req,{error:"Workout is empty."},400);
+      const escape=(s:string)=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+      const color=/^#[0-9a-f]{6}$/i.test(profile.brandColor??"")?profile.brandColor:"#222222";
+      const html='<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto"><h2 style="color:'+color+'">'+escape(brand)+'</h2><h3>'+escape(subject)+'</h3><p style="white-space:pre-wrap">'+escape(message)+'</p><p style="white-space:pre-wrap">'+escape(signature)+'</p></div>';
+      let sent=0;
+      for(const email of emails){
+        const idem=await digest("workout:"+user.id+":"+workoutId+":"+email);
+        const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":idem},body:JSON.stringify({from:brand+" <hello@thelaunchera.com>",to:[email],subject,text:message+"\n\n"+signature,html,...(user.email_confirmed_at&&validEmail(String(user.email??""))?{reply_to:user.email}:{})})});
+        if(!response.ok) return json(req,{error:"Delivery could not be confirmed. Retry within 24 hours.",sent},502);
+        sent++;
+      }
+      return json(req,{ok:true,sent});
+    }
     if(action==="automation-status") {
       const rows=await db("coach_email_queue?coach_id=eq."+encodeURIComponent(user.id)+"&select=status");
       const counts:Record<string,number>={pending:0,sending:0,sent:0,failed:0,needs_review:0,cancelled:0};
