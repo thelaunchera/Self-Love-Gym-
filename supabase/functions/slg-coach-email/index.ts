@@ -11,7 +11,7 @@ type Provider = "google" | "microsoft";
 type Account = { coach_id:string; provider:Provider; email:string; refresh_token_encrypted:string; grant_status:string };
 const cors = (req:Request) => {
   const origin = req.headers.get("origin") ?? "";
-  return { "Access-Control-Allow-Origin": ALLOWED.has(origin) ? origin : "https://thelaunchera.com", "Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods":"POST, OPTIONS", "Vary":"Origin" };
+  return { "Access-Control-Allow-Origin": ALLOWED.has(origin) ? origin : "https://gym.thelaunchera.com", "Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods":"POST, OPTIONS", "Vary":"Origin" };
 };
 const json = (req:Request, body:unknown, status=200) => new Response(JSON.stringify(body), { status, headers:{...cors(req),"Content-Type":"application/json","Cache-Control":"no-store"} });
 const enc = (bytes:Uint8Array) => btoa(String.fromCharCode(...bytes));
@@ -70,12 +70,21 @@ async function exchange(provider:Provider, params:Record<string,string>) {
   return data;
 }
 async function accessToken(account:Account) {
-  const refresh=await unseal(account.refresh_token_encrypted);
-  const cfg=providerConfig(account.provider);
-  const data=await exchange(account.provider,{grant_type:"refresh_token",refresh_token:refresh,scope:cfg.scopes});
-  const nextRefresh=data.refresh_token??refresh;
-  if(nextRefresh!==refresh) await db("coach_email_accounts?coach_id=eq."+encodeURIComponent(account.coach_id),{method:"PATCH",body:JSON.stringify({refresh_token_encrypted:await seal(nextRefresh),updated_at:new Date().toISOString()})});
-  return String(data.access_token);
+  try {
+    const refresh=await unseal(account.refresh_token_encrypted);
+    const cfg=providerConfig(account.provider);
+    const data=await exchange(account.provider,{grant_type:"refresh_token",refresh_token:refresh,scope:cfg.scopes});
+    const nextRefresh=data.refresh_token??refresh;
+    if(nextRefresh!==refresh) await db("coach_email_accounts?coach_id=eq."+encodeURIComponent(account.coach_id),{method:"PATCH",body:JSON.stringify({refresh_token_encrypted:await seal(nextRefresh),updated_at:new Date().toISOString()})});
+    return String(data.access_token);
+  } catch(error) {
+    const message=error instanceof Error?error.message:"";
+    if(/invalid_grant|expired|revoked|reauthor/i.test(message)) {
+      await db("coach_email_accounts?coach_id=eq."+encodeURIComponent(account.coach_id),{method:"PATCH",body:JSON.stringify({grant_status:"invalid",updated_at:new Date().toISOString()})});
+      throw new Error("Email authorization expired. Reconnect Gmail or Outlook to continue.");
+    }
+    throw error;
+  }
 }
 async function api(url:string,token:string,init:RequestInit={}) {
   const r=await fetch(url,{...init,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",...init.headers}});
@@ -86,6 +95,13 @@ async function api(url:string,token:string,init:RequestInit={}) {
 async function getAccount(coachId:string):Promise<Account|null> {
   const rows=await db("coach_email_accounts?coach_id=eq."+encodeURIComponent(coachId)+"&select=coach_id,provider,email,refresh_token_encrypted,grant_status&limit=1");
   return rows?.[0]??null;
+}
+const validId = (value:string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+const validEmail = (value:string) => value.includes("@")&&value.lastIndexOf(".")>value.indexOf("@")+1&&!value.includes(" ")&&value.length<=320;
+const connectionRequired = (req:Request) => json(req,{error:"Connect your email to get started",code:"EMAIL_CONNECTION_REQUIRED",requires_connection:true},409);
+async function isAdmin(userId:string) {
+  const rows=await db("app_admins?user_id=eq."+encodeURIComponent(userId)+"&select=user_id&limit=1");
+  return Boolean(rows?.length);
 }
 function mimeHeader(value:string) { return "=?UTF-8?B?"+btoa(unescape(encodeURIComponent(value)))+"?="; }
 function htmlEscape(value:string) { return String(value??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]!)); }
@@ -147,8 +163,9 @@ Deno.serve(async(req:Request)=>{
   if(req.method!=="POST") return json(req,{error:"Method not allowed"},405);
   const origin=req.headers.get("origin")??"";
   if(origin&&!ALLOWED.has(origin)) return json(req,{error:"Origin not allowed"},403);
+  let action="";
   try {
-    const user=await coach(req); const body=await req.json(); const action=String(body.action??"");
+    const user=await coach(req); const body=await req.json(); action=String(body.action??"");
     if(action==="automation-status") {
       const rows=await db("coach_email_queue?coach_id=eq."+encodeURIComponent(user.id)+"&select=status");
       const counts:Record<string,number>={pending:0,sending:0,sent:0,failed:0,needs_review:0,cancelled:0};
@@ -167,7 +184,8 @@ Deno.serve(async(req:Request)=>{
       await db("coach_email_oauth_states",{method:"POST",body:JSON.stringify({state_hash:await digest(state),code_verifier:verifier,provider,coach_id:user.id,expires_at:new Date(Date.now()+10*60*1000).toISOString()})});
       const u=new URL(cfg.authorize);
       u.searchParams.set("client_id",cfg.clientId); u.searchParams.set("redirect_uri",APP_URL); u.searchParams.set("response_type","code"); u.searchParams.set("response_mode","query"); u.searchParams.set("scope",cfg.scopes); u.searchParams.set("state",state); u.searchParams.set("code_challenge",challenge); u.searchParams.set("code_challenge_method","S256");
-      if(provider==="google"){u.searchParams.set("access_type","offline");u.searchParams.set("prompt","consent");}
+      if(provider==="google"){u.searchParams.set("access_type","offline");u.searchParams.set("prompt","consent");u.searchParams.set("include_granted_scopes","true");}
+      else u.searchParams.set("prompt","select_account");
       return json(req,{ok:true,url:u.toString()});
     }
     if(action==="complete-connect") {
@@ -200,12 +218,63 @@ Deno.serve(async(req:Request)=>{
       const rows=await db("coach_email_preferences?coach_id=eq."+encodeURIComponent(user.id)+"&select=*&limit=1");
       return json(req,{ok:true,preferences:rows?.[0]??{inquiry_followups:false,new_client_followups:false,session_reminders:false,checkin_reminders:false,timezone:"America/New_York"}});
     }
+    if(action==="queue-list") {
+      const items=await db("coach_email_queue?coach_id=eq."+encodeURIComponent(user.id)+"&status=in.(pending,needs_review,failed,sending)&select=id,event_type,recipient,subject,body,locale,status,scheduled_at,created_at,approved_at,approved_by,attempt_count,last_error,locked_at&order=created_at.desc&limit=100");
+      return json(req,{ok:true,items:items??[]});
+    }
+    if(action==="queue-update") {
+      const id=String(body.id??"");
+      const recipient=String(body.recipient??"").trim().toLowerCase();
+      const subject=String(body.subject??"").trim();
+      const message=String(body.message??body.body??"").trim();
+      const locale=body.locale==="es"?"es":"en";
+      if(!validId(id)||!validEmail(recipient)||!subject||!message||subject.length>200||message.length>12000) return json(req,{error:"Enter a valid recipient, subject and message."},400);
+      const rows=await db("coach_email_queue?id=eq."+encodeURIComponent(id)+"&coach_id=eq."+encodeURIComponent(user.id)+"&status=in.(pending,needs_review,failed)&select=id",{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({recipient,subject,body:message,locale,status:"needs_review",approved_at:null,approved_by:null,last_error:null,locked_at:null})});
+      if(!rows?.length) return json(req,{error:"This draft is no longer editable. Refresh to see its current status."},409);
+      return json(req,{ok:true,id});
+    }
+    if(action==="queue-cancel") {
+      const id=String(body.id??"");
+      if(!validId(id)) return json(req,{error:"Choose a valid draft."},400);
+      const rows=await db("coach_email_queue?id=eq."+encodeURIComponent(id)+"&coach_id=eq."+encodeURIComponent(user.id)+"&status=in.(pending,needs_review,failed)&select=id",{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({status:"cancelled",approved_at:null,approved_by:null,locked_at:null,last_error:null})});
+      if(!rows?.length) return json(req,{error:"This draft is already processing or no longer available."},409);
+      return json(req,{ok:true,id});
+    }
+    if(action==="queue-approve") {
+      const id=String(body.id??"");
+      if(!validId(id)) return json(req,{error:"Choose a valid draft."},400);
+      const account=await getAccount(user.id);
+      if(!account||account.grant_status!=="valid") return connectionRequired(req);
+      const now=new Date().toISOString();
+      const rows=await db("coach_email_queue?id=eq."+encodeURIComponent(id)+"&coach_id=eq."+encodeURIComponent(user.id)+"&status=in.(pending,needs_review,failed)&select=id",{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({status:"pending",approved_at:now,approved_by:user.id,next_attempt_at:now,attempt_count:0,locked_at:null,last_error:null})});
+      if(!rows?.length) return json(req,{error:"This draft cannot be approved in its current state. Refresh and try again."},409);
+      return json(req,{ok:true,id,approved_at:now});
+    }
+    if(action==="inquiry-list") {
+      const admin=await isAdmin(user.id);
+      if(!admin) return json(req,{ok:true,isAdmin:false,inquiries:[],coaches:[]});
+      const [inquiries,coaches]=await Promise.all([
+        db("slg_inquiries?topic=eq.coach_desk&status=in.(new,contacted,in_progress)&select=id,email,full_name,status,locale,created_at,assigned_coach_id&order=created_at.desc&limit=100"),
+        db("coach_email_accounts?grant_status=eq.valid&select=coach_id,email,provider&order=email.asc")
+      ]);
+      return json(req,{ok:true,isAdmin:true,inquiries:inquiries??[],coaches:coaches??[]});
+    }
+    if(action==="inquiry-assign") {
+      if(!(await isAdmin(user.id))) return json(req,{error:"Administrator access required."},403);
+      const id=String(body.id??""),coachId=String(body.coachId??"");
+      if(!validId(id)||!validId(coachId)) return json(req,{error:"Choose a valid inquiry and coach."},400);
+      const target=await db("coach_email_accounts?coach_id=eq."+encodeURIComponent(coachId)+"&grant_status=eq.valid&select=coach_id&limit=1");
+      if(!target?.length) return json(req,{error:"Choose a coach with an active email connection."},409);
+      const rows=await db("slg_inquiries?id=eq."+encodeURIComponent(id)+"&topic=eq.coach_desk&select=id",{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({assigned_coach_id:coachId,updated_at:new Date().toISOString()})});
+      if(!rows?.length) return json(req,{error:"This inquiry is no longer available."},404);
+      return json(req,{ok:true,id,coachId});
+    }
     const account=await getAccount(user.id);
-    if(!account||account.grant_status!=="valid") return json(req,{error:"Connect Gmail or Outlook first."},409);
     if(action==="disconnect") {
       await db("coach_email_accounts?coach_id=eq."+encodeURIComponent(user.id),{method:"DELETE"});
       return json(req,{ok:true,connected:false});
     }
+    if(!account||account.grant_status!=="valid") return connectionRequired(req);
     const token=await accessToken(account);
     if(action==="send") {
       const to=String(body.to??"").trim().toLowerCase(); const subject=String(body.subject??"").trim(); const message=String(body.body??"").trim();
@@ -221,7 +290,12 @@ Deno.serve(async(req:Request)=>{
     return json(req,{error:"Unknown email action"},400);
   } catch(error) {
     const message=error instanceof Error?error.message:"Email request failed";
-    const status=message==="Sign in required"?401:message==="Active Coach Desk access required"?403:503;
-    return json(req,{error:message},status);
+    console.error("slg-coach-email",{action,message});
+    if(message==="Sign in required") return json(req,{error:"Sign in required",code:"SIGN_IN_REQUIRED"},401);
+    if(message==="Active Coach Desk access required") return json(req,{error:"Active Coach Desk access required",code:"COACH_ACCESS_REQUIRED"},403);
+    if(message.startsWith("Email authorization expired")) return json(req,{error:message,code:"EMAIL_REAUTHORIZATION_REQUIRED",requires_connection:true},409);
+    if(/authorization|provider did not return|connection link|expired or was already used/i.test(message)) return json(req,{error:"Email authorization could not be completed. Please reconnect Gmail or Outlook and try again.",code:"EMAIL_AUTHORIZATION_FAILED"},502);
+    if(/not configured yet|security is not configured/i.test(message)) return json(req,{error:"Email connection is temporarily unavailable. Please try again later.",code:"EMAIL_CONNECTION_UNAVAILABLE"},503);
+    return json(req,{error:"Email tools are temporarily unavailable. Please refresh and try again.",code:"EMAIL_SERVICE_UNAVAILABLE"},503);
   }
 });

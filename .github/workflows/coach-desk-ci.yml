@@ -78,6 +78,7 @@ jobs:
           node qa/qa-free-app-auth.mjs
           node qa/qa-better-eating.mjs
           node qa/billing-regression.mjs
+          node qa/qa-coach-email.mjs
           node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
           node scripts/qa-slg-route-integrity.mjs
       - name: Install Chromium

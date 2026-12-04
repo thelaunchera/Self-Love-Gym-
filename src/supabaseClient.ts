@@ -195,9 +195,25 @@ export type CoachEmailQueueItem = {
   locked_at: string | null;
 };
 
+export type CoachEmailPreferences = {
+  inquiry_followups: boolean;
+  new_client_followups: boolean;
+  session_reminders: boolean;
+  checkin_reminders: boolean;
+  timezone: string;
+};
+
 async function coachEmailRequest(payload: Record<string, unknown>) {
   const { data, error } = await supabase.functions.invoke('slg-coach-email', { body: payload });
-  if (error) throw error;
+  if (error) {
+    const response = (error as { context?: Response }).context;
+    if (response instanceof Response) {
+      let details: { error?: string; code?: string } | null = null;
+      try { details = await response.clone().json() as { error?: string; code?: string }; } catch { /* Use the safe fallback below. */ }
+      if (details?.error) throw new Error(details.error);
+    }
+    throw new Error('Email tools are temporarily unavailable. Please refresh and try again.');
+  }
   if (!data?.ok) throw new Error(data?.error || 'Coach email action failed.');
   return data;
 }
@@ -240,6 +256,17 @@ export const coachEmailMailbox = {
   },
   async disconnect() {
     await coachEmailRequest({ action: 'disconnect' });
+  },
+  async preferences(update?: Partial<CoachEmailPreferences>): Promise<CoachEmailPreferences> {
+    const data = await coachEmailRequest({ action: 'preferences', ...(update ? { update } : {}) });
+    const preferences = data.preferences ?? {};
+    return {
+      inquiry_followups: Boolean(preferences.inquiry_followups),
+      new_client_followups: Boolean(preferences.new_client_followups),
+      session_reminders: Boolean(preferences.session_reminders),
+      checkin_reminders: Boolean(preferences.checkin_reminders),
+      timezone: typeof preferences.timezone === 'string' ? preferences.timezone : 'America/New_York',
+    };
   },
   async inbox(): Promise<CoachEmailInboxItem[]> {
     const data = await coachEmailRequest({ action: 'inbox', limit: 25 });

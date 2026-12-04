@@ -35,7 +35,7 @@ import VisitResponse from './VisitResponse';
 import ClientProfile from './ClientProfile';
 
 import { api, auth, ownerAccess, visitConfirmation, coachEmailQueue, coachEmailMailbox } from './supabaseClient';
-import type { VisitStatus, CoachEmailQueueItem, CoachEmailInboxItem, CoachInquiry, CoachAssignmentOption } from './supabaseClient';
+import type { VisitStatus, CoachEmailQueueItem, CoachEmailInboxItem, CoachInquiry, CoachAssignmentOption, CoachEmailPreferences } from './supabaseClient';
 import { translateUi } from './i18n';
 import type { Language } from './i18n';
 
@@ -405,6 +405,8 @@ function App() {
   const [emailConnection, setEmailConnection] = useState<{ connected: boolean; email?: string; provider?: string }>({ connected: false });
   const [emailConnectionBusy, setEmailConnectionBusy] = useState(false);
   const [emailConnectionNotice, setEmailConnectionNotice] = useState('');
+  const [emailPreferences, setEmailPreferences] = useState<CoachEmailPreferences>({ inquiry_followups: false, new_client_followups: false, session_reminders: false, checkin_reminders: false, timezone: 'America/New_York' });
+  const [emailPreferencesBusy, setEmailPreferencesBusy] = useState(false);
   const [emailInbox, setEmailInbox] = useState<CoachEmailInboxItem[]>([]);
   const [coachInquiries, setCoachInquiries] = useState<CoachInquiry[]>([]);
   const [assignmentCoaches, setAssignmentCoaches] = useState<CoachAssignmentOption[]>([]);
@@ -524,17 +526,40 @@ function App() {
     if (!account || mode !== 'account') { setEmailQueue([]); setEmailConnection({ connected: false }); setEmailInbox([]); setCoachInquiries([]); setAssignmentCoaches([]); setIsCoachAdmin(false); return; }
     setEmailQueueLoading(true);
     try {
-      const [items, connection, assignment] = await Promise.all([coachEmailQueue.list(), coachEmailMailbox.status(), coachEmailQueue.inquiries()]);
+      const [items, connection, preferences, assignment] = await Promise.all([coachEmailQueue.list(), coachEmailMailbox.status(), coachEmailMailbox.preferences(), coachEmailQueue.inquiries()]);
       setEmailQueue(items);
       setEmailConnection(connection);
-      setEmailInbox(connection.connected ? await coachEmailMailbox.inbox() : []);
+      setEmailPreferences(preferences);
+      if (connection.connected) {
+        try { setEmailInbox(await coachEmailMailbox.inbox()); setEmailConnectionNotice(''); }
+        catch { setEmailInbox([]); setEmailConnectionNotice(language === 'es' ? 'No pudimos actualizar la bandeja. Reconecta tu correo e inténtalo de nuevo.' : 'We could not refresh the inbox. Reconnect your email and try again.'); }
+      } else {
+        setEmailInbox([]);
+        setEmailConnectionNotice('');
+      }
       setCoachInquiries(assignment.inquiries);
       setAssignmentCoaches(assignment.coaches);
       setIsCoachAdmin(assignment.isAdmin);
       setEmailQueueNotice('');
     } catch (cause) {
-      setEmailQueueNotice(cause instanceof Error ? cause.message : 'Could not load automatic email drafts.');
+      setEmailQueueNotice(cause instanceof Error ? cause.message : (language === 'es' ? 'No pudimos actualizar los borradores. Inténtalo de nuevo.' : 'We could not refresh the drafts. Please try again.'));
     } finally { setEmailQueueLoading(false); }
+  }
+
+  function updateEmailPreference(key: keyof CoachEmailPreferences, value: boolean | string) {
+    setEmailPreferences(current => ({ ...current, [key]: value }) as CoachEmailPreferences);
+  }
+
+  async function saveEmailPreferences() {
+    setEmailPreferencesBusy(true);
+    setEmailQueueNotice('');
+    try {
+      const saved = await coachEmailMailbox.preferences(emailPreferences);
+      setEmailPreferences(saved);
+      setEmailQueueNotice(language === 'es' ? 'Preferencias guardadas. Los nuevos seguimientos seguirán esta configuración.' : 'Preferences saved. New follow-ups will use these settings.');
+    } catch (cause) {
+      setEmailQueueNotice(cause instanceof Error ? cause.message : (language === 'es' ? 'No pudimos guardar las preferencias.' : 'We could not save your preferences.'));
+    } finally { setEmailPreferencesBusy(false); }
   }
 
   function updateEmailQueueItem(id: string, patch: Partial<Pick<CoachEmailQueueItem, 'recipient' | 'subject' | 'body' | 'locale'>>) {
@@ -1781,11 +1806,26 @@ function App() {
                 <>
                   <div className="membership-intro message-intro"><div><span className="eyebrow">PERSONAL FOLLOW-UPS</span><h2>Messages with intention.</h2><p>{language === 'es' ? 'Revisa los seguimientos preparados automáticamente y aprueba cada mensaje antes de enviarlo. Los recordatorios personales siguen siendo borradores que puedes abrir y enviar desde tu correo o SMS.' : 'Review follow-ups prepared automatically and approve each message before it sends. Personal reminders remain drafts you can open and send from your email or SMS app.'}</p></div><Bell size={36} /></div>
                   {mode === 'account' && (
-                    <section className="panel list-panel">
-                      <div className="list-toolbar"><div><span className="eyebrow">EMAIL AUTOMATION</span><h2>{language === 'es' ? 'Revisar antes de enviar' : 'Review before sending'}</h2></div><button onClick={() => void loadCoachEmailQueue()} disabled={emailQueueLoading}>{language === 'es' ? 'Actualizar' : 'Refresh'}</button></div>
+                    <section className="panel list-panel email-automation-panel">
+                      <div className="list-toolbar"><div><span className="eyebrow">EMAIL AUTOMATION</span><h2>{language === 'es' ? 'Revisar antes de enviar' : 'Review before sending'}</h2></div><button onClick={() => void loadCoachEmailQueue()} disabled={emailQueueLoading}>{emailQueueLoading ? (language === 'es' ? 'Actualizando…' : 'Refreshing…') : (language === 'es' ? 'Actualizar' : 'Refresh')}</button></div>
                       <p className="section-note">{language === 'es' ? 'Nada se envía hasta que lo apruebes. Cuando un mensaje empieza a procesarse, ya no se puede cancelar.' : 'Nothing sends until you approve it. Once a message starts processing, it can no longer be cancelled.'}</p>
-                      <div className="row-actions" style={{ flexWrap: 'wrap', marginBottom: 14 }}>
-                        {emailConnection.connected ? <><span className="helper">{language === 'es' ? 'Conectado:' : 'Connected:'} {emailConnection.email} · {emailConnection.provider === 'google' ? 'Gmail' : 'Outlook'}</span><button onClick={() => void disconnectCoachMailbox()} disabled={emailConnectionBusy}>{language === 'es' ? 'Desconectar' : 'Disconnect'}</button></> : <><button onClick={() => void connectCoachMailbox('google')} disabled={emailConnectionBusy}>{language === 'es' ? 'Conectar Gmail' : 'Connect Gmail'}</button><button onClick={() => void connectCoachMailbox('microsoft')} disabled={emailConnectionBusy}>{language === 'es' ? 'Conectar Outlook' : 'Connect Outlook'}</button></>}
+                      <div className={`email-connect-card ${emailConnection.connected ? 'is-connected' : ''}`}>
+                        <div><strong>{emailConnection.connected ? (language === 'es' ? 'Correo conectado' : 'Email connected') : 'Connect your email to get started'}</strong><span>{emailConnection.connected ? `${emailConnection.email} · ${emailConnection.provider === 'google' ? 'Gmail' : 'Outlook'}` : (language === 'es' ? 'Puedes revisar borradores y configurar seguimientos ahora. Conecta Gmail u Outlook cuando quieras aprobar, enviar o abrir la bandeja.' : 'You can review drafts and set follow-ups now. Connect Gmail or Outlook when you are ready to approve, send, or open your inbox.')}</span></div>
+                        <div className="row-actions">
+                          {emailConnection.connected ? <button onClick={() => void disconnectCoachMailbox()} disabled={emailConnectionBusy}>{language === 'es' ? 'Desconectar' : 'Disconnect'}</button> : <><button onClick={() => void connectCoachMailbox('google')} disabled={emailConnectionBusy}>{language === 'es' ? 'Conectar Gmail' : 'Connect Gmail'}</button><button onClick={() => void connectCoachMailbox('microsoft')} disabled={emailConnectionBusy}>{language === 'es' ? 'Conectar Outlook' : 'Connect Outlook'}</button></>}
+                        </div>
+                      </div>
+                      <div className="email-preferences-card">
+                        <div className="email-preferences-heading"><div><strong>{language === 'es' ? 'Preferencias de seguimiento' : 'Follow-up preferences'}</strong><span>{language === 'es' ? 'Guarda borradores automáticos para revisarlos antes de enviar.' : 'Prepare automatic drafts for review before anything sends.'}</span></div><button onClick={() => void saveEmailPreferences()} disabled={emailPreferencesBusy}>{emailPreferencesBusy ? (language === 'es' ? 'Guardando…' : 'Saving…') : (language === 'es' ? 'Guardar' : 'Save')}</button></div>
+                        <div className="email-preferences-grid">
+                          {([
+                            ['inquiry_followups', language === 'es' ? 'Consultas' : 'Inquiries'],
+                            ['new_client_followups', language === 'es' ? 'Clientes nuevos' : 'New clients'],
+                            ['session_reminders', language === 'es' ? 'Recordatorios de sesión' : 'Session reminders'],
+                            ['checkin_reminders', language === 'es' ? 'Check-ins semanales' : 'Weekly check-ins'],
+                          ] as const).map(([key,label]) => <label key={key}><input type="checkbox" checked={emailPreferences[key]} onChange={event => updateEmailPreference(key,event.target.checked)} /><span>{label}</span></label>)}
+                          <label className="email-timezone"><span>{language === 'es' ? 'Zona horaria' : 'Time zone'}</span><select value={emailPreferences.timezone} onChange={event => updateEmailPreference('timezone',event.target.value)}><option value="America/New_York">Eastern</option><option value="America/Chicago">Central</option><option value="America/Denver">Mountain</option><option value="America/Los_Angeles">Pacific</option><option value="America/Puerto_Rico">Puerto Rico</option></select></label>
+                        </div>
                       </div>
                       {emailConnectionNotice && <p role="status">{emailConnectionNotice}</p>}
                       {emailQueueNotice && <p role="status">{emailQueueNotice}</p>}
@@ -1793,7 +1833,7 @@ function App() {
                         const locked = Boolean(item.locked_at) || item.status === 'sending';
                         const approved = Boolean(item.approved_at);
                         const busy = emailQueueBusy === item.id;
-                        return <div className="record-row" key={item.id}>
+                        return <div className="record-row email-draft-row" key={item.id}>
                           <div className="record-icon peach"><Mail size={20} /></div>
                           <div className="record-main" style={{ flex: 1, minWidth: 0 }}>
                             <strong>{item.event_type.replaceAll('_', ' ')} · {item.status.replaceAll('_', ' ')}</strong>

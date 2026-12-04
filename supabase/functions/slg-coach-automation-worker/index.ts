@@ -138,11 +138,10 @@ async function generateJobs(account:Account,prefs:any,workspace:any,coachUserEma
  return created;
 }
 async function generateInquiryJobs(accounts:Map<string,{account:Account,prefs:any,coachUserEmail:string,workspace:any}>) {
- const admins=await db("app_admins?select=user_id");if(!Array.isArray(admins)||!admins.length)return 0;
- const inquiries=await db("slg_inquiries?topic=eq.coach_desk&status=in.(new,contacted,in_progress)&last_response_at=is.null&select=id,email,full_name,locale,created_at&order=created_at.asc&limit=100");
+ const inquiries=await db("slg_inquiries?topic=eq.coach_desk&status=in.(new,contacted,in_progress)&last_response_at=is.null&assigned_coach_id=not.is.null&select=id,email,full_name,locale,created_at,assigned_coach_id&order=created_at.asc&limit=100");
  let created=0;
- for(const row of inquiries??[])for(const admin of admins) {
-  const target=accounts.get(String(admin.user_id));if(!target?.prefs?.inquiry_followups)continue;
+ for(const row of inquiries??[]) {
+  const target=accounts.get(String(row.assigned_coach_id));if(!target?.prefs?.inquiry_followups)continue;
   const email=String(row.email??"").trim().toLowerCase();if(!email||email===target.account.email.toLowerCase()||email===target.coachUserEmail)continue;
   const prior=await logsFor(target.account.coach_id,email,row.created_at);
   if(prior.some((l:any)=>!String(l.event_key??"").startsWith("inquiry:"+row.id+":")))continue;
