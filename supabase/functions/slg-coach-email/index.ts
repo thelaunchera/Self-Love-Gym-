@@ -53,7 +53,7 @@ async function coachRpc(token:string,name:string,args:Record<string,unknown>) {
   if(!r.ok) throw new Error("Private media authorization failed: "+r.status+" "+t.slice(0,180));
   return t?JSON.parse(t):null;
 }
-async function waitForPrivateMedia(requestId:string,timeoutMs=105000) {
+async function waitForPrivateMedia(requestId:string,timeoutMs=140000) {
   const until=Date.now()+timeoutMs;
   while(Date.now()<until) {
     const rows=await db("slg_coach_email_media_downloads?id=eq."+encodeURIComponent(requestId)+"&status=eq.downloaded&select=id,file_name,mime_type,sha256,content_base64,expires_at&limit=1");
