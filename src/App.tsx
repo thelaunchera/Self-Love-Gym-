@@ -35,7 +35,7 @@ import VisitResponse from './VisitResponse';
 import ClientProfile from './ClientProfile';
 
 import { api, auth, ownerAccess, visitConfirmation, coachEmailQueue, coachEmailMailbox, testCoachPrivateStorage } from './supabaseClient';
-import type { VisitStatus, CoachEmailQueueItem, CoachEmailInboxItem, CoachInquiry, CoachAssignmentOption, CoachEmailPreferences } from './supabaseClient';
+import type { VisitStatus, CoachEmailQueueItem, CoachEmailInboxItem, CoachEmailPreferences } from './supabaseClient';
 import { translateUi } from './i18n';
 import type { Language } from './i18n';
 
@@ -469,10 +469,6 @@ function App() {
     setEmailQueueNotice(ok ? (language==='es'?'Plantilla guardada.':'Template saved.') : (language==='es'?'No se pudo guardar.':'Could not save.'));
   }
   const [emailInbox, setEmailInbox] = useState<CoachEmailInboxItem[]>([]);
-  const [coachInquiries, setCoachInquiries] = useState<CoachInquiry[]>([]);
-  const [assignmentCoaches, setAssignmentCoaches] = useState<CoachAssignmentOption[]>([]);
-  const [isCoachAdmin, setIsCoachAdmin] = useState(false);
-  const [inquiryAssignBusy, setInquiryAssignBusy] = useState<string | null>(null);
   const [emailReply, setEmailReply] = useState<{ to: string; subject: string; body: string; replyToMessageId: string } | null>(null);
   const visitorToken = new URLSearchParams(window.location.search).get('visit');
 
@@ -584,10 +580,10 @@ function App() {
   }
 
   async function loadCoachEmailQueue() {
-    if (!account || mode !== 'account') { setEmailQueue([]); setEmailConnection({ connected: false }); setEmailInbox([]); setCoachInquiries([]); setAssignmentCoaches([]); setIsCoachAdmin(false); return; }
+    if (!account || mode !== 'account') { setEmailQueue([]); setEmailConnection({ connected: false }); setEmailInbox([]); return; }
     setEmailQueueLoading(true);
     try {
-      const [items, connection, preferences, assignment] = await Promise.all([coachEmailQueue.list(), coachEmailMailbox.status(), coachEmailMailbox.preferences(), coachEmailQueue.inquiries()]);
+      const [items, connection, preferences] = await Promise.all([coachEmailQueue.list(), coachEmailMailbox.status(), coachEmailMailbox.preferences()]);
       setEmailQueue(items);
       setEmailConnection(connection);
       setEmailPreferences(preferences);
@@ -598,9 +594,6 @@ function App() {
         setEmailInbox([]);
         setEmailConnectionNotice('');
       }
-      setCoachInquiries(assignment.inquiries);
-      setAssignmentCoaches(assignment.coaches);
-      setIsCoachAdmin(assignment.isAdmin);
       setEmailQueueNotice('');
     } catch (cause) {
       setEmailQueueNotice(cause instanceof Error ? cause.message : (language === 'es' ? 'No pudimos actualizar los borradores. Inténtalo de nuevo.' : 'We could not refresh the drafts. Please try again.'));
@@ -691,21 +684,6 @@ function App() {
       setEmailQueueNotice(language === 'es' ? 'Respuesta enviada.' : 'Reply sent.');
     } catch (cause) { setEmailQueueNotice(cause instanceof Error ? cause.message : 'Could not send this reply.'); }
     finally { setEmailConnectionBusy(false); }
-  }
-
-  function updateInquiryAssignment(id: string, coachId: string) {
-    setCoachInquiries(current => current.map(item => item.id === id ? { ...item, assigned_coach_id: coachId || null } : item));
-  }
-
-  async function assignInquiryToCoach(inquiry: CoachInquiry) {
-    if (!inquiry.assigned_coach_id) return;
-    setInquiryAssignBusy(inquiry.id);
-    try {
-      await coachEmailQueue.assignInquiry(inquiry.id, inquiry.assigned_coach_id);
-      await loadCoachEmailQueue();
-      setEmailQueueNotice(language === 'es' ? 'Consulta asignada. Los seguimientos usarán únicamente este coach.' : 'Inquiry assigned. Follow-ups will use only this coach.');
-    } catch (cause) { setEmailQueueNotice(cause instanceof Error ? cause.message : 'Could not assign this inquiry.'); }
-    finally { setInquiryAssignBusy(null); }
   }
 
   async function issueVisit(session: Session) {
@@ -1940,25 +1918,6 @@ function App() {
                           </div>
                         </div>;
                       }) : <div className="empty-large">{language === 'es' ? 'No hay borradores automáticos pendientes.' : 'No automatic drafts are waiting for review.'}</div>}
-                    </section>
-                  )}
-                  {mode === 'account' && isCoachAdmin && (
-                    <section className="panel list-panel">
-                      <div className="list-toolbar"><div><span className="eyebrow">INQUIRY ROUTING</span><h2>{language === 'es' ? 'Asignar consultas a coaches' : 'Assign inquiries to coaches'}</h2></div><button onClick={() => void loadCoachEmailQueue()}>{language === 'es' ? 'Actualizar' : 'Refresh'}</button></div>
-                      <p className="section-note">{language === 'es' ? 'Solo las consultas asignadas generan seguimientos. Elige un coach con Gmail u Outlook conectado.' : 'Only assigned inquiries generate follow-ups. Choose a coach with Gmail or Outlook connected.'}</p>
-                      {!assignmentCoaches.length && <p className="helper">{language === 'es' ? 'Todavía no hay coaches con buzones conectados.' : 'No coaches have connected mailboxes yet.'}</p>}
-                      {coachInquiries.length ? coachInquiries.map(inquiry => <div className="record-row" key={inquiry.id}>
-                        <div className="record-icon peach"><Mail size={20} /></div>
-                        <div className="record-main" style={{ flex: 1, minWidth: 0 }}>
-                          <strong>{inquiry.full_name}</strong>
-                          <small>{inquiry.email} · {inquiry.status}</small>
-                          <select value={inquiry.assigned_coach_id ?? ''} onChange={event => updateInquiryAssignment(inquiry.id, event.target.value)} disabled={!assignmentCoaches.length} style={{ width: '100%', minHeight: 42, marginTop: 8 }}>
-                            <option value="">{language === 'es' ? 'Sin asignar' : 'Unassigned'}</option>
-                            {assignmentCoaches.map(coach => <option key={coach.coach_id} value={coach.coach_id}>{coach.email} · {coach.provider === 'google' ? 'Gmail' : 'Outlook'}</option>)}
-                          </select>
-                        </div>
-                        <div className="row-actions"><button onClick={() => void assignInquiryToCoach(inquiry)} disabled={!inquiry.assigned_coach_id || inquiryAssignBusy === inquiry.id}>{inquiryAssignBusy === inquiry.id ? (language === 'es' ? 'Guardando…' : 'Saving…') : (language === 'es' ? 'Asignar' : 'Assign')}</button></div>
-                      </div>) : <div className="empty-large">{language === 'es' ? 'No hay consultas abiertas para asignar.' : 'No open inquiries to assign.'}</div>}
                     </section>
                   )}
                   {mode === 'account' && emailConnection.connected && (
