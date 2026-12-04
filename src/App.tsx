@@ -324,6 +324,16 @@ function CoachDeskSplash({ language }: { language: Language }) {
 }
 
 function App() {
+  const [emailConfirmation, setEmailConfirmation] = useState<{message:string; resolve:(answer:boolean)=>void}|null>(null);
+  function confirmEmailAction(message:string): Promise<boolean> {
+    return new Promise(resolve => setEmailConfirmation({message,resolve}));
+  }
+  function closeEmailConfirmation(answer:boolean) {
+    if (!emailConfirmation) return;
+    const resolve = emailConfirmation.resolve;
+    setEmailConfirmation(null);
+    resolve(answer);
+  }
   const isPublicPreview = new URLSearchParams(window.location.search).get('demo') === '1';
   const [workspace, setWorkspace] = useState<Workspace>(loadDemo);
   const [account, setAccount] = useState<Account | null>(null);
@@ -593,7 +603,7 @@ function App() {
   }
 
   async function saveEmailQueueItem(item: CoachEmailQueueItem) {
-    if (!window.confirm(language === 'es' ? '¿Guardar los cambios de este borrador?' : 'Save changes to this draft?')) return;
+    if (!(await confirmEmailAction(language === 'es' ? '¿Guardar los cambios de este borrador?' : 'Save changes to this draft?'))) return;
     setEmailQueueBusy(item.id);
     try {
       await coachEmailQueue.update({ id: item.id, recipient: item.recipient, subject: item.subject, body: item.body, locale: item.locale });
@@ -604,7 +614,7 @@ function App() {
   }
 
   async function approveEmailQueueItem(item: CoachEmailQueueItem) {
-    if (!window.confirm(language === 'es' ? '¿Confirmas programar este correo para el destinatario indicado?' : 'Confirm scheduling this email for the displayed recipient?')) return;
+    if (!(await confirmEmailAction(language === 'es' ? '¿Confirmas programar este correo para el destinatario indicado?' : 'Confirm scheduling this email for the displayed recipient?'))) return;
     setEmailQueueBusy(item.id);
     try {
       await coachEmailQueue.approve(item.id);
@@ -615,7 +625,7 @@ function App() {
   }
 
   async function cancelEmailQueueItem(item: CoachEmailQueueItem) {
-    if (!window.confirm(language === 'es' ? '¿Cancelar este correo antes del envío?' : 'Cancel this email before delivery?')) return;
+    if (!(await confirmEmailAction(language === 'es' ? '¿Cancelar este correo antes del envío?' : 'Cancel this email before delivery?'))) return;
     setEmailQueueBusy(item.id);
     try {
       await coachEmailQueue.cancel(item.id);
@@ -2079,6 +2089,18 @@ function App() {
         <button className={moreOpen || ['Sessions', 'Workouts', 'Video Calls', 'Memberships', 'Messages', 'Check-ins', 'Settings'].includes(section) ? 'active' : ''} onClick={() => setMoreOpen(value => !value)} aria-expanded={moreOpen} aria-label={language === 'es' ? 'Más secciones' : 'More sections'}><MoreHorizontal size={20} /><span>{language === 'es' ? 'Más' : 'More'}</span></button>
       </nav>
 
+      {emailConfirmation && (
+        <div className="modal-backdrop" style={{zIndex:1200}} onMouseDown={event => {if(event.target===event.currentTarget) closeEmailConfirmation(false);}}>
+          <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="email-confirm-title" aria-describedby="email-confirm-message" style={{width:'min(92vw,420px)',maxHeight:'85dvh',overflowY:'auto',padding:24}} onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();closeEmailConfirmation(false);} if(event.key==='Tab'){const buttons=event.currentTarget.querySelectorAll('button');if(buttons.length===2){event.preventDefault();(document.activeElement===buttons[0]?buttons[1]:buttons[0]).focus();}}}}>
+            <div className="modal-heading"><div><span className="eyebrow">SELF LOVE GYM · COACH DESK</span><h2 id="email-confirm-title">{language==='es'?'Confirma tu acción':'Confirm your action'}</h2></div><Mail size={24}/></div>
+            <p id="email-confirm-message">{emailConfirmation.message}</p>
+            <div className="modal-actions">
+              <button autoFocus type="button" className="secondary-button" onClick={()=>closeEmailConfirmation(false)}>{language==='es'?'Volver':'Go back'}</button>
+              <button type="button" className="primary-button" onClick={()=>closeEmailConfirmation(true)}>{language==='es'?'Confirmar':'Confirm'}</button>
+            </div>
+          </div>
+        </div>
+      )}
       {businessPrompt && businessLoaded && mode === 'account' && !modal && (
         <div className="modal-backdrop" style={{zIndex:1000}}>
           <div className="modal" role="dialog" aria-modal="true" aria-label="Business profile" style={{maxHeight:'85dvh',overflowY:'auto',padding:24}}>
