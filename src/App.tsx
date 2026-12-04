@@ -391,6 +391,39 @@ function App() {
   const [section, setSection] = useState<Section>('Overview');
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [calendarFocusDate, setCalendarFocusDate] = useState(today());
+  const resumeOwner = useRef<string | null>(null);
+  const resumeView = useRef({ section, selectedClientId, calendarFocusDate });
+  resumeView.current = { section, selectedClientId, calendarFocusDate };
+  useEffect(() => {
+    if (!ready || mode !== 'account' || !account?.userId) return;
+    const key = 'slg-coach-resume-v1:' + account.userId;
+    const ttl = 15 * 60 * 1000;
+    const restoreView = () => {
+      try {
+        const value = JSON.parse(localStorage.getItem(key) || 'null');
+        if (value && Date.now() - value.at >= 0 && Date.now() - value.at < ttl && nav.some(n => n.name === value.section)) {
+          setSection(value.section);
+          setSelectedClientId(value.section === 'Clients' && typeof value.selectedClientId === 'string' ? value.selectedClientId : null);
+          if (typeof value.calendarFocusDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.calendarFocusDate)) setCalendarFocusDate(value.calendarFocusDate);
+        } else { setSection('Overview'); setSelectedClientId(null); setCalendarFocusDate(today()); }
+      } catch { /* storage unavailable */ }
+    };
+    const persist = () => { try { localStorage.setItem(key, JSON.stringify({ ...resumeView.current, at: Date.now() })); } catch { /* storage unavailable */ } };
+    if (resumeOwner.current !== key) { resumeOwner.current = key; restoreView(); }
+    const visibility = () => { if (document.visibilityState === 'hidden') persist(); else restoreView(); };
+    const activity = () => { if (document.visibilityState === 'visible') persist(); };
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', persist);
+    window.addEventListener('pointerdown', activity);
+    window.addEventListener('keydown', activity);
+    const heartbeat = window.setInterval(activity, 30000);
+    return () => { document.removeEventListener('visibilitychange', visibility); window.removeEventListener('pagehide', persist); window.removeEventListener('pointerdown', activity); window.removeEventListener('keydown', activity); window.clearInterval(heartbeat); };
+  }, [ready, mode, account?.userId]);
+  useEffect(() => {
+    if (!ready || mode !== 'account' || !account?.userId || document.visibilityState !== 'visible') return;
+    try { localStorage.setItem('slg-coach-resume-v1:' + account.userId, JSON.stringify({ section, selectedClientId, calendarFocusDate, at: Date.now() })); } catch { /* storage unavailable */ }
+  }, [section, selectedClientId, calendarFocusDate]);
+
   const [modal, setModal] = useState<Kind | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
   const sessionStartTimeRef = useRef<HTMLInputElement>(null);
@@ -1066,6 +1099,8 @@ function App() {
   async function signOut() {
     setVisitUrls({}); setVisitFeedback({}); setVisitNotice('');
     if (isPublicPreview) { window.location.href = '/self-love-gym/'; return; }
+    if (account?.userId) { try { localStorage.removeItem('slg-coach-resume-v1:' + account.userId); } catch { /* storage unavailable */ } }
+    resumeOwner.current = null;
     await auth.signOut();
     setAccount(null);
     setIsOwner(false);
