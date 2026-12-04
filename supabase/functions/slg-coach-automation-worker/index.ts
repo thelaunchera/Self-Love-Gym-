@@ -107,7 +107,7 @@ async function generateJobs(account:Account,prefs:any,workspace:any,coachUserEma
  const now=new Date(),tz=String(prefs.timezone||"America/New_York"),clients=Array.isArray(workspace?.clients)?workspace.clients:[],sessions=Array.isArray(workspace?.sessions)?workspace.sessions:[],checkins=Array.isArray(workspace?.checkins)?workspace.checkins:[];
  const byId=new Map(clients.map((c:any)=>[String(c.id),c]));let created=0;
  if(prefs.new_client_followups)for(const c of clients) {
-  if(c.status==="paused"||!c.email||!c.created_at)continue;
+  if(String(c.status).toLowerCase()==="paused"||!c.email||!c.created_at)continue;
   const createdAt=new Date(c.created_at);if(isNaN(createdAt.getTime())||createdAt.getTime()+86400000>now.getTime())continue;
   const email=String(c.email).trim().toLowerCase();if(email===account.email.toLowerCase()||email===coachUserEmail)continue;
   const prior=await logsFor(account.coach_id,email,c.created_at);if(prior.some((l:any)=>!String(l.event_key??"").startsWith("new_client:"+c.id)))continue;
@@ -115,19 +115,19 @@ async function generateJobs(account:Account,prefs:any,workspace:any,coachUserEma
   if(await enqueue(account.coach_id,"new_client:"+c.id,"new_client",email,tpl.subject,tpl.body,locale,createdAt))created++;
  }
  if(prefs.session_reminders)for(const s of sessions) {
-  if(["completed","cancelled","canceled"].includes(s.status)||!s.date)continue;
+  if(["completed","cancelled","canceled"].includes(String(s.status).toLowerCase())||!s.date)continue;
   const start=zonedDateTime(String(s.date),String(s.time||"09:00"),tz),due=new Date(start.getTime()-86400000);
   if(start<=now||due>now||start.getTime()-now.getTime()>86400000)continue;
-  const c=byId.get(String(s.client_id));if(!c?.email)continue;
+  const c=byId.get(String(s.clientId??s.client_id));if(!c?.email)continue;
   const email=String(c.email).trim().toLowerCase();if(email===account.email.toLowerCase()||email===coachUserEmail)continue;
   const locale=c.locale==="es"?"es":"en",dateLabel=new Intl.DateTimeFormat(locale==="es"?"es-US":"en-US",{timeZone:tz,weekday:"long",month:"long",day:"numeric",hour:"numeric",minute:"2-digit"}).format(start);
   const tpl=renderTemplate(template(workspace,"session_reminder",locale),{client_name:c.name,coach_name:"Self Love Gym",session_date:dateLabel});
   if(await enqueue(account.coach_id,"session_reminder:"+s.id,"session_reminder",email,tpl.subject,tpl.body,locale,due))created++;
  }
  if(prefs.checkin_reminders)for(const c of clients) {
-  if(c.status==="paused"||!c.email)continue;
+  if(String(c.status).toLowerCase()==="paused"||!c.email)continue;
   const email=String(c.email).trim().toLowerCase();if(email===account.email.toLowerCase()||email===coachUserEmail)continue;
-  const rows=checkins.filter((x:any)=>String(x.client_id)===String(c.id)).sort((a:any,b:any)=>new Date(b.date||b.created_at).getTime()-new Date(a.date||a.created_at).getTime());
+  const rows=checkins.filter((x:any)=>String(x.clientId??x.client_id)===String(c.id)).sort((a:any,b:any)=>new Date(b.date||b.created_at).getTime()-new Date(a.date||a.created_at).getTime());
   const base=rows[0]?.date||rows[0]?.created_at||c.created_at;if(!base)continue;
   const baseDate=new Date(base);if(isNaN(baseDate.getTime()))continue;
   const due=new Date(baseDate.getTime()+7*86400000);if(due>now)continue;
@@ -183,7 +183,7 @@ async function stillEligible(item:QueueItem,target:{account:Account,prefs:any,co
  }
  if(item.event_type==="new_client") {
   const c=clients.find((x:any)=>String(x.id)===parts[1]);
-  if(!c||c.status==="paused"||String(c.email??"").trim().toLowerCase()!==item.recipient.toLowerCase())return false;
+  if(!c||String(c.status).toLowerCase()==="paused"||String(c.email??"").trim().toLowerCase()!==item.recipient.toLowerCase())return false;
   const prior=await logsFor(item.coach_id,item.recipient,c.created_at||item.scheduled_at);
   if(prior.some((l:any)=>!String(l.event_key??"").startsWith("new_client:"+c.id)))return false;
   if(await hasInboundReply(target.account,token,item.recipient,c.created_at||item.scheduled_at))return false;
@@ -191,16 +191,16 @@ async function stillEligible(item:QueueItem,target:{account:Account,prefs:any,co
  }
  if(item.event_type==="session_reminder") {
   const session=(Array.isArray(workspace.sessions)?workspace.sessions:[]).find((x:any)=>String(x.id)===parts[1]);
-  if(!session||["completed","cancelled","canceled"].includes(session.status)||!session.date)return false;
-  const client=clients.find((x:any)=>String(x.id)===String(session.client_id));
+  if(!session||["completed","cancelled","canceled"].includes(String(session.status).toLowerCase())||!session.date)return false;
+  const client=clients.find((x:any)=>String(x.id)===String(session.clientId??session.client_id));
   if(!client||String(client.email??"").trim().toLowerCase()!==item.recipient.toLowerCase())return false;
   const start=zonedDateTime(String(session.date),String(session.time||"09:00"),String(target.prefs.timezone||"America/New_York"));
   return start>now&&start.getTime()-now.getTime()<=86400000;
  }
  if(item.event_type==="checkin_reminder") {
   const c=clients.find((x:any)=>String(x.id)===parts[1]);
-  if(!c||c.status==="paused"||String(c.email??"").trim().toLowerCase()!==item.recipient.toLowerCase())return false;
-  const rows=checkins.filter((x:any)=>String(x.client_id)===String(c.id)).sort((a:any,b:any)=>new Date(b.date||b.created_at).getTime()-new Date(a.date||a.created_at).getTime());
+  if(!c||String(c.status).toLowerCase()==="paused"||String(c.email??"").trim().toLowerCase()!==item.recipient.toLowerCase())return false;
+  const rows=checkins.filter((x:any)=>String(x.clientId??x.client_id)===String(c.id)).sort((a:any,b:any)=>new Date(b.date||b.created_at).getTime()-new Date(a.date||a.created_at).getTime());
   const base=rows[0]?.date||rows[0]?.created_at||c.created_at;if(!base)return false;
   const due=new Date(new Date(base).getTime()+7*86400000);if(due>now)return false;
   const cycle=Math.floor((now.getTime()-due.getTime())/(7*86400000)),sendAt=new Date(due.getTime()+cycle*7*86400000);
