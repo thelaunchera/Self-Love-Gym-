@@ -341,7 +341,7 @@ function App() {
   const isPublicPreview = new URLSearchParams(window.location.search).get('demo') === '1';
   const [workspace, setWorkspace] = useState<Workspace>(loadDemo);
   const [account, setAccount] = useState<Account | null>(null);
-  const [businessProfile, setBusinessProfile] = useState({ name: '', phone: '', coachName: '' });
+  const [businessProfile, setBusinessProfile] = useState({ name: '', phone: '', coachName: '', brandColor: '#222222', signature: '' });
   const coachDisplayName = businessProfile.coachName.trim() || (account?.name && !account.name.includes('@') ? account.name.trim() : '') || 'Coach';
   const [businessLoaded, setBusinessLoaded] = useState(false);
   const [businessPrompt, setBusinessPrompt] = useState(false);
@@ -350,12 +350,12 @@ function App() {
   useEffect(() => {
     let active = true;
     setBusinessLoaded(false); setBusinessPrompt(false); setBusinessNotice('');
-    setBusinessProfile({ name: '', phone: '', coachName: '' });
+    setBusinessProfile({ name: '', phone: '', coachName: '', brandColor: '#222222', signature: '' });
     if (account && account.userId !== 'public-preview') {
       void auth.getBusinessProfile().then(profile => {
         if (!active) return;
         setBusinessProfile(profile); setBusinessLoaded(true);
-        setBusinessPrompt(!profile.name || !profile.phone || !profile.coachName);
+        setBusinessPrompt(!profile.phone || !profile.coachName);
       }).catch(() => { if (active) setBusinessNotice('Could not load business profile. / No se pudo cargar el perfil.'); });
     }
     return () => { active = false; };
@@ -2004,9 +2004,12 @@ function App() {
               {section === 'Settings' && (
                 <div className="settings-grid">{mode === 'account' && <section className="panel settings-panel"><h2>{language === 'es' ? 'Perfil comercial' : 'Business profile'}</h2>{businessLoaded ? (<form onSubmit={saveBusiness} style={{display:'grid',gap:12}}>
   <label>{language === 'es' ? 'Tu nombre (coach)' : 'Your name (coach)'}<input required maxLength={120} value={businessProfile.coachName} onChange={e=>setBusinessProfile(p=>({...p,coachName:e.target.value}))}/></label>
-  <label>{language === 'es' ? 'Nombre del negocio' : 'Business name'}<input required maxLength={120} value={businessProfile.name} onChange={e=>setBusinessProfile(p=>({...p,name:e.target.value}))}/></label>
+  <label>{language === 'es' ? 'Nombre del negocio (opcional)' : 'Business name (optional)'}<input maxLength={120} placeholder={language === 'es' ? 'Tu entrenadora' : 'Your Coach'} value={businessProfile.name} onChange={e=>setBusinessProfile(p=>({...p,name:e.target.value}))}/></label>
+  <label>{language === 'es' ? 'Color de marca' : 'Brand color'}<input type="color" value={businessProfile.brandColor} onChange={e=>setBusinessProfile(p=>({...p,brandColor:e.target.value}))}/></label>
+  <label>{language === 'es' ? 'Firma de correo' : 'Email signature'}<textarea maxLength={1000} value={businessProfile.signature} onChange={e=>setBusinessProfile(p=>({...p,signature:e.target.value}))}/></label>
+  <p>{language === 'es' ? 'Vista previa del remitente: ' : 'Sender preview: '}<strong>{businessProfile.name.trim() || (language === 'es' ? 'Tu entrenadora' : 'Your Coach')}</strong></p>
   <label>{language === 'es' ? 'Teléfono' : 'Phone number'}<input required type="tel" maxLength={40} value={businessProfile.phone} onChange={e=>setBusinessProfile(p=>({...p,phone:e.target.value}))}/></label>
-  <label>{language === 'es' ? 'Correo de tu cuenta' : 'Account email'}<input readOnly value={account?.email || ''}/></label>
+  <label>{language === 'es' ? 'Correo de respuesta (cuenta verificada)' : 'Reply-to email (verified account)'}<input readOnly value={account?.email || ''}/></label>
   <button className="primary-button" disabled={businessBusy} type="submit">{language === 'es' ? 'Guardar' : 'Save'}</button>
   {businessNotice && <p role="status">{businessNotice}</p>}
 </form>) : <p role="status">{businessNotice || 'Loading…'}</p>}</section>}
@@ -2122,9 +2125,12 @@ function App() {
             <h2>{language === 'es' ? 'Personaliza tu negocio' : 'Make it yours!'}</h2>
             <form onSubmit={saveBusiness} style={{display:'grid',gap:12}}>
   <label>{language === 'es' ? 'Tu nombre (coach)' : 'Your name (coach)'}<input required maxLength={120} value={businessProfile.coachName} onChange={e=>setBusinessProfile(p=>({...p,coachName:e.target.value}))}/></label>
-  <label>{language === 'es' ? 'Nombre del negocio' : 'Business name'}<input required maxLength={120} value={businessProfile.name} onChange={e=>setBusinessProfile(p=>({...p,name:e.target.value}))}/></label>
+  <label>{language === 'es' ? 'Nombre del negocio (opcional)' : 'Business name (optional)'}<input maxLength={120} placeholder={language === 'es' ? 'Tu entrenadora' : 'Your Coach'} value={businessProfile.name} onChange={e=>setBusinessProfile(p=>({...p,name:e.target.value}))}/></label>
+  <label>{language === 'es' ? 'Color de marca' : 'Brand color'}<input type="color" value={businessProfile.brandColor} onChange={e=>setBusinessProfile(p=>({...p,brandColor:e.target.value}))}/></label>
+  <label>{language === 'es' ? 'Firma de correo' : 'Email signature'}<textarea maxLength={1000} value={businessProfile.signature} onChange={e=>setBusinessProfile(p=>({...p,signature:e.target.value}))}/></label>
+  <p>{language === 'es' ? 'Vista previa del remitente: ' : 'Sender preview: '}<strong>{businessProfile.name.trim() || (language === 'es' ? 'Tu entrenadora' : 'Your Coach')}</strong></p>
   <label>{language === 'es' ? 'Teléfono' : 'Phone number'}<input required type="tel" maxLength={40} value={businessProfile.phone} onChange={e=>setBusinessProfile(p=>({...p,phone:e.target.value}))}/></label>
-  <label>{language === 'es' ? 'Correo de tu cuenta' : 'Account email'}<input readOnly value={account?.email || ''}/></label>
+  <label>{language === 'es' ? 'Correo de respuesta (cuenta verificada)' : 'Reply-to email (verified account)'}<input readOnly value={account?.email || ''}/></label>
   <button className="primary-button" disabled={businessBusy} type="submit">{language === 'es' ? 'Guardar' : 'Save'}</button>
   {businessNotice && <p role="status">{businessNotice}</p>}
 </form>
