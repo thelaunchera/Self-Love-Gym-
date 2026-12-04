@@ -337,8 +337,8 @@ function App() {
   const isPublicPreview = new URLSearchParams(window.location.search).get('demo') === '1';
   const [workspace, setWorkspace] = useState<Workspace>(loadDemo);
   const [account, setAccount] = useState<Account | null>(null);
-  const [businessProfile, setBusinessProfile] = useState({ name: '', phone: '' });
-  const coachDisplayName = businessProfile.name.trim() || (account?.name && !account.name.includes('@') ? account.name.trim() : '') || 'Coach';
+  const [businessProfile, setBusinessProfile] = useState({ name: '', phone: '', coachName: '' });
+  const coachDisplayName = businessProfile.coachName.trim() || (account?.name && !account.name.includes('@') ? account.name.trim() : '') || 'Coach';
   const [businessLoaded, setBusinessLoaded] = useState(false);
   const [businessPrompt, setBusinessPrompt] = useState(false);
   const [businessBusy, setBusinessBusy] = useState(false);
@@ -346,12 +346,12 @@ function App() {
   useEffect(() => {
     let active = true;
     setBusinessLoaded(false); setBusinessPrompt(false); setBusinessNotice('');
-    setBusinessProfile({ name: '', phone: '' });
+    setBusinessProfile({ name: '', phone: '', coachName: '' });
     if (account && account.userId !== 'public-preview') {
       void auth.getBusinessProfile().then(profile => {
         if (!active) return;
         setBusinessProfile(profile); setBusinessLoaded(true);
-        setBusinessPrompt(!profile.name || !profile.phone);
+        setBusinessPrompt(!profile.name || !profile.phone || !profile.coachName);
       }).catch(() => { if (active) setBusinessNotice('Could not load business profile. / No se pudo cargar el perfil.'); });
     }
     return () => { active = false; };
@@ -1990,6 +1990,7 @@ function App() {
 
               {section === 'Settings' && (
                 <div className="settings-grid">{mode === 'account' && <section className="panel settings-panel"><h2>{language === 'es' ? 'Perfil comercial' : 'Business profile'}</h2>{businessLoaded ? (<form onSubmit={saveBusiness} style={{display:'grid',gap:12}}>
+  <label>{language === 'es' ? 'Tu nombre (coach)' : 'Your name (coach)'}<input required maxLength={120} value={businessProfile.coachName} onChange={e=>setBusinessProfile(p=>({...p,coachName:e.target.value}))}/></label>
   <label>{language === 'es' ? 'Nombre del negocio' : 'Business name'}<input required maxLength={120} value={businessProfile.name} onChange={e=>setBusinessProfile(p=>({...p,name:e.target.value}))}/></label>
   <label>{language === 'es' ? 'Teléfono' : 'Phone number'}<input required type="tel" maxLength={40} value={businessProfile.phone} onChange={e=>setBusinessProfile(p=>({...p,phone:e.target.value}))}/></label>
   <label>{language === 'es' ? 'Correo de tu cuenta' : 'Account email'}<input readOnly value={account?.email || ''}/></label>
@@ -2107,6 +2108,7 @@ function App() {
           <div className="modal" role="dialog" aria-modal="true" aria-label="Business profile" style={{maxHeight:'85dvh',overflowY:'auto',padding:24}}>
             <h2>{language === 'es' ? 'Personaliza tu negocio' : 'Make it yours!'}</h2>
             <form onSubmit={saveBusiness} style={{display:'grid',gap:12}}>
+  <label>{language === 'es' ? 'Tu nombre (coach)' : 'Your name (coach)'}<input required maxLength={120} value={businessProfile.coachName} onChange={e=>setBusinessProfile(p=>({...p,coachName:e.target.value}))}/></label>
   <label>{language === 'es' ? 'Nombre del negocio' : 'Business name'}<input required maxLength={120} value={businessProfile.name} onChange={e=>setBusinessProfile(p=>({...p,name:e.target.value}))}/></label>
   <label>{language === 'es' ? 'Teléfono' : 'Phone number'}<input required type="tel" maxLength={40} value={businessProfile.phone} onChange={e=>setBusinessProfile(p=>({...p,phone:e.target.value}))}/></label>
   <label>{language === 'es' ? 'Correo de tu cuenta' : 'Account email'}<input readOnly value={account?.email || ''}/></label>
