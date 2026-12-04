@@ -521,6 +521,16 @@ function App() {
     setEmailQueueNotice(ok ? (language==='es'?'Plantilla guardada.':'Template saved.') : (language==='es'?'No se pudo guardar.':'Could not save.'));
   }
   const [emailInbox, setEmailInbox] = useState<CoachEmailInboxItem[]>([]);
+  const [emailVideoUrl, setEmailVideoUrl] = useState('');
+  const [emailVideoError, setEmailVideoError] = useState('');
+  function youtubeVideoId(raw: string): string | null {
+    try {
+      const u = new URL(raw.trim());
+      if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
+      const id = u.hostname === 'youtu.be' ? u.pathname.split('/')[1] : ['youtube.com','www.youtube.com','m.youtube.com'].includes(u.hostname) ? (u.pathname === '/watch' ? u.searchParams.get('v') : /^\/(shorts|live|embed)\//.test(u.pathname) ? u.pathname.split('/')[2] : null) : null;
+      return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+    } catch { return null; }
+  }
   const [emailReply, setEmailReply] = useState<{ to: string; subject: string; body: string; replyToMessageId: string } | null>(null);
   const visitorToken = new URLSearchParams(window.location.search).get('visit');
 
@@ -1995,6 +2005,8 @@ function App() {
                         <div className="field"><label>{language === 'es' ? 'Para' : 'To'}</label><input type="email" value={emailReply.to} onChange={event => setEmailReply(current => current ? { ...current, to: event.target.value } : current)} required /></div>
                         <div className="field"><label>{language === 'es' ? 'Asunto' : 'Subject'}</label><input value={emailReply.subject} onChange={event => setEmailReply(current => current ? { ...current, subject: event.target.value } : current)} required /></div>
                         <div className="field"><label>{language === 'es' ? 'Mensaje' : 'Message'}</label><textarea rows={4} value={emailReply.body} onChange={event => setEmailReply(current => current ? { ...current, body: event.target.value } : current)} required /></div>
+                        <div className="field"><label htmlFor="coach-email-youtube">{language === 'es' ? 'Añadir video de YouTube' : 'Add YouTube video'}</label><input id="coach-email-youtube" type="url" placeholder="https://www.youtube.com/watch?v=..." value={emailVideoUrl} onChange={event => {setEmailVideoUrl(event.target.value);setEmailVideoError('');}}/><button type="button" className="secondary-button" onClick={() => {const id=youtubeVideoId(emailVideoUrl);if(!id){setEmailVideoError(language==='es'?'Introduce un enlace válido de YouTube.':'Enter a valid YouTube link.');return;}const url='https://www.youtube.com/watch?v='+id;setEmailReply(current=>current?{...current,body:current.body.includes(url)?current.body:current.body+'\n\n'+url}:current);setEmailVideoUrl('');setEmailVideoError('');}}>{language==='es'?'Insertar video':'Insert video'}</button>{emailVideoError&&<small role="alert">{emailVideoError}</small>}</div>
+                        {[...new Set((emailReply.body.match(/https:\/\/[^\s<>"']+/g)??[]).map(youtubeVideoId).filter((id): id is string=>Boolean(id)))].slice(0,5).map(id=><div key={id} className="field"><small>{language==='es'?'Vista previa del video':'Video preview'}</small><a href={'https://www.youtube.com/watch?v='+id} target="_blank" rel="noopener noreferrer"><img src={'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg'} alt={language==='es'?'Ver video en YouTube':'Watch on YouTube'} style={{width:'100%',maxWidth:360,borderRadius:12}}/></a><a href={'https://www.youtube.com/watch?v='+id} target="_blank" rel="noopener noreferrer">{'https://www.youtube.com/watch?v='+id}</a></div>)}
                         <div className="row-actions"><button type="button" onClick={() => setEmailReply(null)}>{language === 'es' ? 'Cerrar' : 'Cancel'}</button><button type="submit" disabled={emailConnectionBusy || !emailReply.body.trim()}>{language === 'es' ? 'Enviar respuesta' : 'Send reply'}</button></div>
                       </form>}
                     </section>
