@@ -51,36 +51,36 @@ async function api(url:string,token:string,init:RequestInit={}) {
  if(!r.ok)throw new Error(data?.error?.message??data?.error_description??data?.message??"Provider request failed ("+r.status+").");return data;
 }
 const htmlEscape=(v:string)=>String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]!));
-function emailHtml(subject:string,body:string,locale:string) {
+function emailHtml(subject:string,body:string,locale:string,brand:string) {
  const paragraphs=String(body??"").split(/\n{2,}/).map(p=>"<p style=\"margin:0 0 16px;line-height:1.7;color:#39343a\">"+htmlEscape(p).replace(/\n/g,"<br>")+"</p>").join("");
- const pre=locale==="es"?"Un mensaje de Self Love Gym":"A note from Self Love Gym";
- return '<!doctype html><html><body style="margin:0;padding:24px 10px;background:#f7f3f1;font-family:Arial,Helvetica,sans-serif;color:#19141e"><div style="display:none;max-height:0;overflow:hidden;opacity:0">'+htmlEscape(pre)+'</div><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#fff;border-radius:18px;overflow:hidden"><tr><td style="padding:28px 34px;background:#211b24;color:#fff"><img src="https://gym.thelaunchera.com/self-love-gym/photos/self-love-gym-logo.png?v=20261204" alt="Self Love Gym" width="150" height="137" style="display:block;width:150px;max-width:100%;height:auto;border:0"><div style="font-size:11px;letter-spacing:1.5px;color:#e6d5df;margin-top:6px">COACHING · A LITTLE MORE CARE, EVERY DAY</div></td></tr><tr><td style="padding:34px"><h1 style="font-size:22px;line-height:1.3;margin:0 0 22px;color:#211b24">'+htmlEscape(subject)+'</h1>'+paragraphs+'<div style="height:1px;background:#eee7e9;margin:28px 0 18px"></div><div style="font-size:12px;color:#817780;line-height:1.6">SELF LOVE GYM<br>'+htmlEscape(locale==="es"?"Pequeños pasos. Progreso real.":"Small steps. Real progress.")+'</div></td></tr></table><div style="font-size:11px;color:#968d94;padding:18px;text-align:center">Self Love Gym · The Launch Era</div></td></tr></table></body></html>';
+ const pre=locale==="es"?"Un mensaje de "+brand:"A note from "+brand;
+ return '<!doctype html><html><body style="margin:0;padding:24px 10px;background:#f7f3f1;font-family:Arial,Helvetica,sans-serif;color:#19141e"><div style="display:none;max-height:0;overflow:hidden;opacity:0">'+htmlEscape(pre)+'</div><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#fff;border-radius:18px;overflow:hidden"><tr><td style="padding:28px 34px;background:#211b24;color:#fff"><div style="font-size:24px;font-weight:bold">'+htmlEscape(brand)+'</div><div style="font-size:11px;letter-spacing:1.5px;color:#e6d5df;margin-top:6px">COACHING · A LITTLE MORE CARE, EVERY DAY</div></td></tr><tr><td style="padding:34px"><h1 style="font-size:22px;line-height:1.3;margin:0 0 22px;color:#211b24">'+htmlEscape(subject)+'</h1>'+paragraphs+'<div style="height:1px;background:#eee7e9;margin:28px 0 18px"></div><div style="font-size:12px;color:#817780;line-height:1.6">'+htmlEscape(brand)+'<br>'+htmlEscape(locale==="es"?"Pequeños pasos. Progreso real.":"Small steps. Real progress.")+'</div></td></tr></table><div style="font-size:11px;color:#968d94;padding:18px;text-align:center">Self Love Gym · The Launch Era</div></td></tr></table></body></html>';
 }
 function mimeHeader(value:string){return "=?UTF-8?B?"+btoa(unescape(encodeURIComponent(value)))+"?=";}
-function mimeMessage(item:QueueItem) {
- const boundary="slg_"+crypto.randomUUID().replaceAll("-",""),plain=btoa(unescape(encodeURIComponent(item.body))),html=btoa(unescape(encodeURIComponent(emailHtml(item.subject,item.body,item.locale))));
- return b64url(["To: "+item.recipient,"Subject: "+mimeHeader(item.subject),"MIME-Version: 1.0","X-SLG-Event-ID: "+item.event_key,'Content-Type: multipart/alternative; boundary="'+boundary+'"',"","--"+boundary,'Content-Type: text/plain; charset="UTF-8"',"Content-Transfer-Encoding: base64","",plain,"--"+boundary,'Content-Type: text/html; charset="UTF-8"',"Content-Transfer-Encoding: base64","",html,"--"+boundary+"--"].join("\r\n"));
+function mimeMessage(item:QueueItem,brand:string,address:string) {
+ const boundary="slg_"+crypto.randomUUID().replaceAll("-",""),plain=btoa(unescape(encodeURIComponent(item.body))),html=btoa(unescape(encodeURIComponent(emailHtml(item.subject,item.body,item.locale,brand))));
+ return b64url(["From: "+mimeHeader(brand)+" <"+address+">","To: "+item.recipient,"Subject: "+mimeHeader(item.subject),"MIME-Version: 1.0","X-SLG-Event-ID: "+item.event_key,'Content-Type: multipart/alternative; boundary="'+boundary+'"',"","--"+boundary,'Content-Type: text/plain; charset="UTF-8"',"Content-Transfer-Encoding: base64","",plain,"--"+boundary,'Content-Type: text/html; charset="UTF-8"',"Content-Transfer-Encoding: base64","",html,"--"+boundary+"--"].join("\r\n"));
 }
-async function send(account:Account,token:string,item:QueueItem) {
+async function send(account:Account,token:string,item:QueueItem,brand:string) {
  if(account.provider==="google") {
-  const result=await api("https://gmail.googleapis.com/gmail/v1/users/me/messages/send",token,{method:"POST",body:JSON.stringify({raw:mimeMessage(item)})});
+  const result=await api("https://gmail.googleapis.com/gmail/v1/users/me/messages/send",token,{method:"POST",body:JSON.stringify({raw:mimeMessage(item,brand,account.email)})});
   return {id:"gmail:"+result.id,threadId:result.threadId??null};
  }
- await api("https://graph.microsoft.com/v1.0/me/sendMail",token,{method:"POST",body:JSON.stringify({message:{subject:item.subject,body:{contentType:"HTML",content:emailHtml(item.subject,item.body,item.locale)},toRecipients:[{emailAddress:{address:item.recipient}}],internetMessageHeaders:[{name:"X-SLG-Event-ID",value:item.event_key}]},saveToSentItems:true})});
+ await api("https://graph.microsoft.com/v1.0/me/sendMail",token,{method:"POST",body:JSON.stringify({message:{subject:item.subject,body:{contentType:"HTML",content:emailHtml(item.subject,item.body,item.locale,brand)},toRecipients:[{emailAddress:{address:item.recipient}}],internetMessageHeaders:[{name:"X-SLG-Event-ID",value:item.event_key}]},saveToSentItems:true})});
  return {id:null,threadId:null};
 }
 function template(workspace:any,key:string,locale:string) {
  const custom=workspace?.emailTemplates?.[key]?.[locale];
  const defaults:any={
-  inquiry:{en:{subject:"A quick follow-up from Self Love Gym",body:"Hi {{client_name}},\n\nI wanted to follow up on your coaching inquiry and see if you had any questions. If you are still interested, just reply to this email and we can talk through the next step.\n\nWith care,\nSelf Love Gym"},es:{subject:"Quería dar seguimiento a tu consulta",body:"Hola {{client_name}},\n\nQuería dar seguimiento a tu consulta sobre coaching y saber si tienes alguna pregunta. Si todavía te interesa, responde a este correo y conversamos sobre el próximo paso.\n\nCon cariño,\nSelf Love Gym"}},
-  new_client:{en:{subject:"A little check-in from Self Love Gym",body:"Hi {{client_name}},\n\nI wanted to check in and see how you are feeling as you get started. You can reply whenever you have a question or need support. We are cheering you on.\n\nSelf Love Gym"},es:{subject:"Un pequeño seguimiento de Self Love Gym",body:"Hola {{client_name}},\n\nQuería saber cómo te has sentido al comenzar. Puedes responder cuando tengas una pregunta o necesites apoyo. Estamos acompañándote.\n\nSelf Love Gym"}},
-  session_reminder:{en:{subject:"A reminder about our coaching session",body:"Hi {{client_name}},\n\nA friendly reminder about your coaching session on {{session_date}}. We look forward to seeing you.\n\nSelf Love Gym"},es:{subject:"Recordatorio de nuestra sesión de coaching",body:"Hola {{client_name}},\n\nTe recordamos tu sesión de coaching el {{session_date}}. Nos encantará verte.\n\nSelf Love Gym"}},
-  checkin_reminder:{en:{subject:"How are you feeling this week?",body:"Hi {{client_name}},\n\nJust checking in. How are you feeling about your goals this week? Reply and let us know how we can support you.\n\nSelf Love Gym"},es:{subject:"¿Cómo te has sentido esta semana?",body:"Hola {{client_name}},\n\nSolo queríamos saber cómo te sientes con tus metas esta semana. Responde y cuéntanos cómo podemos apoyarte.\n\nSelf Love Gym"}}
+  inquiry:{en:{subject:"A quick follow-up from {{coach_name}}",body:"Hi {{client_name}},\n\nI wanted to follow up on your coaching inquiry and see if you had any questions. If you are still interested, just reply to this email and we can talk through the next step.\n\nWith care,\n{{coach_name}}"},es:{subject:"Quería dar seguimiento a tu consulta",body:"Hola {{client_name}},\n\nQuería dar seguimiento a tu consulta sobre coaching y saber si tienes alguna pregunta. Si todavía te interesa, responde a este correo y conversamos sobre el próximo paso.\n\nCon cariño,\n{{coach_name}}"}},
+  new_client:{en:{subject:"A little check-in from {{coach_name}}",body:"Hi {{client_name}},\n\nI wanted to check in and see how you are feeling as you get started. You can reply whenever you have a question or need support. We are cheering you on.\n\n{{coach_name}}"},es:{subject:"Un pequeño seguimiento de {{coach_name}}",body:"Hola {{client_name}},\n\nQuería saber cómo te has sentido al comenzar. Puedes responder cuando tengas una pregunta o necesites apoyo. Estamos acompañándote.\n\n{{coach_name}}"}},
+  session_reminder:{en:{subject:"A reminder about our coaching session",body:"Hi {{client_name}},\n\nA friendly reminder about your coaching session on {{session_date}}. We look forward to seeing you.\n\n{{coach_name}}"},es:{subject:"Recordatorio de nuestra sesión de coaching",body:"Hola {{client_name}},\n\nTe recordamos tu sesión de coaching el {{session_date}}. Nos encantará verte.\n\n{{coach_name}}"}},
+  checkin_reminder:{en:{subject:"How are you feeling this week?",body:"Hi {{client_name}},\n\nJust checking in. How are you feeling about your goals this week? Reply and let us know how we can support you.\n\n{{coach_name}}"},es:{subject:"¿Cómo te has sentido esta semana?",body:"Hola {{client_name}},\n\nSolo queríamos saber cómo te sientes con tus metas esta semana. Responde y cuéntanos cómo podemos apoyarte.\n\n{{coach_name}}"}}
  };
- return custom??defaults[key]?.[locale]??defaults[key]?.en??{subject:"A note from Self Love Gym",body:"Hello {{client_name}},\n\nWe are checking in with you.\n\nSelf Love Gym"};
+ return custom??defaults[key]?.[locale]??defaults[key]?.en??{subject:"A note from {{coach_name}}",body:"Hello {{client_name}},\n\nWe are checking in with you.\n\n{{coach_name}}"};
 }
 function renderTemplate(tpl:any,vars:any) {
- const replace=(v:string)=>String(v??"").replaceAll("{{client_name}}",vars.client_name??"there").replaceAll("{{coach_name}}",vars.coach_name??"Self Love Gym").replaceAll("{{session_date}}",vars.session_date??"your scheduled session");
+ const replace=(v:string)=>String(v??"").replaceAll("{{client_name}}",vars.client_name??"there").replaceAll("{{coach_name}}",vars.coach_name??"Coach").replaceAll("{{session_date}}",vars.session_date??"your scheduled session");
  return {subject:replace(tpl.subject),body:replace(tpl.body)};
 }
 function zonedDateTime(date:string,time:string,timezone:string) {
@@ -91,9 +91,9 @@ function zonedDateTime(date:string,time:string,timezone:string) {
  return new Date(guess);
 }
 const isoWeek=(date:Date)=>{const d=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate()));d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));const y=d.getUTCFullYear(),start=new Date(Date.UTC(y,0,1));return y+"-"+String(Math.ceil((((d.getTime()-start.getTime())/86400000)+1)/7)).padStart(2,"0")};
-async function coachEmail(id:string) {
- const r=await fetch(PROJECT+"/auth/v1/admin/users/"+encodeURIComponent(id),{headers});if(!r.ok)return "";
- const data=await r.json();return String(data.user?.email??data.email??"").trim().toLowerCase();
+async function coachProfile(id:string) {
+ const r=await fetch(PROJECT+"/auth/v1/admin/users/"+encodeURIComponent(id),{headers});if(!r.ok)return {email:"",brand:""};
+ const data=await r.json(),user=data.user??data;const brand=String(user.user_metadata?.coach_business_profile?.name??"").replace(/[\r\n\x00-\x1f\x7f]/g," ").trim().slice(0,120);return {email:String(user.email??"").trim().toLowerCase(),brand};
 }
 async function enqueue(coachId:string,eventKey:string,eventType:string,recipient:string,subject:string,body:string,locale:string,due:Date) {
  if(!recipient||!recipient.includes("@"))return false;
@@ -107,32 +107,32 @@ async function generateJobs(account:Account,prefs:any,workspace:any,coachUserEma
  const now=new Date(),tz=String(prefs.timezone||"America/New_York"),clients=Array.isArray(workspace?.clients)?workspace.clients:[],sessions=Array.isArray(workspace?.sessions)?workspace.sessions:[],checkins=Array.isArray(workspace?.checkins)?workspace.checkins:[];
  const byId=new Map(clients.map((c:any)=>[String(c.id),c]));let created=0;
  if(prefs.new_client_followups)for(const c of clients) {
-  if(String(c.status).toLowerCase()==="paused"||!c.email||!c.created_at)continue;
+  if(c.status==="paused"||!c.email||!c.created_at)continue;
   const createdAt=new Date(c.created_at);if(isNaN(createdAt.getTime())||createdAt.getTime()+86400000>now.getTime())continue;
   const email=String(c.email).trim().toLowerCase();if(email===account.email.toLowerCase()||email===coachUserEmail)continue;
   const prior=await logsFor(account.coach_id,email,c.created_at);if(prior.some((l:any)=>!String(l.event_key??"").startsWith("new_client:"+c.id)))continue;
-  const locale=c.locale==="es"?"es":"en",tpl=renderTemplate(template(workspace,"new_client",locale),{client_name:c.name,coach_name:"Self Love Gym"});
+  const locale=c.locale==="es"?"es":"en",tpl=renderTemplate(template(workspace,"new_client",locale),{client_name:c.name,coach_name:workspace.coachBrand});
   if(await enqueue(account.coach_id,"new_client:"+c.id,"new_client",email,tpl.subject,tpl.body,locale,createdAt))created++;
  }
  if(prefs.session_reminders)for(const s of sessions) {
-  if(["completed","cancelled","canceled"].includes(String(s.status).toLowerCase())||!s.date)continue;
+  if(["completed","cancelled","canceled"].includes(s.status)||!s.date)continue;
   const start=zonedDateTime(String(s.date),String(s.time||"09:00"),tz),due=new Date(start.getTime()-86400000);
   if(start<=now||due>now||start.getTime()-now.getTime()>86400000)continue;
-  const c=byId.get(String(s.clientId??s.client_id));if(!c?.email)continue;
+  const c=byId.get(String(s.client_id));if(!c?.email)continue;
   const email=String(c.email).trim().toLowerCase();if(email===account.email.toLowerCase()||email===coachUserEmail)continue;
   const locale=c.locale==="es"?"es":"en",dateLabel=new Intl.DateTimeFormat(locale==="es"?"es-US":"en-US",{timeZone:tz,weekday:"long",month:"long",day:"numeric",hour:"numeric",minute:"2-digit"}).format(start);
-  const tpl=renderTemplate(template(workspace,"session_reminder",locale),{client_name:c.name,coach_name:"Self Love Gym",session_date:dateLabel});
+  const tpl=renderTemplate(template(workspace,"session_reminder",locale),{client_name:c.name,coach_name:workspace.coachBrand,session_date:dateLabel});
   if(await enqueue(account.coach_id,"session_reminder:"+s.id,"session_reminder",email,tpl.subject,tpl.body,locale,due))created++;
  }
  if(prefs.checkin_reminders)for(const c of clients) {
-  if(String(c.status).toLowerCase()==="paused"||!c.email)continue;
+  if(c.status==="paused"||!c.email)continue;
   const email=String(c.email).trim().toLowerCase();if(email===account.email.toLowerCase()||email===coachUserEmail)continue;
-  const rows=checkins.filter((x:any)=>String(x.clientId??x.client_id)===String(c.id)).sort((a:any,b:any)=>new Date(b.date||b.created_at).getTime()-new Date(a.date||a.created_at).getTime());
+  const rows=checkins.filter((x:any)=>String(x.client_id)===String(c.id)).sort((a:any,b:any)=>new Date(b.date||b.created_at).getTime()-new Date(a.date||a.created_at).getTime());
   const base=rows[0]?.date||rows[0]?.created_at||c.created_at;if(!base)continue;
   const baseDate=new Date(base);if(isNaN(baseDate.getTime()))continue;
   const due=new Date(baseDate.getTime()+7*86400000);if(due>now)continue;
   const cycle=Math.floor((now.getTime()-due.getTime())/(7*86400000)),sendAt=new Date(due.getTime()+cycle*7*86400000);
-  const locale=c.locale==="es"?"es":"en",tpl=renderTemplate(template(workspace,"checkin_reminder",locale),{client_name:c.name,coach_name:"Self Love Gym"});
+  const locale=c.locale==="es"?"es":"en",tpl=renderTemplate(template(workspace,"checkin_reminder",locale),{client_name:c.name,coach_name:workspace.coachBrand});
   if(await enqueue(account.coach_id,"checkin_reminder:"+c.id+":"+isoWeek(sendAt),"checkin_reminder",email,tpl.subject,tpl.body,locale,sendAt))created++;
  }
  return created;
@@ -150,7 +150,7 @@ async function generateInquiryJobs(accounts:Map<string,{account:Account,prefs:an
   for(const hours of [24,72]) {
    if(hours===72&&!firstSent)continue;
    const due=new Date(createdAt.getTime()+hours*3600000);if(due>new Date())continue;
-   const tpl=renderTemplate(template(target.workspace,"inquiry",locale),{client_name:row.full_name,coach_name:"Self Love Gym"});
+   const tpl=renderTemplate(template(target.workspace,"inquiry",locale),{client_name:row.full_name,coach_name:target.workspace.coachBrand});
    if(await enqueue(target.account.coach_id,"inquiry:"+row.id+":"+hours+"h","inquiry",email,tpl.subject,tpl.body,locale,due))created++;
   }
  }
@@ -183,7 +183,7 @@ async function stillEligible(item:QueueItem,target:{account:Account,prefs:any,co
  }
  if(item.event_type==="new_client") {
   const c=clients.find((x:any)=>String(x.id)===parts[1]);
-  if(!c||String(c.status).toLowerCase()==="paused"||String(c.email??"").trim().toLowerCase()!==item.recipient.toLowerCase())return false;
+  if(!c||c.status==="paused"||String(c.email??"").trim().toLowerCase()!==item.recipient.toLowerCase())return false;
   const prior=await logsFor(item.coach_id,item.recipient,c.created_at||item.scheduled_at);
   if(prior.some((l:any)=>!String(l.event_key??"").startsWith("new_client:"+c.id)))return false;
   if(await hasInboundReply(target.account,token,item.recipient,c.created_at||item.scheduled_at))return false;
@@ -191,16 +191,16 @@ async function stillEligible(item:QueueItem,target:{account:Account,prefs:any,co
  }
  if(item.event_type==="session_reminder") {
   const session=(Array.isArray(workspace.sessions)?workspace.sessions:[]).find((x:any)=>String(x.id)===parts[1]);
-  if(!session||["completed","cancelled","canceled"].includes(String(session.status).toLowerCase())||!session.date)return false;
-  const client=clients.find((x:any)=>String(x.id)===String(session.clientId??session.client_id));
+  if(!session||["completed","cancelled","canceled"].includes(session.status)||!session.date)return false;
+  const client=clients.find((x:any)=>String(x.id)===String(session.client_id));
   if(!client||String(client.email??"").trim().toLowerCase()!==item.recipient.toLowerCase())return false;
   const start=zonedDateTime(String(session.date),String(session.time||"09:00"),String(target.prefs.timezone||"America/New_York"));
   return start>now&&start.getTime()-now.getTime()<=86400000;
  }
  if(item.event_type==="checkin_reminder") {
   const c=clients.find((x:any)=>String(x.id)===parts[1]);
-  if(!c||String(c.status).toLowerCase()==="paused"||String(c.email??"").trim().toLowerCase()!==item.recipient.toLowerCase())return false;
-  const rows=checkins.filter((x:any)=>String(x.clientId??x.client_id)===String(c.id)).sort((a:any,b:any)=>new Date(b.date||b.created_at).getTime()-new Date(a.date||a.created_at).getTime());
+  if(!c||c.status==="paused"||String(c.email??"").trim().toLowerCase()!==item.recipient.toLowerCase())return false;
+  const rows=checkins.filter((x:any)=>String(x.client_id)===String(c.id)).sort((a:any,b:any)=>new Date(b.date||b.created_at).getTime()-new Date(a.date||a.created_at).getTime());
   const base=rows[0]?.date||rows[0]?.created_at||c.created_at;if(!base)return false;
   const due=new Date(new Date(base).getTime()+7*86400000);if(due>now)return false;
   const cycle=Math.floor((now.getTime()-due.getTime())/(7*86400000)),sendAt=new Date(due.getTime()+cycle*7*86400000);
@@ -213,7 +213,7 @@ async function processQueue() {
  const accounts=new Map<string,{account:Account,prefs:any,coachUserEmail:string,workspace:any}>();let generated=0;
  for(const raw of rawAccounts??[]) {
   const account=raw as Account,prefRows=await db("coach_email_preferences?coach_id=eq."+encodeURIComponent(account.coach_id)+"&select=*"),prefs=prefRows?.[0]??{};
-  const userEmail=await coachEmail(account.coach_id),workspaces=await db("coach_workspaces?user_id=eq."+encodeURIComponent(account.coach_id)+"&select=workspace&limit=1"),workspace=workspaces?.[0]?.workspace??{};
+  const profile=await coachProfile(account.coach_id);if(!profile.brand||!profile.email)continue;const userEmail=profile.email,workspaces=await db("coach_workspaces?user_id=eq."+encodeURIComponent(account.coach_id)+"&select=workspace&limit=1"),workspace={...(workspaces?.[0]?.workspace??{}),coachBrand:profile.brand};
   accounts.set(String(account.coach_id),{account,prefs,coachUserEmail:userEmail,workspace});
   generated+=await generateJobs(account,prefs,workspace,userEmail);
  }
@@ -234,7 +234,7 @@ async function processQueue() {
   try {
    const token=await accessToken(target.account);
    if(!(await stillEligible(item,target,token))){await db("coach_email_queue?id=eq."+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:"cancelled",last_error:"The event is no longer eligible, a reply was received, or its preference was turned off.",locked_at:null})});continue;}
-   const result=await send(target.account,token,item);
+   const result=await send(target.account,token,item,target.workspace.coachBrand);
    providerAccepted=true;
    await db("coach_email_log",{method:"POST",body:JSON.stringify({coach_id:item.coach_id,recipient,subject:item.subject,provider_message_id:result.id,thread_id:result.threadId,event_key:item.event_key,status:"sent"})});
    await db("coach_email_queue?id=eq."+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:"sent",sent_at:new Date().toISOString(),provider_message_id:result.id,locked_at:null,last_error:null})});sent++;
