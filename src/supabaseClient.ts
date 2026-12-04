@@ -350,9 +350,9 @@ async function coachMediaRequest(body: Record<string, unknown>): Promise<CoachMe
   if (!data?.request_id || !['pending','processing','completed','failed'].includes(data.status)) throw new Error('Invalid storage response.');
   return data as CoachMediaReceipt;
 }
-export async function uploadCoachWorkoutMedia(file: File, kind: 'photo' | 'video') {
+export async function uploadCoachWorkoutMedia(file: File, kind: 'photo' | 'video' | 'document') {
   if (!file.size || file.size > 15 * 1024 * 1024) throw new Error('Maximum file size: 15 MB.');
-  const allowed = kind === 'photo' ? ['image/png','image/jpeg','image/webp'] : ['video/mp4','video/quicktime','video/webm'];
+  const allowed = kind === 'photo' ? ['image/png','image/jpeg','image/webp'] : kind === 'document' ? ['application/pdf'] : ['video/mp4','video/quicktime','video/webm'];
   if (!allowed.includes(file.type)) throw new Error('Unsupported file format.');
   const content_base64 = await new Promise<string>((resolve,reject) => {
     const reader = new FileReader();
