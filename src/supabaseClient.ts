@@ -332,3 +332,9 @@ export async function testCoachPrivateStorage(): Promise<'completed' | 'pending'
   }
   return data?.gateway_accepted === true ? 'completed' : data?.queue_status === 'pending' ? 'pending' : 'failed';
 }
+
+export async function sendCoachWorkout(workoutId: string, locale: 'en' | 'es') {
+  const { data, error } = await supabase.functions.invoke('slg-coach-email', { body: { action: 'send-workout', workoutId, locale } });
+  if (error || !data?.ok) throw new Error('Workout delivery could not be confirmed.');
+  return Number(data.sent);
+}
