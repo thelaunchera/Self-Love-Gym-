@@ -663,7 +663,7 @@ function showConfirmation(kicker,title,message,returnFocus=null){
  document.getElementById("slg-confirmation-close").focus({preventScroll:true});
 }
 document.getElementById("slg-confirmation-close").addEventListener("click",()=>confirmationDialog.close());
-confirmationDialog.addEventListener("close",()=>{confirmationReturnFocus?.focus();confirmationReturnFocus=null});
+confirmationDialog.addEventListener("close",()=>{confirmationReturnFocus?.focus({preventScroll:true});confirmationReturnFocus=null});
 confirmationDialog.addEventListener("click",e=>{if(e.target===confirmationDialog)confirmationDialog.close()});
 function setLanguage(v){lang=v;const plannerLink=document.getElementById("slg-mini-planner-link");if(plannerLink)plannerLink.href="https://thelaunchera.com/pop-and-peel/planners/mini/?lang="+(v==="es"?"es":"en");document.documentElement.lang=v;document.querySelectorAll("[data-en][data-es]").forEach(el=>{el.innerHTML=el.getAttribute("data-"+v)});document.querySelectorAll("[data-language]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.language===v)));document.querySelectorAll("[data-en-placeholder][data-es-placeholder]").forEach(el=>el.setAttribute("placeholder",el.getAttribute("data-"+v+"-placeholder")));try{localStorage.setItem("slg-site-lang",v)}catch(_){}}
 document.querySelectorAll("[data-language]").forEach(b=>b.addEventListener("click",()=>setLanguage(b.dataset.language)));
@@ -716,7 +716,7 @@ function openCart(trigger){
  else cartDialog.setAttribute("open","");
 }
 cartOpen.addEventListener("click",()=>openCart(cartOpen));
-addCoachToCart.addEventListener("click",()=>{coachDeskInCart=true;refreshCart();openCart(addCoachToCart)});
+addCoachToCart?.addEventListener("click",()=>{coachDeskInCart=true;refreshCart();openCart(addCoachToCart)});
 cartClose.addEventListener("click",()=>cartDialog.close());
 cartContinue.addEventListener("click",()=>cartDialog.close());
 cartDialog.addEventListener("click",e=>{if(e.target===cartDialog)cartDialog.close()});
@@ -759,7 +759,7 @@ freebieForm.addEventListener("submit",async e=>{
 });
 const pinkStickersForm=document.getElementById("slg-pink-stickers-form");
 const pinkStickersFeedback=document.getElementById("slg-pink-stickers-feedback");
-pinkStickersForm.addEventListener("submit",async e=>{
+pinkStickersForm?.addEventListener("submit",async e=>{
  e.preventDefault();if(!pinkStickersForm.reportValidity())return;
  const button=document.getElementById("slg-pink-stickers-submit");button.disabled=true;
  pinkStickersFeedback.textContent=lang==="es"?"Enviando tus stickers…":"Sending your stickers…";
@@ -769,13 +769,13 @@ pinkStickersForm.addEventListener("submit",async e=>{
   const out=await response.json().catch(()=>null);
   if(!response.ok||!out?.ok)throw new Error(out?.error||"delivery_failed");
   pinkStickersForm.reset();pinkStickersFeedback.textContent="";
-  showConfirmation(lang==="es"?"SOLICITUD RECIBIDA":"REQUEST RECEIVED",lang==="es"?"Revisa tu correo.":"Check your inbox.",lang==="es"?"Tu colección de 12 stickers PNG está en camino. Revisa también spam.":"Your collection of 12 PNG stickers is on its way. Please check your spam folder too.");
+  showConfirmation(lang==="es"?"SOLICITUD RECIBIDA":"REQUEST RECEIVED",lang==="es"?"Revisa tu correo.":"Check your inbox.",lang==="es"?"Tu colección de 12 stickers PNG está en camino. Revisa también spam.":"Your collection of 12 PNG stickers is on its way. Please check your spam folder too.",button);
  }catch(err){pinkStickersFeedback.textContent=lang==="es"?"No pudimos enviar los stickers. Intenta de nuevo en unos minutos.":"We couldn't send the stickers. Please try again in a few minutes."}
  finally{button.disabled=false}
 });
 const mealForm=document.getElementById("slg-meal-form");
 const mealFeedback=document.getElementById("slg-meal-feedback");
-mealForm.addEventListener("submit",async e=>{
+mealForm?.addEventListener("submit",async e=>{
  e.preventDefault();if(!mealForm.reportValidity())return;
  const button=document.getElementById("slg-meal-submit");button.disabled=true;
  mealFeedback.textContent=lang==="es"?"Enviando tu acceso…":"Sending your access link…";
