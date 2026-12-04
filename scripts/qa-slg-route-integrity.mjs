@@ -65,7 +65,7 @@ for (const route of [
   'href="https://gym.thelaunchera.com/eating/"',
   'href="https://gym.thelaunchera.com/apps/self-love-gym/?demo=1"',
   'id="coach-checkout"',
-  'id="coach"',
+  'href="#coach"',
   'id="slg-freebie-form"',
   "/functions/v1/slg-coach-desk-checkout",
 ]) assert(landing.includes(route), `Landing is missing required link or checkout route: ${route}`);
