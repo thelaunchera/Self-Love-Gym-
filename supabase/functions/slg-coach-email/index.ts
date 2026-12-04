@@ -208,8 +208,6 @@ Deno.serve(async(req:Request)=>{
       const recipients=(workspace.clients??[]).filter((c:any)=>c.status==="Active"&&(item.target==="group"||c.id===item.target));
       const emails=[...new Set<string>(recipients.map((c:any)=>String(c.email??"").trim().toLowerCase()).filter(validEmail))];
       if(!emails.length||emails.length>100) return json(req,{error:"Select between 1 and 100 registered recipients."},400);
-      const key=Deno.env.get("RESEND_API_KEY");
-      if(!key) return json(req,{error:"Email delivery is not configured."},503);
       const profile=user.user_metadata?.coach_business_profile??{};
       const es=body.locale==="es";
       const brand=String(profile.name??"").replace(/[\\r\\n<>\\x00-\\x1f\\x7f]/g," ").trim().slice(0,120)||(es?"Tu entrenadora":"Your Coach");
@@ -218,20 +216,13 @@ Deno.serve(async(req:Request)=>{
       const message=String(item.details??"").slice(0,20000);
       if(!subject||!message) return json(req,{error:"Workout is empty."},400);
       const media=Array.isArray(item.media)?item.media:[];
-      const attachments:any[]=[];
-      let totalBytes=0;
-      for(const entry of media) {
-        const mediaId=String(entry?.request_id??"");
-        if(!validId(mediaId)) return json(req,{error:"A workout file reference is invalid.",code:"MEDIA_REFERENCE_INVALID"},409);
-        const queued=await coachRpc((req.headers.get("authorization")??"").replace(/^Bearer\s+/i,""),"slg_queue_coach_email_media_download",{p_workout_id:workoutId,p_media_request_id:mediaId});
-        const requestId=String(queued?.request_id??"");
-        if(!validId(requestId)) throw new Error("Private media request could not be created.");
-        const downloaded=await waitForPrivateMedia(requestId);
-        const bytes=atob(downloaded.content_base64);
-        totalBytes+=bytes.length;
-        if(totalBytes>25*1024*1024) throw new Error("Workout attachments exceed the 25 MB email limit. Send fewer or smaller files.");
-        attachments.push({filename:String(downloaded.file_name).replace(/[\\r\\n"]/g,"_").slice(0,180),content:downloaded.content_base64,content_type:String(downloaded.mime_type||"application/octet-stream")});
+      if(media.length) {
+        const prepared=await coachRpc((req.headers.get("authorization")??"").replace(/^Bearer\s+/i,""),"slg_prepare_coach_email_delivery",{p_workout_id:workoutId});
+        return json(req,{ok:false,code:"PRIVATE_DELIVERY_PREPARED",error:"Private delivery is prepared but not enabled. No email was sent.",prepared:prepared?.recipients??0,sent:0},409);
       }
+      const key=Deno.env.get("RESEND_API_KEY");
+      if(!key) return json(req,{error:"Email delivery is not configured."},503);
+      const attachments:any[]=[];
       const escape=(value:string)=>value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
       const color=/^#[0-9a-f]{6}$/i.test(profile.brandColor??"")?profile.brandColor:"#222222";
       const html='<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto"><h2 style="color:'+escape(color)+'">'+escape(brand)+'</h2><h3>'+escape(subject)+'</h3><p style="white-space:pre-wrap">'+escape(message)+'</p>'+renderYoutubeLinks(message,es?"es":"en")+'<p style="white-space:pre-wrap">'+escape(signature)+'</p></div>';
