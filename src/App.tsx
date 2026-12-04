@@ -327,6 +327,32 @@ function App() {
   const isPublicPreview = new URLSearchParams(window.location.search).get('demo') === '1';
   const [workspace, setWorkspace] = useState<Workspace>(loadDemo);
   const [account, setAccount] = useState<Account | null>(null);
+  const [businessProfile, setBusinessProfile] = useState({ name: '', phone: '' });
+  const [businessLoaded, setBusinessLoaded] = useState(false);
+  const [businessPrompt, setBusinessPrompt] = useState(false);
+  const [businessBusy, setBusinessBusy] = useState(false);
+  const [businessNotice, setBusinessNotice] = useState('');
+  useEffect(() => {
+    let active = true;
+    setBusinessLoaded(false); setBusinessPrompt(false); setBusinessNotice('');
+    setBusinessProfile({ name: '', phone: '' });
+    if (account && account.userId !== 'public-preview') {
+      void auth.getBusinessProfile().then(profile => {
+        if (!active) return;
+        setBusinessProfile(profile); setBusinessLoaded(true);
+        setBusinessPrompt(!profile.name || !profile.phone);
+      }).catch(() => { if (active) setBusinessNotice('Could not load business profile. / No se pudo cargar el perfil.'); });
+    }
+    return () => { active = false; };
+  }, [account?.userId]);
+  async function saveBusiness(event: FormEvent) {
+    event.preventDefault(); setBusinessBusy(true); setBusinessNotice('');
+    try {
+      setBusinessProfile(await auth.saveBusinessProfile(businessProfile));
+      setBusinessPrompt(false); setBusinessNotice('Saved / Guardado');
+    } catch { setBusinessNotice('Check your name and phone, then retry. / Revisa tu nombre y teléfono e inténtalo de nuevo.'); }
+    finally { setBusinessBusy(false); }
+  }
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [creatingAccount, setCreatingAccount] = useState(false);
@@ -1949,7 +1975,13 @@ function App() {
               )}
 
               {section === 'Settings' && (
-                <div className="settings-grid">
+                <div className="settings-grid">{mode === 'account' && <section className="panel settings-panel"><h2>{language === 'es' ? 'Perfil comercial' : 'Business profile'}</h2>{businessLoaded ? (<form onSubmit={saveBusiness} style={{display:'grid',gap:12}}>
+  <label>{language === 'es' ? 'Nombre del negocio' : 'Business name'}<input required maxLength={120} value={businessProfile.name} onChange={e=>setBusinessProfile(p=>({...p,name:e.target.value}))}/></label>
+  <label>{language === 'es' ? 'Teléfono' : 'Phone number'}<input required type="tel" maxLength={40} value={businessProfile.phone} onChange={e=>setBusinessProfile(p=>({...p,phone:e.target.value}))}/></label>
+  <label>{language === 'es' ? 'Correo de tu cuenta' : 'Account email'}<input readOnly value={account?.email || ''}/></label>
+  <button className="primary-button" disabled={businessBusy} type="submit">{language === 'es' ? 'Guardar' : 'Save'}</button>
+  {businessNotice && <p role="status">{businessNotice}</p>}
+</form>) : <p role="status">{businessNotice || 'Loading…'}</p>}</section>}
                   {false && isOwner && <section className="panel settings-panel" style={{ gridColumn: '1 / -1' }}>
                     <span className="eyebrow">OWNER · ADMIN ACCESS</span>
                     <h2>{language === 'es' ? 'Controla quién puede entrar' : 'Control who can join'}</h2>
@@ -2044,6 +2076,21 @@ function App() {
         <button className={moreOpen || ['Sessions', 'Workouts', 'Video Calls', 'Memberships', 'Messages', 'Check-ins', 'Settings'].includes(section) ? 'active' : ''} onClick={() => setMoreOpen(value => !value)} aria-expanded={moreOpen} aria-label={language === 'es' ? 'Más secciones' : 'More sections'}><MoreHorizontal size={20} /><span>{language === 'es' ? 'Más' : 'More'}</span></button>
       </nav>
 
+      {businessPrompt && businessLoaded && mode === 'account' && !modal && (
+        <div className="modal-backdrop" style={{zIndex:1000}}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label="Business profile" style={{maxHeight:'85dvh',overflowY:'auto',padding:24}}>
+            <h2>{language === 'es' ? 'Personaliza tu negocio' : 'Make it yours!'}</h2>
+            <form onSubmit={saveBusiness} style={{display:'grid',gap:12}}>
+  <label>{language === 'es' ? 'Nombre del negocio' : 'Business name'}<input required maxLength={120} value={businessProfile.name} onChange={e=>setBusinessProfile(p=>({...p,name:e.target.value}))}/></label>
+  <label>{language === 'es' ? 'Teléfono' : 'Phone number'}<input required type="tel" maxLength={40} value={businessProfile.phone} onChange={e=>setBusinessProfile(p=>({...p,phone:e.target.value}))}/></label>
+  <label>{language === 'es' ? 'Correo de tu cuenta' : 'Account email'}<input readOnly value={account?.email || ''}/></label>
+  <button className="primary-button" disabled={businessBusy} type="submit">{language === 'es' ? 'Guardar' : 'Save'}</button>
+  {businessNotice && <p role="status">{businessNotice}</p>}
+</form>
+            <button className="secondary-button" type="button" onClick={()=>setBusinessPrompt(false)}>{language === 'es' ? 'Más tarde' : 'Later'}</button>
+          </div>
+        </div>
+      )}
       {modal && (
         <div
           className="modal-backdrop"
