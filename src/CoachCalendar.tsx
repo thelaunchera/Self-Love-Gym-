@@ -64,8 +64,16 @@ export default function CoachCalendar({ language, sessions, clients, focusDate, 
   useEffect(() => {
     if (!selectedSessionId) return;
     const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setSelectedSessionId(null); };
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousHtmlOverscroll = document.documentElement.style.overscrollBehavior;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overscrollBehavior = 'none';
     window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
+    return () => {
+      window.removeEventListener('keydown', close);
+      document.body.style.overflow = previousBodyOverflow;
+      document.documentElement.style.overscrollBehavior = previousHtmlOverscroll;
+    };
   }, [selectedSessionId]);
 
   const sessionsInView = useMemo(() => sessions.filter(item => filter === 'all' || item.clientId === filter), [sessions, filter]);
@@ -204,7 +212,9 @@ export default function CoachCalendar({ language, sessions, clients, focusDate, 
             <small>{language === 'es' ? 'Correo y SMS abren un mensaje para compartir el enlace.' : 'Email and SMS open a message to share this link.'}</small>
           </div>
           <div className="coach-session-note"><strong>{language === 'es' ? 'Nota privada' : 'Private note'}</strong><p>{selectedSession.note || (language === 'es' ? 'Sin notas registradas.' : 'No notes yet.')}</p></div>
-          <button type="button" className="coach-session-edit" onClick={() => { setSelectedSessionId(null); onEditSession(selectedSession); }}>{language === 'es' ? 'Editar sesión u horario' : 'Edit session or time'} <ArrowRight size={17}/></button>
+          <div className="coach-session-actions">
+            <button type="button" className="coach-session-edit" onClick={() => { setSelectedSessionId(null); onEditSession(selectedSession); }}>{language === 'es' ? 'Editar sesión u horario' : 'Edit session or time'} <ArrowRight size={17}/></button>
+          </div>
         </section>
       </div>}
     </div>

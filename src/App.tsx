@@ -361,6 +361,17 @@ function App() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const notificationRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (!modal) return;
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousHtmlOverscroll = document.documentElement.style.overscrollBehavior;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overscrollBehavior = 'none';
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.documentElement.style.overscrollBehavior = previousHtmlOverscroll;
+    };
+  }, [modal]);
+  useEffect(() => {
     if (!notificationsOpen) return;
     const closeOutside = (event: PointerEvent) => { if (event.target instanceof Node && !notificationRef.current?.contains(event.target)) setNotificationsOpen(false); };
     const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setNotificationsOpen(false); notificationRef.current?.querySelector('button')?.focus(); } };

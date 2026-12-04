@@ -90,12 +90,66 @@ try {
   assert(detailText.includes('2:30 PM'), 'Session shows saved start time');
   assert(detailText.includes('3:00 PM'), 'Session shows calculated end time');
   assert(detailText.includes('30 min'), 'Session shows duration');
+  const mobileLayerMetrics = await page.evaluate(() => {
+    const overlay = document.querySelector('.coach-session-overlay');
+    const nav = document.querySelector('.bottom-nav');
+    const detail = document.querySelector('.coach-session-detail');
+    const close = document.querySelector('.coach-session-detail-head button');
+    if (!(overlay instanceof HTMLElement) || !(nav instanceof HTMLElement) || !(detail instanceof HTMLElement) || !(close instanceof HTMLElement)) return null;
+    const detailRect = detail.getBoundingClientRect();
+    const closeRect = close.getBoundingClientRect();
+    return {
+      overlayZ: Number.parseInt(getComputedStyle(overlay).zIndex || '0', 10),
+      navZ: Number.parseInt(getComputedStyle(nav).zIndex || '0', 10),
+      detailTop: detailRect.top,
+      detailBottom: detailRect.bottom,
+      closeTop: closeRect.top,
+      viewportHeight: window.innerHeight,
+      bodyOverflow: getComputedStyle(document.body).overflow,
+    };
+  });
+  assert(mobileLayerMetrics, 'Session detail layer metrics are available');
+  assert(mobileLayerMetrics.overlayZ > mobileLayerMetrics.navZ, 'Session detail stays above the mobile navigation');
+  assert(mobileLayerMetrics.detailTop >= -1 && mobileLayerMetrics.detailBottom <= mobileLayerMetrics.viewportHeight + 1, 'Session detail fits the dynamic mobile viewport');
+  assert(mobileLayerMetrics.closeTop >= -1, 'Session detail close control is not clipped at the top');
+  assert.equal(mobileLayerMetrics.bodyOverflow, 'hidden', 'Background scrolling is locked while session details are open');
   console.log('PASS: Tap day → appointment → start and end times, client and duration');
   await page.locator('.coach-session-detail').getByRole('button', { name: 'Generate link' }).click();
   const rsvpAlert = page.locator('.coach-session-detail').getByRole('alert');
   await rsvpAlert.waitFor({ state: 'visible' });
   assert((await rsvpAlert.innerText()).includes('real Coach Desk'), 'Demo RSVP restriction is visible inside the appointment dialog');
   console.log('PASS: RSVP feedback is visible inside the appointment dialog without issuing a real token');
+
+  const editSessionButton = page.getByRole('button', { name: 'Edit session or time' });
+  await editSessionButton.scrollIntoViewIfNeeded();
+  const editBounds = await editSessionButton.boundingBox();
+  assert(editBounds && editBounds.y >= 0 && editBounds.y + editBounds.height <= 845, 'Edit session action remains fully inside the iPhone viewport');
+  await page.screenshot({ path: 'qa-screenshots/self-love-gym-session-detail-iphone-390.png' });
+  await editSessionButton.click();
+  await page.locator('.modal').waitFor({ state: 'visible' });
+  const formLayerMetrics = await page.evaluate(() => {
+    const backdrop = document.querySelector('.modal-backdrop');
+    const nav = document.querySelector('.bottom-nav');
+    const modal = document.querySelector('.modal');
+    if (!(backdrop instanceof HTMLElement) || !(nav instanceof HTMLElement) || !(modal instanceof HTMLElement)) return null;
+    const rect = modal.getBoundingClientRect();
+    return {
+      backdropZ: Number.parseInt(getComputedStyle(backdrop).zIndex || '0', 10),
+      navZ: Number.parseInt(getComputedStyle(nav).zIndex || '0', 10),
+      top: rect.top,
+      bottom: rect.bottom,
+      viewportHeight: window.innerHeight,
+      inputFontSize: getComputedStyle(modal.querySelector('input') || modal).fontSize,
+    };
+  });
+  assert(formLayerMetrics, 'Edit form layer metrics are available');
+  assert(formLayerMetrics.backdropZ > formLayerMetrics.navZ, 'Every edit form stays above the mobile navigation');
+  assert(formLayerMetrics.top >= -1 && formLayerMetrics.bottom <= formLayerMetrics.viewportHeight + 1, 'Edit form fits the dynamic mobile viewport');
+  assert.equal(formLayerMetrics.inputFontSize, '16px', 'Edit form inputs prevent automatic iPhone zoom');
+  await page.locator('.modal').getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('.coach-appointment').first().click();
+  await page.locator('.coach-session-detail').waitFor({ state: 'visible' });
+  console.log('PASS: Session details and every edit modal stay above the tab bar, respect iPhone bounds and prevent input zoom');
 
   await page.locator('.coach-session-client').click();
   await page.locator('.coach-profile').waitFor({ state: 'visible' });
@@ -130,6 +184,27 @@ try {
     const metrics = await page.evaluate(() => ({ bodyWidth: document.body.scrollWidth, viewportWidth: window.innerWidth }));
     assert(metrics.bodyWidth <= metrics.viewportWidth + 4, `${label}: horizontal overflow ${JSON.stringify(metrics)}`);
   }
+  const tablet = await browser.newPage({ viewport: { width: 768, height: 1024 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await tablet.goto(`http://127.0.0.1:${port}/apps/self-love-gym/?demo=1`, { waitUntil: 'domcontentloaded' });
+  await tablet.locator('.bottom-nav').waitFor({ state: 'visible', timeout: 12000 });
+  await tablet.locator('.bottom-nav button').filter({ hasText: 'Calendar' }).click();
+  await tablet.locator('.coach-calendar-filter select').selectOption({ label: 'Sofia Lane' });
+  let tabletEventDays = await tablet.locator('.coach-calendar-day').filter({ has: tablet.locator('.coach-day-count') }).count();
+  if (!tabletEventDays) {
+    await tablet.getByRole('button', { name: 'Next month' }).click();
+    tabletEventDays = await tablet.locator('.coach-calendar-day').filter({ has: tablet.locator('.coach-day-count') }).count();
+  }
+  assert(tabletEventDays > 0, 'Tablet calendar includes the sample session');
+  await tablet.locator('.coach-calendar-day').filter({ has: tablet.locator('.coach-day-count') }).first().click();
+  await tablet.locator('.coach-appointment').first().click();
+  const tabletDetail = tablet.locator('.coach-session-detail');
+  await tabletDetail.waitFor({ state: 'visible' });
+  const tabletDetailBounds = await tabletDetail.boundingBox();
+  assert(tabletDetailBounds && tabletDetailBounds.y >= 0 && tabletDetailBounds.y + tabletDetailBounds.height <= 1025, 'Session detail fits the tablet viewport');
+  await tablet.getByRole('button', { name: 'Edit session or time' }).scrollIntoViewIfNeeded();
+  await tablet.screenshot({ path: 'qa-screenshots/self-love-gym-session-detail-tablet-768.png' });
+  await tablet.close();
+  console.log('PASS: Session detail fits the tablet viewport with its edit action visible');
   const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const desktopErrors = [];
   desktop.on('pageerror', error => desktopErrors.push(error.message));
