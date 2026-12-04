@@ -223,7 +223,7 @@ Deno.serve(async(req:Request)=>{
       for(const entry of media) {
         const mediaId=String(entry?.request_id??"");
         if(!validId(mediaId)) return json(req,{error:"A workout file reference is invalid.",code:"MEDIA_REFERENCE_INVALID"},409);
-        const queued=await coachRpc((req.headers.get("authorization")??"").replace(/^Bearer\\s+/i,""),"slg_queue_coach_email_media_download",{p_workout_id:workoutId,p_media_request_id:mediaId});
+        const queued=await coachRpc((req.headers.get("authorization")??"").replace(/^Bearer\s+/i,""),"slg_queue_coach_email_media_download",{p_workout_id:workoutId,p_media_request_id:mediaId});
         const requestId=String(queued?.request_id??"");
         if(!validId(requestId)) throw new Error("Private media request could not be created.");
         const downloaded=await waitForPrivateMedia(requestId);
