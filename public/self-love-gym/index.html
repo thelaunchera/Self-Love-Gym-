@@ -440,6 +440,15 @@ body{background:var(--canvas);color:var(--ink)}
 .header{background:#fffaf7}.header:after{display:none}.logo-symbol{background:#f9dbe5;border:0;color:#8e123f;font:700 25px "DM Sans",sans-serif}.hero{max-width:1200px;width:calc(100% - 68px);margin:32px auto;display:grid;grid-template-columns:1fr 1fr;align-items:stretch;border-radius:28px;overflow:hidden;background:#f9e1e8}.hero-content{grid-column:1;grid-row:1;margin:0;padding:clamp(28px,5vw,65px);background:transparent;border-radius:0;display:flex;justify-content:center}.hero-image{grid-column:2;grid-row:1;height:auto;min-height:420px}.hero h1{font:800 clamp(40px,4.6vw,70px)/1.05 "Outfit",sans-serif;letter-spacing:-.045em}.hero h1 strong{background:none;-webkit-text-fill-color:initial;color:#8e123f}.hero .actions{display:flex;flex-wrap:wrap}.hero .btn{min-height:46px}.section{padding:42px 0;border:0}.feature{background:#fff;border:1px solid #eadde1;border-radius:24px;padding:clamp(20px,4vw,40px);gap:4%}.feature h2,.contact h2{font:800 clamp(34px,4vw,56px)/1.08 "Outfit",sans-serif;letter-spacing:-.035em}.feature-image,.coach .feature-image{border-radius:18px;height:360px;min-height:0}.feature .summary{font-size:15px}.slg-freebie-box{max-width:none!important}.faq-section{background:transparent;padding:18px 0 36px}.faq-shell{background:#fff;border:1px solid #eadde1;border-radius:20px;padding:24px}.faq-shell h2{font:700 clamp(25px,3vw,36px)/1.2 "Outfit",sans-serif}.coach{background:transparent;color:#fff}.coach .feature{background:#243b36;border-color:#243b36}.coach .feature h2 i{color:#b9dfcb}.coach .btn.light{background:#d5e9dc;border-color:#d5e9dc;color:#243b36}.coach-faq{color:#191919}.coach-faq .faq-shell{background:#fff;color:#191919}.coach-faq .faq-shell details,.coach-faq .faq-shell summary,.coach-faq .faq-shell p{color:#191919;border-color:#e4ddd9}.coach-faq .faq-shell h2 i{color:#8e123f}#better-eating{background:transparent}#better-eating .feature{background:#edf5ec;border-color:#d7e6d7}#better-eating .label,#better-eating h2 i{color:#34684b}#better-eating .btn{background:#34684b;border-color:#34684b;color:#fff}.meal-art{border-radius:18px;min-height:320px}.contact{margin-top:24px}.contact-image{border-radius:18px}.contact-content{padding:40px 0}.app-heading{margin:50px auto 0;text-align:center}.app-heading h2{font:800 clamp(30px,4vw,48px)/1.1 "Outfit",sans-serif;margin:8px 0}.app-heading p{color:#65545a;margin:0}.footer-content a{display:inline-block;margin:5px 12px 5px 0}
 @media(max-width:720px){.hero{width:calc(100% - 28px);margin:18px auto;display:flex;flex-direction:column}.hero-content{order:1;padding:28px 20px}.hero-image{order:2;min-height:240px;height:260px}.hero h1{font-size:clamp(37px,10vw,53px)}.hero .actions{display:grid;grid-template-columns:1fr}.feature{padding:20px;gap:18px}.feature-image,.coach .feature-image{height:260px}.section{padding:22px 0}.faq-section{padding:12px 0 24px}.faq-shell{padding:18px}.app-heading{margin-top:32px}.contact-image{margin-bottom:20px}.header-inner{gap:8px}.logo{font-size:15px}.nav{gap:6px}.lang button{padding:6px}.cart-trigger{padding:6px!important}}
 
+
+/* Pink Sticker Collection: make the freebie artwork readable on phones. */
+.pink-sticker-grid{align-items:stretch}
+.pink-sticker-preview{display:block;width:100%;height:auto;min-width:0;aspect-ratio:1;object-fit:contain;background:#fff;border:1px solid #f0e1e7;border-radius:16px;padding:12px}
+@media(max-width:720px){
+  #pink-sticker-collection .pink-sticker-layout{grid-template-columns:minmax(0,1fr)!important;gap:24px!important}
+  #pink-sticker-collection .pink-sticker-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important;width:100%}
+  #pink-sticker-collection .pink-sticker-preview{width:100%;height:auto;min-height:0;aspect-ratio:1;object-fit:contain;padding:12px;border-radius:16px}
+}
 </style>
 
 <style id="slg-photo-framing-2026">
@@ -511,7 +520,7 @@ body{background:var(--canvas);color:var(--ink)}
 <img class="feature-image" src="/self-love-gym/photos/workouts-2026.jpeg" alt="Woman exercising with dumbbells" loading="lazy" decoding="async">
 </div></section>
 <section class="section" id="pink-sticker-collection" style="background:#fff5f8">
-<div class="shell" style="display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:center">
+<div class="shell pink-sticker-layout" style="display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:center">
 <div>
 <div class="kicker label" data-en="A LITTLE SOMETHING FREE" data-es="UN REGALO PARA TI">A LITTLE SOMETHING FREE</div>
 <h2 style="font:900 clamp(42px,5vw,68px)/.98 Outfit,sans-serif;letter-spacing:-.055em;margin:14px 0" data-en="Pink Sticker <i>Collection.</i>" data-es="Colección de stickers <i>Pink.</i>">Pink Sticker <i>Collection.</i></h2>
@@ -525,19 +534,19 @@ body{background:var(--canvas);color:var(--ink)}
 <p id="slg-pink-stickers-feedback" role="status" aria-live="polite" style="font-size:12px;margin:0;color:#751d42"></p>
 </form>
 </div>
-<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
-<img src="/self-love-gym/freebies/pink-sticker-collection/01-dumbbell.png" alt="01 dumbbell sticker" loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:12px;padding:5px">
-<img src="/self-love-gym/freebies/pink-sticker-collection/02-laptop.png" alt="02 laptop sticker" loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:12px;padding:5px">
-<img src="/self-love-gym/freebies/pink-sticker-collection/03-camera.png" alt="03 camera sticker" loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:12px;padding:5px">
-<img src="/self-love-gym/freebies/pink-sticker-collection/04-bow.png" alt="04 bow sticker" loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:12px;padding:5px">
-<img src="/self-love-gym/freebies/pink-sticker-collection/05-smoothie.png" alt="05 smoothie sticker" loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:12px;padding:5px">
-<img src="/self-love-gym/freebies/pink-sticker-collection/06-plant.png" alt="06 plant sticker" loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:12px;padding:5px">
-<img src="/self-love-gym/freebies/pink-sticker-collection/07-hoodie.png" alt="07 hoodie sticker" loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:12px;padding:5px">
-<img src="/self-love-gym/freebies/pink-sticker-collection/08-gym-bag-1.png" alt="08 gym bag 1 sticker" loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:12px;padding:5px">
-<img src="/self-love-gym/freebies/pink-sticker-collection/09-planner-1.png" alt="09 planner 1 sticker" loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:12px;padding:5px">
-<img src="/self-love-gym/freebies/pink-sticker-collection/10-gym-bag-2.png" alt="10 gym bag 2 sticker" loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:12px;padding:5px">
-<img src="/self-love-gym/freebies/pink-sticker-collection/11-planner-2.png" alt="11 planner 2 sticker" loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:12px;padding:5px">
-<img src="/self-love-gym/freebies/pink-sticker-collection/12-gym-bag-3.png" alt="12 gym bag 3 sticker" loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:12px;padding:5px">
+<div class="pink-sticker-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<img src="/self-love-gym/freebies/pink-sticker-collection/01-dumbbell.png" alt="01 dumbbell sticker" loading="lazy" decoding="async" class="pink-sticker-preview" loading="lazy" decoding="async">
+<img src="/self-love-gym/freebies/pink-sticker-collection/02-laptop.png" alt="02 laptop sticker" loading="lazy" decoding="async" class="pink-sticker-preview" loading="lazy" decoding="async">
+<img src="/self-love-gym/freebies/pink-sticker-collection/03-camera.png" alt="03 camera sticker" loading="lazy" decoding="async" class="pink-sticker-preview" loading="lazy" decoding="async">
+<img src="/self-love-gym/freebies/pink-sticker-collection/04-bow.png" alt="04 bow sticker" loading="lazy" decoding="async" class="pink-sticker-preview" loading="lazy" decoding="async">
+<img src="/self-love-gym/freebies/pink-sticker-collection/05-smoothie.png" alt="05 smoothie sticker" loading="lazy" decoding="async" class="pink-sticker-preview" loading="lazy" decoding="async">
+<img src="/self-love-gym/freebies/pink-sticker-collection/06-plant.png" alt="06 plant sticker" loading="lazy" decoding="async" class="pink-sticker-preview" loading="lazy" decoding="async">
+<img src="/self-love-gym/freebies/pink-sticker-collection/07-hoodie.png" alt="07 hoodie sticker" loading="lazy" decoding="async" class="pink-sticker-preview" loading="lazy" decoding="async">
+<img src="/self-love-gym/freebies/pink-sticker-collection/08-gym-bag-1.png" alt="08 gym bag 1 sticker" loading="lazy" decoding="async" class="pink-sticker-preview" loading="lazy" decoding="async">
+<img src="/self-love-gym/freebies/pink-sticker-collection/09-planner-1.png" alt="09 planner 1 sticker" loading="lazy" decoding="async" class="pink-sticker-preview" loading="lazy" decoding="async">
+<img src="/self-love-gym/freebies/pink-sticker-collection/10-gym-bag-2.png" alt="10 gym bag 2 sticker" loading="lazy" decoding="async" class="pink-sticker-preview" loading="lazy" decoding="async">
+<img src="/self-love-gym/freebies/pink-sticker-collection/11-planner-2.png" alt="11 planner 2 sticker" loading="lazy" decoding="async" class="pink-sticker-preview" loading="lazy" decoding="async">
+<img src="/self-love-gym/freebies/pink-sticker-collection/12-gym-bag-3.png" alt="12 gym bag 3 sticker" loading="lazy" decoding="async" class="pink-sticker-preview" loading="lazy" decoding="async">
 </div>
 </div></section>
 <section class="section" id="free-mini-planner" style="background:#faf4f6">
