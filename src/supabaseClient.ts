@@ -323,12 +323,12 @@ export type CoachEmailInboxItem = {
   receivedAt?: string;
 };
 
-export async function testCoachPrivateStorage(): Promise<boolean> {
+export async function testCoachPrivateStorage(): Promise<'completed' | 'pending' | 'failed'> {
   const { data, error } = await supabase.functions.invoke('slg-coach-media', { body: { action: 'connection_test' } });
   if (error) {
     let code = 'UNKNOWN';
     try { const payload = await error.context?.json(); if (/^MAKE_[A-Z0-9_]+$/.test(payload?.code || '')) code = payload.code; } catch { /* no response body */ }
     throw new Error(code);
   }
-  return data?.gateway_accepted === true;
+  return data?.gateway_accepted === true ? 'completed' : data?.queue_status === 'pending' ? 'pending' : 'failed';
 }
