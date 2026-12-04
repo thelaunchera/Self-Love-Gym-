@@ -34,7 +34,7 @@ import CoachCalendar, { formatStart } from './CoachCalendar';
 import VisitResponse from './VisitResponse';
 import ClientProfile from './ClientProfile';
 
-import { api, auth, ownerAccess, visitConfirmation, coachEmailQueue, coachEmailMailbox, testCoachPrivateStorage } from './supabaseClient';
+import { sendCoachWorkout, api, auth, ownerAccess, visitConfirmation, coachEmailQueue, coachEmailMailbox, testCoachPrivateStorage } from './supabaseClient';
 import type { VisitStatus, CoachEmailQueueItem, CoachEmailInboxItem, CoachEmailPreferences } from './supabaseClient';
 import { translateUi } from './i18n';
 import type { Language } from './i18n';
@@ -425,6 +425,8 @@ function App() {
     return () => { document.removeEventListener('pointerdown', closeOutside); document.removeEventListener('keydown', closeOnEscape); };
   }, [notificationsOpen]);
   const [copiedPaymentLink, setCopiedPaymentLink] = useState<string | null>(null);
+  const [sendingWorkout, setSendingWorkout] = useState<string | null>(null);
+  const workoutSendLock = useRef(false);
   const [workoutTitle, setWorkoutTitle] = useState('');
   const [workoutDetails, setWorkoutDetails] = useState('');
   const [workoutTarget, setWorkoutTarget] = useState('group');
@@ -1616,7 +1618,7 @@ function App() {
                     <button className="primary-button" type="submit"><Send size={16}/>{language === 'es' ? 'Guardar rutina' : 'Save workout'}</button>
                   </form>
                   {activityNotice && <p role="status" className="form-hint">{activityNotice}</p>}
-                  <div className="coach-extra-list">{workspace.workouts.map(item => { const recipients = item.target === 'group' ? workspace.clients.filter(c => c.status === 'Active') : workspace.clients.filter(c => c.id === item.target); const emails = recipients.map(c => c.email).filter(Boolean); return <article className="coach-extra-card" key={item.id}><div><strong>{item.title}</strong><small>{item.target === 'group' ? (language === 'es' ? 'Grupo · clientes activos' : 'Group · active clients') : recipients[0]?.name ?? 'Client'}</small><p>{item.details}</p></div><button type="button" className="secondary-button" disabled={!emails.length} onClick={() => { window.location.href = 'mailto:' + emails.join(',') + '?subject=' + encodeURIComponent(item.title) + '&body=' + encodeURIComponent(item.details); }}>{language === 'es' ? 'Preparar envío' : 'Prepare email'}</button></article>; })}{!workspace.workouts.length && <p className="empty-mini">{language === 'es' ? 'Crea tu primera rutina.' : 'Create your first workout.'}</p>}</div>
+                  <div className="coach-extra-list">{workspace.workouts.map(item => { const recipients = item.target === 'group' ? workspace.clients.filter(c => c.status === 'Active') : workspace.clients.filter(c => c.id === item.target); const emails = recipients.map(c => c.email).filter(Boolean); return <article className="coach-extra-card" key={item.id}><div><strong>{item.title}</strong><small>{item.target === 'group' ? (language === 'es' ? 'Grupo · clientes activos' : 'Group · active clients') : recipients[0]?.name ?? 'Client'}</small><p>{item.details}</p></div><button type="button" className="secondary-button" disabled={!emails.length || mode !== 'account' || sendingWorkout !== null} onClick={async () => { if(workoutSendLock.current) return; workoutSendLock.current=true; setSendingWorkout(item.id); try { const count=await sendCoachWorkout(item.id, language); setActivityNotice(language === 'es' ? 'Envío aceptado: '+count : 'Delivery accepted: '+count); } catch { setActivityNotice(language === 'es' ? 'No se pudo confirmar el envío. Intenta nuevamente dentro de 24 horas.' : 'Delivery could not be confirmed. Retry within 24 hours.'); } finally { workoutSendLock.current=false; setSendingWorkout(null); } }}>{sendingWorkout === item.id ? (language === 'es' ? 'Enviando…' : 'Sending…') : (language === 'es' ? 'Enviar al cliente' : 'Send to client')}</button></article>; })}{!workspace.workouts.length && <p className="empty-mini">{language === 'es' ? 'Crea tu primera rutina.' : 'Create your first workout.'}</p>}</div>
                 </section>
               )}
 
