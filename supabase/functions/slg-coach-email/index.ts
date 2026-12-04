@@ -217,8 +217,8 @@ Deno.serve(async(req:Request)=>{
       if(!subject||!message) return json(req,{error:"Workout is empty."},400);
       const media=Array.isArray(item.media)?item.media:[];
       if(media.length) {
-        const prepared=await coachRpc((req.headers.get("authorization")??"").replace(/^Bearer\s+/i,""),"slg_prepare_coach_email_delivery",{p_workout_id:workoutId});
-        return json(req,{ok:false,code:"PRIVATE_DELIVERY_PREPARED",error:"Private delivery is prepared but not enabled. No email was sent.",prepared:prepared?.recipients??0,sent:0},409);
+        const queued=await coachRpc((req.headers.get("authorization")??"").replace(/^Bearer\s+/i,""),"slg_prepare_coach_email_delivery",{p_workout_id:workoutId});
+        return json(req,{ok:true,status:"pending",queued:queued?.recipients??0,attachments:queued?.attachments??0,sent:0},202);
       }
       const key=Deno.env.get("RESEND_API_KEY");
       if(!key) return json(req,{error:"Email delivery is not configured."},503);
