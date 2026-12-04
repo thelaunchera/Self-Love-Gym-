@@ -338,6 +338,7 @@ function App() {
   const [workspace, setWorkspace] = useState<Workspace>(loadDemo);
   const [account, setAccount] = useState<Account | null>(null);
   const [businessProfile, setBusinessProfile] = useState({ name: '', phone: '' });
+  const coachDisplayName = businessProfile.name.trim() || (account?.name && !account.name.includes('@') ? account.name.trim() : '') || 'Coach';
   const [businessLoaded, setBusinessLoaded] = useState(false);
   const [businessPrompt, setBusinessPrompt] = useState(false);
   const [businessBusy, setBusinessBusy] = useState(false);
@@ -1302,9 +1303,9 @@ function App() {
           </p>
         </div>
         <div className="sidebar-foot">
-          <span className="avatar">{account?.name?.[0] ?? 'S'}</span>
+          <span className="avatar">{coachDisplayName[0].toUpperCase()}</span>
           <div>
-            <strong>{account.name}</strong>
+            <strong>{coachDisplayName}</strong>
             <span>
               Your private workspace
             </span>
@@ -1419,7 +1420,7 @@ function App() {
                   <section className="welcome-hero">
                     <div className="welcome-copy">
                       <span>{language === 'es' ? 'TU ESPACIO DE COACHING' : 'YOUR COACHING SPACE'}</span>
-                      <h2>{language === 'es' ? '¡Buenos días' : 'Good morning'}, {account?.name?.split(' ')[0] || 'Coach'} ✨</h2>
+                      <h2>{language === 'es' ? '¡Buenos días' : 'Good morning'}, {coachDisplayName} ✨</h2>
                       <p>{language === 'es' ? 'Pequeños pasos, grandes cambios. Aquí tienes el resumen de tu comunidad.' : 'Small steps create big changes. Here is what is happening in your community.'}</p>
                       <div className="welcome-pills">
                         <span>{workspace.clients.filter(item => item.status === 'Active').length} {language === 'es' ? 'clientes activos' : 'active clients'}</span>
