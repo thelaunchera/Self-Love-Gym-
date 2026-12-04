@@ -35,6 +35,12 @@ export default function ClientProfile({ language: lang, client, sessions, paymen
   const past = sessions.filter(s => s.date < todayKey).length;
   const owed = payments.filter(p => p.status === 'Due').reduce((total,p)=>total+p.amount,0);
   const sortedCheckins = [...checkins].sort((a,b)=>b.date.localeCompare(a.date));
+  const timeline = [
+    ...(client.joined ? [{id:'joined',date:client.joined,title:es?'Cliente inscrito':'Client enrolled',detail:client.name}] : []),
+    ...sessions.map(s=>({id:'session-'+s.id,date:s.date,title:es?'Sesión':'Session',detail:[s.type,formatStart(s.startTime,lang),s.status].filter(Boolean).join(' · ')})),
+    ...payments.map(p=>({id:'payment-'+p.id,date:p.paidAt||p.due,title:p.status==='Paid'?(es?'Pago registrado':'Payment recorded'):(es?'Pago pendiente':'Payment due'),detail:usd(p.amount)+' · '+(es?'Registro manual':'Manual entry')})),
+    ...checkins.map(p=>({id:'checkin-'+p.id,date:p.date,title:es?'Seguimiento':'Check-in',detail:[p.energy,p.note].filter(Boolean).join(' · ')}))
+  ].filter(item=>item.date).sort((a,b)=>b.date.localeCompare(a.date));
   return (
     <div className="coach-profile">
       <button type="button" className="coach-profile-back" onClick={onBack}><ArrowLeft size={18}/>{es ? 'Volver a clientes' : 'Back to clients'}</button>
@@ -57,6 +63,10 @@ export default function ClientProfile({ language: lang, client, sessions, paymen
         <div><span>{es ? 'Sesiones anteriores' : 'Past sessions'}</span><strong>{past}</strong></div>
         <div><span>{es ? 'Pendiente manual' : 'Manual amount due'}</span><strong>{usd(owed)}</strong></div>
       </div>
+      <section className="coach-profile-card">
+        <div className="coach-profile-card-heading"><h3>{es?'Historial del cliente':'Client timeline'}</h3><Clock3 size={18}/></div>
+        {timeline.length ? <div style={{maxHeight:420,overflowY:'auto'}}>{timeline.map(item=><div className="coach-profile-entry static" key={item.id}><span className="coach-profile-entry-icon"><Clock3 size={18}/></span><span style={{minWidth:0,overflowWrap:'anywhere'}}><strong>{item.title}</strong><small>{dateLabel(item.date,lang)} · {item.detail}</small></span></div>)}</div> : <div className="coach-profile-empty">{es?'Todavía no hay actividad registrada.':'No recorded activity yet.'}</div>}
+      </section>
       <div className="coach-profile-grid">
         <section className="coach-profile-card">
           <h3>{es ? 'Información de contacto' : 'Contact information'}</h3>
