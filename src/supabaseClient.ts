@@ -320,3 +320,9 @@ export type CoachEmailInboxItem = {
   from?: { email?: string; name?: string }[];
   receivedAt?: string;
 };
+
+export async function testCoachPrivateStorage(): Promise<boolean> {
+  const { data, error } = await supabase.functions.invoke('slg-coach-media', { body: { action: 'connection_test' } });
+  if (error) throw new Error('Private storage connection could not be verified.');
+  return data?.gateway_accepted === true;
+}
