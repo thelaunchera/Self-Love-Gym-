@@ -528,7 +528,7 @@ function App() {
   }, [account, mode, visitorToken]);
 
   useEffect(() => {
-    if (section === 'Messages' && account && mode === 'account') void loadCoachEmailQueue();
+    if (['Messages','Calendar'].includes(section) && account && mode === 'account') void loadCoachEmailQueue();
   }, [section, account?.userId, mode]);
 
   useEffect(() => {
@@ -1646,6 +1646,14 @@ function App() {
                   visitBusy={visitBusy}
                   visitFeedbackFor={item => visitFeedback[item.id]}
                 />
+              )}
+
+              {section === 'Calendar' && mode === 'account' && (
+                <section className="panel list-panel">
+                  <div className="list-toolbar"><div><span className="eyebrow">COACH DESK</span><h2>{language==='es'?'Calendario de automatizaciones':'Automation calendar'}</h2></div><button className="secondary-button" disabled={emailQueueLoading} onClick={()=>void loadCoachEmailQueue()}>{language==='es'?'Actualizar':'Refresh'}</button></div>
+                  {emailQueueNotice && <p role="status">{emailQueueNotice}</p>}
+                  {emailQueueLoading ? <p>{language==='es'?'Cargando…':'Loading…'}</p> : emailQueue.filter(item=>!['sent','cancelled','canceled','failed'].includes(item.status)).length ? [...emailQueue].filter(item=>!['sent','cancelled','canceled','failed'].includes(item.status)).sort((a,b)=>a.scheduled_at.localeCompare(b.scheduled_at)).map(item=><div className="record-row" key={item.id}><div className="record-icon peach"><Mail size={20}/></div><div className="record-main"><strong>{item.subject}</strong><span>{item.recipient}</span><small>{new Date(item.scheduled_at).toLocaleString(language==='es'?'es-US':'en-US',{timeZone:emailPreferences.timezone})} · {emailPreferences.timezone}</small><small>{item.status.replaceAll('_',' ')} · {item.approved_at?(language==='es'?'Aprobado':'Approved'):(language==='es'?'Sin aprobar':'Not approved')}</small></div><button className="secondary-button" onClick={()=>navigate('Messages')}>{language==='es'?'Revisar':'Review'}</button></div>) : <p>{language==='es'?'No hay envíos pendientes.':'No pending deliveries.'}</p>}
+                </section>
               )}
 
               {section === 'Clients' && (selectedClient ? (
