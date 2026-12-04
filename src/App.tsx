@@ -437,6 +437,11 @@ function App() {
   function reportVisit(id: string, message: string, error = false) { setVisitFeedback(current => ({ ...current, [id]: { message, error } })); setVisitNotice(message); }
   function visitError(cause: unknown, fallback: string) { return cause && typeof cause === 'object' && 'message' in cause && typeof cause.message === 'string' ? cause.message : fallback; }
   // Automatic follow-ups remain in review until this coach explicitly approves them.
+  const [coachTemplates,setCoachTemplates]=useState<Record<string,{subject:string;body:string}>>({});
+  const [templateNotice,setTemplateNotice]=useState('');
+  const [templateReady,setTemplateReady]=useState(false);
+  const [templateBusy,setTemplateBusy]=useState(false);
+  useEffect(()=>{let active=true;setCoachTemplates({});setTemplateReady(false);setTemplateNotice('');if(account?.userId&&account.userId!=='public-preview')void auth.getCoachTemplates().then(value=>{if(active){setCoachTemplates(value);setTemplateReady(true);}}).catch(()=>{if(active)setTemplateNotice('Could not load templates.');});return()=>{active=false;};},[account?.userId]);
   const [emailQueue, setEmailQueue] = useState<CoachEmailQueueItem[]>([]);
   const [emailQueueLoading, setEmailQueueLoading] = useState(false);
   const [emailQueueBusy, setEmailQueueBusy] = useState<string | null>(null);
@@ -1865,6 +1870,12 @@ function App() {
                           {emailConnection.connected ? <button onClick={() => void disconnectCoachMailbox()} disabled={emailConnectionBusy}>{language === 'es' ? 'Desconectar' : 'Disconnect'}</button> : <><button onClick={() => void connectCoachMailbox('google')} disabled={emailConnectionBusy}>{language === 'es' ? 'Conectar Gmail' : 'Connect Gmail'}</button><button onClick={() => void connectCoachMailbox('microsoft')} disabled={emailConnectionBusy}>{language === 'es' ? 'Conectar Outlook' : 'Connect Outlook'}</button></>}
                         </div>
                       </div>
+                      <section className="email-preferences-card">
+                        <div className="email-preferences-heading"><div><strong>{language==='es'?'Plantillas de correo':'Email templates'}</strong><span>{language==='es'?'Edita y guarda tus textos. El envío automático de estas plantillas aún no está disponible.':'Edit and save your copy. Automatic delivery of these templates is not yet available.'}</span></div></div>
+                        {([['welcome','Bienvenida','Welcome'],['before','Antes del entrenamiento','Before training'],['attendance','Confirmar asistencia','Attendance confirmation'],['today','Hoy es el día','Training day'],['after','Después del entrenamiento','After training'],['nutrition','Nutrición entre sesiones','Between-session nutrition']] as const).map(([key,es,en])=><details key={key} style={{padding:'12px 0'}}><summary>{language==='es'?es:en}</summary><div className="field"><label>{language==='es'?'Asunto':'Subject'}</label><input disabled={!templateReady||templateBusy} maxLength={160} value={coachTemplates[key]?.subject??''} onChange={e=>setCoachTemplates(p=>({...p,[key]:{subject:e.target.value,body:p[key]?.body??''}}))}/></div><div className="field"><label>{language==='es'?'Mensaje':'Message'}</label><textarea disabled={!templateReady||templateBusy} rows={4} maxLength={4000} value={coachTemplates[key]?.body??''} onChange={e=>setCoachTemplates(p=>({...p,[key]:{subject:p[key]?.subject??'',body:e.target.value}}))}/></div></details>)}
+                        <button className="primary-button" disabled={!templateReady||templateBusy} onClick={async()=>{if(!(await confirmEmailAction(language==='es'?'¿Guardar tus plantillas?':'Save your templates?')))return;setTemplateBusy(true);try{await auth.saveCoachTemplates(coachTemplates);setTemplateNotice(language==='es'?'Plantillas guardadas.':'Templates saved.');}catch(e){setTemplateNotice(e instanceof Error?e.message:'Could not save templates.');}finally{setTemplateBusy(false);}}}>{language==='es'?'Guardar plantillas':'Save templates'}</button>
+                        {templateNotice&&<p role="status">{templateNotice}</p>}
+                      </section>
                       <div className="email-preferences-card">
                         <div className="email-preferences-heading"><div><strong>{language === 'es' ? 'Preferencias de seguimiento' : 'Follow-up preferences'}</strong><span>{language === 'es' ? 'Guarda borradores automáticos para revisarlos antes de enviar.' : 'Prepare automatic drafts for review before anything sends.'}</span></div><button onClick={() => void saveEmailPreferences()} disabled={emailPreferencesBusy}>{emailPreferencesBusy ? (language === 'es' ? 'Guardando…' : 'Saving…') : (language === 'es' ? 'Guardar' : 'Save')}</button></div>
                         <div className="email-preferences-grid">
