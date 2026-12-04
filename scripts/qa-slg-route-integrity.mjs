@@ -10,6 +10,7 @@ const required = [
   "src/App.tsx",
   "src/supabaseClient.ts",
   "coach-desk.html",
+  "public/demos/self-love-gym-coach-desk/index.html",
   "public/workout/index.html",
   "public/workout/app.js",
   "public/workout/sw.js",
@@ -48,6 +49,8 @@ for (const file of required) assert(exists(file), `Missing standalone Self Love 
 const rootPage = read("index.html");
 assert(rootPage.includes("/self-love-gym/"), "Site root must route visitors to the Self Love Gym landing page.");
 const coachEntry = read("coach-desk.html");
+const coachDemo = read("public/demos/self-love-gym-coach-desk/index.html");
+assert(coachDemo.includes("window.location.replace('/apps/self-love-gym/?demo=1')") && coachDemo.includes('href="/apps/self-love-gym/?demo=1"'), "Coach Desk demo route must forward to the standalone preview.");
 assert(coachEntry.includes("./src/main.tsx"), "Coach Desk entry must load its own React application.");
 const vite = read("vite.config.ts");
 assert(vite.includes("coach-desk.html") && vite.includes("index.html"), "Vite must build the landing route and Coach Desk entry separately.");
