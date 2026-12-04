@@ -57,6 +57,7 @@ type Session = {
   minutes: number;
   type: string;
   note: string;
+  attendance?: 'Pending' | 'Attended' | 'No show' | 'Cancelled';
 };
 type Payment = {
   id: string;
@@ -400,7 +401,9 @@ function App() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [readAlerts,setReadAlerts] = useState<Record<string,boolean>>({});
-  useEffect(()=>{setReadAlerts({});},[account?.userId]);
+  const alertStorageKey = 'slg-read-alerts-v1:'+(account?.userId ?? 'demo');
+  useEffect(()=>{try{setReadAlerts(JSON.parse(localStorage.getItem(alertStorageKey)||'{}'));}catch{setReadAlerts({});}},[alertStorageKey]);
+  function markAlertRead(key:string){setReadAlerts(previous=>{const next={...previous,[key]:true};try{localStorage.setItem(alertStorageKey,JSON.stringify(next));}catch{/* session state still works */}return next;});}
   const notificationRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!modal) return;
@@ -800,6 +803,7 @@ function App() {
         startTime: current?.startTime ?? '',
         minutes: String(current?.minutes ?? 45),
         type: current?.type ?? 'Strength',
+        attendance: current?.attendance ?? 'Pending',
         note: current?.note ?? '',
       });
     } else if (kind === 'payment') {
@@ -914,6 +918,7 @@ function App() {
         startTime: startTimeValue || undefined,
         minutes: Number(form.minutes),
         type: form.type,
+        attendance: (['Pending','Attended','No show','Cancelled'].includes(form.attendance) ? form.attendance : 'Pending') as Session['attendance'],
         note: form.note.trim(),
       };
       next.sessions = form.id
@@ -1155,12 +1160,12 @@ function App() {
   const todayKey = today();
   const paymentsToReview = due.filter(item => item.due <= todayKey);
   const remindersToReview = pendingReminders.filter(item => item.due <= todayKey);
-  const sessionsToday = upcoming.filter(item => item.date === todayKey);
+  const sessionsToday = upcoming.filter(item => item.date === todayKey && (!item.attendance || item.attendance === 'Pending'));
   const needsAttention = paymentsToReview.length + remindersToReview.length + sessionsToday.length;
-  const pendingVisits = upcoming.filter(item => visitFor(item)?.status === 'Pending');
+  const pendingVisits = upcoming.filter(item => (!item.attendance || item.attendance === 'Pending') && item.date !== todayKey && visitFor(item)?.status === 'Pending');
   const confirmedToday = sessionsToday.filter(item => visitFor(item)?.status === 'Confirmed');
   const notificationItems: { key: string; count: number; label: string; Icon: typeof Bell; action: () => void }[] = [
-    ...sessionsToday.map(item=>({key:'session:'+item.id+':'+item.date+':'+item.startTime,count:1,label:(language==='es'?'Cita de hoy: ':'Appointment today: ')+clientName(item.clientId),Icon:CalendarDays,action:()=>{setCalendarFocusDate(item.date);navigate('Calendar');openModal('session',item);}})),
+    ...sessionsToday.filter(item=>visitFor(item)?.status !== 'Confirmed').map(item=>({key:'session:'+item.id+':'+item.date+':'+item.startTime,count:1,label:(language==='es'?'Cita de hoy: ':'Appointment today: ')+clientName(item.clientId),Icon:CalendarDays,action:()=>{setCalendarFocusDate(item.date);navigate('Calendar');openModal('session',item);}})),
     ...pendingVisits.map(item=>({key:'rsvp:'+item.id+':'+item.date+':'+item.startTime,count:1,label:(language==='es'?'Confirmación pendiente: ':'Pending RSVP: ')+clientName(item.clientId),Icon:Clock3,action:()=>{setCalendarFocusDate(item.date);navigate('Calendar');openModal('session',item);}})),
     ...confirmedToday.map(item=>({key:'confirmed:'+item.id+':'+item.date+':'+item.startTime,count:1,label:(language==='es'?'Cita confirmada: ':'Confirmed appointment: ')+clientName(item.clientId),Icon:Check,action:()=>{setCalendarFocusDate(item.date);navigate('Calendar');openModal('session',item);}})),
     ...remindersToReview.map(item=>({key:'reminder:'+item.id+':'+item.due,count:1,label:item.subject,Icon:Bell,action:()=>{navigate('Messages');openModal('reminder',item);}})),
@@ -1334,7 +1339,7 @@ function App() {
               </button>
               {notificationsOpen && <section id="slg-notification-panel" className="slg-notification-panel" aria-label={language === 'es' ? 'Notificaciones' : 'Notifications'}>
                 <div className="slg-notification-heading"><div><strong>{language === 'es' ? 'Notificaciones' : 'Notifications'}</strong><small>{language === 'es' ? 'Tu actividad actual' : 'Your current activity'}</small></div><button type="button" aria-label={language === 'es' ? 'Cerrar notificaciones' : 'Close notifications'} onClick={() => { setNotificationsOpen(false); notificationRef.current?.querySelector('button')?.focus(); }}><X size={18}/></button></div>
-                {notificationItems.length ? notificationItems.map(({key,count,label,Icon,action}) => <button type="button" className="slg-notification-row" key={key} onClick={()=>{setReadAlerts(previous=>({...previous,[key]:true}));setNotificationsOpen(false);action();}}><span className="slg-notification-icon"><Icon size={17}/></span><span>{label}</span><strong>{count}</strong><ChevronRight size={15}/></button>) : <p className="slg-notification-empty">{language === 'es' ? 'Todo al día. No tienes alertas pendientes.' : 'All caught up. No current alerts.'}</p>}
+                {notificationItems.length ? notificationItems.map(({key,count,label,Icon,action}) => <button type="button" className="slg-notification-row" key={key} onClick={()=>{markAlertRead(key);setNotificationsOpen(false);action();}}><span className="slg-notification-icon"><Icon size={17}/></span><span>{label}</span><strong>{count}</strong><ChevronRight size={15}/></button>) : <p className="slg-notification-empty">{language === 'es' ? 'Todo al día. No tienes alertas pendientes.' : 'All caught up. No current alerts.'}</p>}
               </section>}
             </div>
             <span className="topbar-private-label">{isPublicPreview ? (language === 'es' ? 'Modo de demostración' : 'Sample preview') : (language === 'es' ? 'Espacio privado' : 'Private workspace')}</span>
@@ -2300,6 +2305,7 @@ function App() {
                           <option>Other</option>
                         </select>
                       </label>
+                      <label>{language==='es'?'Asistencia':'Attendance'}<select value={form.attendance||'Pending'} onChange={event=>setForm({...form,attendance:event.target.value})}><option value="Pending">{language==='es'?'Pendiente':'Pending'}</option><option value="Attended">{language==='es'?'Asistió':'Attended'}</option><option value="No show">{language==='es'?'No asistió':'No show'}</option><option value="Cancelled">{language==='es'?'Cancelada':'Cancelled'}</option></select></label>
                       <label>
                         Private note
                         <textarea
