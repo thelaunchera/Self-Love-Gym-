@@ -16,6 +16,20 @@ export const auth = {
     });
     return () => subscription.unsubscribe();
   },
+  async getBusinessProfile() {
+    const { data, error } = await supabase.auth.getUser();
+    if (error) throw error;
+    if (!data.user) throw new Error('Sign in required');
+    const profile = data.user.user_metadata?.coach_business_profile;
+    return { name: typeof profile?.name === 'string' ? profile.name : '', phone: typeof profile?.phone === 'string' ? profile.phone : '' };
+  },
+  async saveBusinessProfile(profile: { name: string; phone: string }) {
+    const name = profile.name.trim(), phone = profile.phone.trim();
+    if (!name || name.length > 120 || phone.length > 40 || !/^[+()0-9 .-]{7,40}$/.test(phone) || phone.replace(/\D/g, '').length < 7) throw new Error('Enter a valid business name and phone number.');
+    const { error } = await supabase.auth.updateUser({ data: { coach_business_profile: { name, phone } } });
+    if (error) throw error;
+    return { name, phone };
+  },
   async updatePassword(password: string) {
     const { error } = await supabase.auth.updateUser({ password });
     if (error) throw error;
