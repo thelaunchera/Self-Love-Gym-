@@ -190,7 +190,7 @@
   const currentMove=()=>session?timeline(program(session.id))[session.index]:null;
   const persistSession=()=>{if(!session||session.finished)return;try{localStorage.setItem(SESSION_KEY,JSON.stringify({id:session.id,index:session.index,remaining:session.remaining,gentle:Boolean(session.gentle),savedAt:Date.now()}));}catch{}};
   const clearSession=()=>{try{localStorage.removeItem(SESSION_KEY);}catch{}};
-  const restoreSession=()=>{if(!state.started){clearSession();return false;}try{const savedSession=JSON.parse(localStorage.getItem(SESSION_KEY)||'null');const p=program(savedSession?.id),steps=p?timeline(p):[];if(!p||Date.now()-Number(savedSession.savedAt)>12*60*60*1000||!Number.isInteger(savedSession.index)||savedSession.index<0){clearSession();return false;}const index=Math.min(savedSession.index,steps.length-1);const move=steps[index],remaining=Number(savedSession.remaining);session={id:p.id,index,remaining:Number.isFinite(remaining)?Math.max(0,Math.min(move.seconds,remaining)):move.seconds,running:false,finished:false,gentle:Boolean(savedSession.gentle),lastCue:null,endAt:null};return true;}catch{clearSession();return false;}};
+  const restoreSession=()=>{if(!state.started){clearSession();return false;}try{const savedSession=JSON.parse(localStorage.getItem(SESSION_KEY)||'null');const p=program(savedSession?.id),steps=p?timeline(p):[];if(!p||Date.now()-Number(savedSession.savedAt)>15*60*1000||!Number.isInteger(savedSession.index)||savedSession.index<0){clearSession();return false;}const index=Math.min(savedSession.index,steps.length-1);const move=steps[index],remaining=Number(savedSession.remaining);session={id:p.id,index,remaining:Number.isFinite(remaining)?Math.max(0,Math.min(move.seconds,remaining)):move.seconds,running:false,finished:false,gentle:Boolean(savedSession.gentle),lastCue:null,endAt:null};return true;}catch{clearSession();return false;}};
   const requestWakeLock=async()=>{if(!('wakeLock' in navigator)||wakeLock)return;const requestId=++wakeLockRequest;try{const sentinel=await navigator.wakeLock.request('screen');if(requestId!==wakeLockRequest||!session?.running){try{await sentinel.release();}catch{}return;}wakeLock=sentinel;sentinel.addEventListener('release',()=>{if(wakeLock===sentinel)wakeLock=null;});}catch{if(requestId===wakeLockRequest)wakeLock=null;}};
   const releaseWakeLock=async()=>{wakeLockRequest++;const sentinel=wakeLock;wakeLock=null;if(!sentinel)return;try{await sentinel.release();}catch{}};
   const ensureAudio=()=>{if(audioContext)return audioContext;const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return null;try{audioContext=new Audio();return audioContext;}catch{return null;}};
@@ -263,6 +263,12 @@
   document.addEventListener('visibilitychange',()=>{if(!session||session.finished)return;if(document.hidden){if(session.running&&session.endAt)session.remaining=Math.max(0,Math.ceil((session.endAt-Date.now())/1000));persistSession();releaseWakeLock();}else if(session.running){requestWakeLock();}});
   window.addEventListener('pagehide',()=>{if(session?.running&&session.endAt)session.remaining=Math.max(0,Math.ceil((session.endAt-Date.now())/1000));persistSession();releaseWakeLock();});
   if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  const viewKey=KEY+'-resume-view';
+  const rememberView=()=>{try{localStorage.setItem(viewKey,JSON.stringify({page:state.page,at:Date.now()}));}catch{}};
+  const recoverView=()=>{try{const v=JSON.parse(localStorage.getItem(viewKey)||'null');if(v&&Date.now()-v.at>=0&&Date.now()-v.at<900000&&['home','workouts','plan','progress','settings'].includes(v.page))state.page=v.page;else state.page='home';}catch{}};
+  recoverView();
+  window.addEventListener('pagehide',rememberView);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)rememberView();else{recoverView();render();}});
   const restored=restoreSession();
   render();
   if(restored)setTimeout(()=>showToast(t('sessionResumed')),250);
