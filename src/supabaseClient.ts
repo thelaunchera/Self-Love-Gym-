@@ -10,6 +10,27 @@ const supabase = createClient('https://atrkarecooxkzmpkxrdu.supabase.co', 'sb_pu
 const AUTH_RETURN_URL = 'https://gym.thelaunchera.com/apps/self-love-gym/';
 const empty = () => ({ revision: 0, clients: [], sessions: [], payments: [], checkins: [], memberships: [], reminders: [] });
 export const auth = {
+  async getCoachTemplates(): Promise<Record<string,{subject:string;body:string}>> {
+    const {data,error}=await supabase.auth.getUser();
+    if(error||!data.user) throw error||new Error('Sign in required');
+    const raw=data.user.user_metadata?.coach_email_templates;
+    const result:Record<string,{subject:string;body:string}>={};
+    for(const key of ['welcome','before','attendance','today','after','nutrition']) {
+      if(typeof raw?.[key]?.subject==='string'&&typeof raw?.[key]?.body==='string') result[key]={subject:raw[key].subject,body:raw[key].body};
+    }
+    return result;
+  },
+  async saveCoachTemplates(templates:Record<string,{subject:string;body:string}>) {
+    const clean:Record<string,{subject:string;body:string}>={};
+    for(const key of ['welcome','before','attendance','today','after','nutrition']) {
+      const item=templates[key];
+      if(!item) continue;
+      if(item.subject.length>160||item.body.length>4000) throw new Error('Template is too long');
+      clean[key]={subject:item.subject.trim(),body:item.body.trim()};
+    }
+    const {error}=await supabase.auth.updateUser({data:{coach_email_templates:clean}});
+    if(error) throw error;
+  },
   onPasswordRecovery(callback: () => void) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'PASSWORD_RECOVERY') callback();
