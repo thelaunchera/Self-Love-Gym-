@@ -17,7 +17,10 @@ Deno.serve(async(req:Request)=>{
  const data=await req.json();
  if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).some(k=>k!=="action")||!["status","connection_test"].includes(data.action))return reply(req,{error:"Unsupported request"},400);
  if(data.action==="connection_test"){
- const secret=Deno.env.get("SLG_COACH_MAKE_SECRET")?.trim(), endpoint=Deno.env.get("SLG_COACH_MAKE_WEBHOOK_URL");
+ const vault=await fetch(PROJECT+"/rest/v1/rpc/slg_coach_media_credentials",{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+KEY,"Content-Type":"application/json"},body:"{}"});
+ if(!vault.ok)return reply(req,{error:"Connection not configured",code:"VAULT_READ_FAILED"},503);
+ const credentials=await vault.json();
+ const secret=credentials?.SLG_COACH_MAKE_SECRET?.trim(), endpoint=credentials?.SLG_COACH_MAKE_WEBHOOK_URL;
  if(!secret||!endpoint)return reply(req,{error:"Connection not configured",code:!secret?"MAKE_SECRET_MISSING":"MAKE_URL_MISSING"},503);
  let url:URL;try{url=new URL(endpoint.trim());}catch{return reply(req,{error:"Invalid webhook URL",code:"MAKE_URL_INVALID"},503);}
  if(url.origin!=="https://hook.us2.make.com"||url.username||url.password||url.search||url.hash||!/^\/[a-zA-Z0-9_-]+$/.test(url.pathname))return reply(req,{error:"Invalid webhook URL",code:"MAKE_URL_INVALID"},503);
