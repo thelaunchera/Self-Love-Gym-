@@ -63,7 +63,9 @@ assert(read("public/self-love-gym/free-app/index.html").includes("/workout/"), "
 const landing = read("public/self-love-gym/index.html");
 for (const route of [
   'href="https://gym.thelaunchera.com/eating/"',
-  'href="https://gym.thelaunchera.com/apps/self-love-gym/"',
+  'href="https://gym.thelaunchera.com/apps/self-love-gym/?demo=1"',
+  'id="coach-checkout"',
+  'id="coach"',
   'id="slg-freebie-form"',
   'id="coach-checkout"',
   "/functions/v1/slg-coach-desk-checkout",
