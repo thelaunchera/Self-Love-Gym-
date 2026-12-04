@@ -1,6 +1,6 @@
 const PROJECT=Deno.env.get("SUPABASE_URL")!, KEY=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const origins=new Set(["https://gym.thelaunchera.com"]);
-function reply(req:Request,body:unknown,status=200){return new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store","Access-Control-Allow-Origin":origins.has(req.headers.get("origin")||"")?req.headers.get("origin")!:"https://gym.thelaunchera.com","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Vary":"Origin"}})}
+function reply(req:Request,body:unknown,status=200){const code=(body as {code?:string})?.code;if(code)console.log("coach-media diagnostic",code);return new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store","Access-Control-Allow-Origin":origins.has(req.headers.get("origin")||"")?req.headers.get("origin")!:"https://gym.thelaunchera.com","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Vary":"Origin"}})}
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return reply(req,{},200);
  if(req.method!=="POST")return reply(req,{error:"Method not allowed"},405);
@@ -27,5 +27,5 @@ Deno.serve(async(req:Request)=>{
  const rows=await fetch(PROJECT+"/rest/v1/coach_drive_folders?coach_id=eq."+encodeURIComponent(user.id)+"&select=coach_id&limit=1",{headers:{apikey:KEY,Authorization:"Bearer "+KEY}});
  if(!rows.ok)return reply(req,{error:"Storage unavailable"},503);
  return reply(req,{folder_ready:(await rows.json()).length===1,upload_enabled:false});
- }catch{return reply(req,{error:"Storage unavailable"},503)}
+ }catch(e){return reply(req,{error:"Storage unavailable",code:e instanceof Error && e.name==="TimeoutError"?"MAKE_TIMEOUT":"MAKE_INTERNAL"},503)}
 });
