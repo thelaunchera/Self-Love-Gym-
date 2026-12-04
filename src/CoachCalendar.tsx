@@ -56,6 +56,8 @@ export default function CoachCalendar({ language, sessions, clients, focusDate, 
   const [month, setMonth] = useState(() => (focusDate || todayKey()).slice(0, 7));
   const [filter, setFilter] = useState('all');
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [attendanceChoice,setAttendanceChoice]=useState<'Attended'|'NoShow'|null>(null);
+  useEffect(()=>setAttendanceChoice(null),[selectedSessionId]);
 
   useEffect(() => {
     if (focusDate) { setSelectedDate(focusDate); setMonth(focusDate.slice(0, 7)); }
@@ -203,10 +205,11 @@ export default function CoachCalendar({ language, sessions, clients, focusDate, 
                 <button type="button" onClick={() => onShareVisit(selectedSession, 'sms')}>SMS</button>
               </>}
               {visitFor(selectedSession) && <>
-                <button type="button" disabled={visitBusy === selectedSession.id} onClick={() => onMarkVisit(selectedSession, 'Attended')}>{language === 'es' ? 'Asistió' : 'Attended'}</button>
-                <button type="button" disabled={visitBusy === selectedSession.id} onClick={() => onMarkVisit(selectedSession, 'NoShow')}>{language === 'es' ? 'No asistió' : 'No-show'}</button>
+                <button type="button" disabled={visitBusy === selectedSession.id} aria-pressed={attendanceChoice==='Attended'} style={attendanceChoice==='Attended'?{background:'#69358a',color:'white'}:undefined} onClick={() => setAttendanceChoice('Attended')}>{language === 'es' ? 'Asistió' : 'Attended'}</button>
+                <button type="button" disabled={visitBusy === selectedSession.id} aria-pressed={attendanceChoice==='NoShow'} style={attendanceChoice==='NoShow'?{background:'#69358a',color:'white'}:undefined} onClick={() => setAttendanceChoice('NoShow')}>{language === 'es' ? 'No asistió' : 'No-show'}</button>
               </>}
             </div>
+            {visitFor(selectedSession) && <div style={{marginTop:12}}><p>{language==='es'?'Asistencia registrada: ':'Recorded attendance: '}{visitFor(selectedSession)?.attendanceStatus==='Attended'?(language==='es'?'Asistió':'Attended'):visitFor(selectedSession)?.attendanceStatus==='NoShow'?(language==='es'?'No asistió':'No-show'):(language==='es'?'Pendiente':'Not marked')}</p><button type="button" className="coach-session-edit" disabled={!attendanceChoice||visitBusy===selectedSession.id} onClick={()=>{if(attendanceChoice)onMarkVisit(selectedSession,attendanceChoice);}}>{visitBusy===selectedSession.id?(language==='es'?'Guardando…':'Saving…'):(language==='es'?'Confirmar asistencia':'Confirm attendance')}</button></div>}
             {inviteUrlFor(selectedSession) && <p style={{ overflowWrap: 'anywhere', fontSize: 11 }}><a href={inviteUrlFor(selectedSession)} target="_blank" rel="noreferrer">{inviteUrlFor(selectedSession)}</a></p>}
             {visitFeedbackFor(selectedSession) && <p role={visitFeedbackFor(selectedSession)?.error ? 'alert' : 'status'} style={{fontSize:14,overflowWrap:'anywhere',color:visitFeedbackFor(selectedSession)?.error ? '#a12640' : '#35634b'}}>{visitFeedbackFor(selectedSession)?.message}</p>}
             <small>{language === 'es' ? 'Correo y SMS abren un mensaje para compartir el enlace.' : 'Email and SMS open a message to share this link.'}</small>
