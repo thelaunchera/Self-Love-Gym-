@@ -43,9 +43,9 @@ assert(emailWorker.includes('x-slg-app-email-token') && emailWorker.includes("sl
 assert(emailWorker.includes('const better=event.app_id==="better-eating"'), "Welcome email renderer must define the Better Eating brand branch in its own scope");
 assert(emailWorker.includes('const accent=better?"#35634b":"#9b365b"') && emailWorker.includes("slg_app_email_preferences") && emailWorker.includes("marketing_consent"), "Free-app emails must keep app-specific branding and consent preferences");
 assert(auth.includes("slg-auth-visual"), "Free-app sign-in must render its photo-led visual");
-assert(auth.includes("id=\\"slg-auth-name\\"") && auth.includes("autocomplete=\\"name\\""), "Both free-app login pages must collect a full name");
+assert(auth.includes('id="slg-auth-name"') && auth.includes('autocomplete="name"'), "Both free-app login pages must collect a full name");
 assert(auth.includes("auth.updateUser({data:{full_name:profileName}})"), "Free-app sign-in must persist the submitted name in the authenticated account profile");
-assert(auth.includes("id=\\"slg-account-name\\"") && auth.includes("slg-save-name"), "The signed-in account panel must allow the name to be edited and saved");
+assert(auth.includes('id="slg-account-name"') && auth.includes("slg-save-name"), "The signed-in account panel must allow the name to be edited and saved");
 assert(auth.includes("function showToast(message,kind=\"success\")"), "Free-app auth must show accessible popup confirmations");
 assert(auth.includes("aria-live"), "Popup confirmations must be announced to assistive technology");
 assert(auth.includes("showToast(msg.textContent,\"success\")"), "Successful code requests must show a confirmation banner");
