@@ -101,6 +101,8 @@ try {
     return {
       overlayZ: Number.parseInt(getComputedStyle(overlay).zIndex || '0', 10),
       navZ: Number.parseInt(getComputedStyle(nav).zIndex || '0', 10),
+      overlayTop: overlay.getBoundingClientRect().top,
+      overlayBottom: overlay.getBoundingClientRect().bottom,
       detailTop: detailRect.top,
       detailBottom: detailRect.bottom,
       closeTop: closeRect.top,
@@ -110,6 +112,7 @@ try {
   });
   assert(mobileLayerMetrics, 'Session detail layer metrics are available');
   assert(mobileLayerMetrics.overlayZ > mobileLayerMetrics.navZ, 'Session detail stays above the mobile navigation');
+  assert(mobileLayerMetrics.overlayTop >= -1 && mobileLayerMetrics.overlayBottom <= mobileLayerMetrics.viewportHeight + 1, 'Session overlay padding is contained by the dynamic mobile viewport');
   assert(mobileLayerMetrics.detailTop >= -1 && mobileLayerMetrics.detailBottom <= mobileLayerMetrics.viewportHeight + 1, 'Session detail fits the dynamic mobile viewport');
   assert(mobileLayerMetrics.closeTop >= -1, 'Session detail close control is not clipped at the top');
   assert.equal(mobileLayerMetrics.bodyOverflow, 'hidden', 'Background scrolling is locked while session details are open');
@@ -123,7 +126,9 @@ try {
   const editSessionButton = page.getByRole('button', { name: 'Edit session or time' });
   await editSessionButton.scrollIntoViewIfNeeded();
   const editBounds = await editSessionButton.boundingBox();
-  assert(editBounds && editBounds.y >= 0 && editBounds.y + editBounds.height <= 845, 'Edit session action remains fully inside the iPhone viewport');
+  const mobileViewportHeight = await page.evaluate(() => window.innerHeight);
+  assert(editBounds && editBounds.y >= 0 && editBounds.y + editBounds.height <= mobileViewportHeight + 1, 'Edit session action remains fully inside the iPhone viewport');
+  assert(await editSessionButton.isEnabled(), 'Edit session action remains enabled and actionable');
   await page.screenshot({ path: 'qa-screenshots/self-love-gym-session-detail-iphone-390.png' });
   await editSessionButton.click();
   await page.locator('.modal').waitFor({ state: 'visible' });
