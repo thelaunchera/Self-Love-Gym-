@@ -7,7 +7,7 @@ const MICROSOFT_CLIENT_ID = Deno.env.get("MICROSOFT_CLIENT_ID") ?? "";
 const MICROSOFT_CLIENT_SECRET = Deno.env.get("MICROSOFT_CLIENT_SECRET") ?? "";
 type Provider = "google" | "microsoft";
 type Account = { coach_id:string; provider:Provider; email:string; refresh_token_encrypted:string; grant_status:string };
-type QueueItem = { id:string; coach_id:string; recipient:string; subject:string; body:string; locale:string; event_key:string; event_type:string; attempt_count:number; approved_at:string|null };
+type QueueItem = { id:string; coach_id:string; recipient:string; subject:string; body:string; locale:string; event_key:string; event_type:string; attempt_count:number; approved_at:string|null; scheduled_at:string };
 const headers = { apikey:SERVICE_KEY, Authorization:"Bearer "+SERVICE_KEY, "Content-Type":"application/json" };
 const enc = (bytes:Uint8Array) => btoa(String.fromCharCode(...bytes));
 const dec = (value:string) => Uint8Array.from(atob(value), c=>c.charCodeAt(0));
@@ -115,7 +115,7 @@ async function generateJobs(account:Account,prefs:any,workspace:any,coachUserEma
   if(await enqueue(account.coach_id,"new_client:"+c.id,"new_client",email,tpl.subject,tpl.body,locale,createdAt))created++;
  }
  if(prefs.session_reminders)for(const s of sessions) {
-  if(s.status==="completed"||!s.date)continue;
+  if(["completed","cancelled","canceled"].includes(s.status)||!s.date)continue;
   const start=zonedDateTime(String(s.date),String(s.time||"09:00"),tz),due=new Date(start.getTime()-86400000);
   if(start<=now||due>now||start.getTime()-now.getTime()>86400000)continue;
   const c=byId.get(String(s.client_id));if(!c?.email)continue;
@@ -174,8 +174,8 @@ async function stillEligible(item:QueueItem,target:{account:Account,prefs:any,co
  const workspace=target.workspace??{},clients=Array.isArray(workspace.clients)?workspace.clients:[],checkins=Array.isArray(workspace.checkins)?workspace.checkins:[];
  const parts=item.event_key.split(":"),now=new Date();
  if(item.event_type==="inquiry") {
-  const id=parts[1],rows=await db("slg_inquiries?id=eq."+encodeURIComponent(id)+"&select=id,email,status,last_response_at,created_at&limit=1"),row=rows?.[0];
-  if(!row||!["new","contacted","in_progress"].includes(row.status)||row.last_response_at)return false;
+  const id=parts[1],rows=await db("slg_inquiries?id=eq."+encodeURIComponent(id)+"&select=id,email,status,last_response_at,created_at,assigned_coach_id&limit=1"),row=rows?.[0];
+  if(!row||String(row.assigned_coach_id)!==item.coach_id||String(row.email??"").trim().toLowerCase()!==item.recipient.toLowerCase()||!["new","contacted","in_progress"].includes(row.status)||row.last_response_at)return false;
   const prior=await logsFor(item.coach_id,item.recipient,row.created_at);
   if(prior.some((l:any)=>!String(l.event_key??"").startsWith("inquiry:"+id+":")))return false;
   if(await hasInboundReply(target.account,token,item.recipient,row.created_at))return false;
@@ -191,7 +191,7 @@ async function stillEligible(item:QueueItem,target:{account:Account,prefs:any,co
  }
  if(item.event_type==="session_reminder") {
   const session=(Array.isArray(workspace.sessions)?workspace.sessions:[]).find((x:any)=>String(x.id)===parts[1]);
-  if(!session||session.status==="completed"||!session.date)return false;
+  if(!session||["completed","cancelled","canceled"].includes(session.status)||!session.date)return false;
   const client=clients.find((x:any)=>String(x.id)===String(session.client_id));
   if(!client||String(client.email??"").trim().toLowerCase()!==item.recipient.toLowerCase())return false;
   const start=zonedDateTime(String(session.date),String(session.time||"09:00"),String(target.prefs.timezone||"America/New_York"));
@@ -230,14 +230,16 @@ async function processQueue() {
    needsReview++;
    continue;
   }
+  let providerAccepted=false;
   try {
    const token=await accessToken(target.account);
    if(!(await stillEligible(item,target,token))){await db("coach_email_queue?id=eq."+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:"cancelled",last_error:"The event is no longer eligible, a reply was received, or its preference was turned off.",locked_at:null})});continue;}
    const result=await send(target.account,token,item);
+   providerAccepted=true;
    await db("coach_email_log",{method:"POST",body:JSON.stringify({coach_id:item.coach_id,recipient,subject:item.subject,provider_message_id:result.id,thread_id:result.threadId,event_key:item.event_key,status:"sent"})});
    await db("coach_email_queue?id=eq."+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:"sent",sent_at:new Date().toISOString(),provider_message_id:result.id,locked_at:null,last_error:null})});sent++;
   } catch(error) {
-   const message=error instanceof Error?error.message:"Unknown email delivery error",ambiguous=/network|timeout|timed out|connection|fetch failed/i.test(message);
+   const message=error instanceof Error?error.message:"Unknown email delivery error",ambiguous=providerAccepted||/network|timeout|timed out|connection|fetch failed/i.test(message);
    await db("coach_email_queue?id=eq."+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:ambiguous?"needs_review":"failed",locked_at:null,last_error:message.slice(0,500),next_attempt_at:new Date(Date.now()+Math.min(60,5*item.attempt_count)*60000).toISOString()})});
    if(ambiguous)needsReview++;else failed++;
   }
