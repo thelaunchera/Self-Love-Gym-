@@ -14,7 +14,43 @@ Deno.serve(async(req:Request)=>{
  if(!/^[0-9a-f-]{36}$/i.test(user.id)||user.is_anonymous)return reply(req,{error:"Sign in required"},401);
  const approved=await fetch(PROJECT+"/rest/v1/rpc/coach_is_approved",{method:"POST",headers,body:"{}"});
  if(!approved.ok||await approved.json()!==true)return reply(req,{error:"Coach access required"},403);
- const data=await req.json();
+ const adminHeaders={apikey:KEY,Authorization:"Bearer "+KEY,"Content-Type":"application/json"};
+ const queue=PROJECT+"/rest/v1/slg_coach_media_requests";
+ const max=15*1024*1024;
+ const reader=req.body?.getReader();
+ if(!reader)return reply(req,{error:"Missing body"},400);
+ const decoder=new TextDecoder(); let raw="",total=0;
+ while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>Math.ceil(max/3)*4+4096){await reader.cancel();return reply(req,{error:"File too large"},413);}raw+=decoder.decode(value,{stream:true});}
+ raw+=decoder.decode();
+ let data;try{data=JSON.parse(raw);}catch{return reply(req,{error:"Invalid JSON"},400);}
+ if(data?.action==="upload"){
+ if(Object.keys(data).some(k=>!["action","kind","file_name","mime_type","content_base64"].includes(k)))return reply(req,{error:"Unsupported field"},400);
+ const {kind,file_name,mime_type,content_base64}=data;
+ const allowed:Record<string,string[]>={logo:["image/png","image/jpeg","image/webp"],photo:["image/png","image/jpeg","image/webp"],video:["video/mp4","video/quicktime","video/webm"],document:["application/pdf"]};
+ if(typeof kind!=="string"||!Object.hasOwn(allowed,kind)||!allowed[kind].includes(mime_type)||typeof file_name!=="string"||!file_name.trim()||file_name.length>140||/[\\/\x00-\x1f]/.test(file_name)||typeof content_base64!=="string"||content_base64.length>Math.ceil(max/3)*4)return reply(req,{error:"Invalid file"},400);
+ let bytes:Uint8Array;try{bytes=Uint8Array.from(atob(content_base64),c=>c.charCodeAt(0));}catch{return reply(req,{error:"Invalid base64"},400);}
+ if(!bytes.length||bytes.length>max)return reply(req,{error:"File size invalid"},413);
+ const ascii=(a:number,b:number)=>String.fromCharCode(...bytes.slice(a,b));
+ const valid=mime_type==="image/png"?bytes[0]===137&&ascii(1,4)==="PNG"&&bytes[4]===13&&bytes[5]===10&&bytes[6]===26&&bytes[7]===10:mime_type==="image/jpeg"?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:mime_type==="image/webp"?ascii(0,4)==="RIFF"&&ascii(8,12)==="WEBP":mime_type==="application/pdf"?ascii(0,5)==="%PDF-":mime_type==="video/webm"?bytes[0]===26&&bytes[1]===69&&bytes[2]===223&&bytes[3]===163:ascii(4,8)==="ftyp";
+ if(!valid)return reply(req,{error:"File type mismatch"},400);
+ const folder=await fetch(PROJECT+"/rest/v1/coach_drive_folders?coach_id=eq."+encodeURIComponent(user.id)+"&select=coach_id&limit=1",{headers:adminHeaders});
+ if(!folder.ok)return reply(req,{error:"Storage unavailable"},503);
+ if((await folder.json()).length!==1)return reply(req,{error:"Private folder not ready"},409);
+ const sha256=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
+ const lookup=async()=>{const r=await fetch(queue+"?coach_id=eq."+encodeURIComponent(user.id)+"&action=eq.upload&sha256=eq."+sha256+"&status=neq.failed&select=id,status&limit=1",{headers:adminHeaders});if(!r.ok)throw new Error("Queue lookup failed");return (await r.json())[0];};
+ const existing=await lookup();if(existing)return reply(req,{request_id:existing.id,status:existing.status,duplicate:true},200);
+ const id=crypto.randomUUID();
+ const inserted=await fetch(queue,{method:"POST",headers:adminHeaders,body:JSON.stringify({id,coach_id:user.id,action:"upload",kind,file_name:file_name.trim(),mime_type,size_bytes:bytes.length,sha256,content_base64})});
+ if(inserted.status===409){const duplicate=await lookup();if(duplicate)return reply(req,{request_id:duplicate.id,status:duplicate.status,duplicate:true});return reply(req,{error:"Another upload is pending"},409);}
+ if(!inserted.ok)return reply(req,{code:"QUEUE_WRITE_FAILED"},503);
+ return reply(req,{request_id:id,status:"pending",upload_enabled:true},202);
+ }
+ if(data?.action==="upload_status"){
+ if(Object.keys(data).some(k=>!["action","request_id"].includes(k))||typeof data.request_id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.request_id))return reply(req,{error:"Invalid request"},400);
+ const r=await fetch(queue+"?id=eq."+data.request_id+"&coach_id=eq."+encodeURIComponent(user.id)+"&action=eq.upload&select=id,status,error_code&limit=1",{headers:adminHeaders});
+ if(!r.ok)return reply(req,{error:"Storage unavailable"},503);
+ const row=(await r.json())[0];return row?reply(req,{request_id:row.id,status:row.status,error_code:row.error_code}):reply(req,{error:"Not found"},404);
+ }
  if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).some(k=>k!=="action")||!["status","connection_test"].includes(data.action))return reply(req,{error:"Unsupported request"},400);
  if(data.action==="connection_test"){
  const admin={apikey:KEY,Authorization:"Bearer "+KEY,"Content-Type":"application/json"};
@@ -23,13 +59,13 @@ Deno.serve(async(req:Request)=>{
  const latest=await fetch(base+filter+"&order=created_at.desc&limit=1",{headers:admin});
  if(!latest.ok)return reply(req,{code:"QUEUE_READ_FAILED"},503);
  const row=(await latest.json())[0];
- if(row && (row.status==="pending" || Date.now()-Date.parse(row.created_at)<20*60*1000))return reply(req,{gateway_accepted:row.status==="completed",queue_status:row.status,upload_enabled:false});
+ if(row && (row.status==="pending" || Date.now()-Date.parse(row.created_at)<20*60*1000))return reply(req,{gateway_accepted:row.status==="completed",queue_status:row.status,upload_enabled:true});
  const inserted=await fetch(base,{method:"POST",headers:admin,body:JSON.stringify({coach_id:user.id,action:"connection_test"})});
  if(!inserted.ok&&inserted.status!==409)return reply(req,{code:"QUEUE_WRITE_FAILED"},503);
- return reply(req,{gateway_accepted:false,queue_status:"pending",upload_enabled:false});
+ return reply(req,{gateway_accepted:false,queue_status:"pending",upload_enabled:true});
  }
  const rows=await fetch(PROJECT+"/rest/v1/coach_drive_folders?coach_id=eq."+encodeURIComponent(user.id)+"&select=coach_id&limit=1",{headers:{apikey:KEY,Authorization:"Bearer "+KEY}});
  if(!rows.ok)return reply(req,{error:"Storage unavailable"},503);
- return reply(req,{folder_ready:(await rows.json()).length===1,upload_enabled:false});
+ return reply(req,{folder_ready:(await rows.json()).length===1,upload_enabled:true});
  }catch(e){return reply(req,{error:"Storage unavailable",code:e instanceof Error && e.name==="TimeoutError"?"MAKE_TIMEOUT":"MAKE_INTERNAL"},503)}
 });
