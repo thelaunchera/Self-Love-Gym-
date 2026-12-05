@@ -580,7 +580,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <main class="workspace">
 <div class="topbar"><button type="button" class="menu-toggle" id="menu-toggle" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">☰</button><div><div class="eyebrow" style="color:#a05b76">SELF LOVE GYM / ADMIN</div><h1 id="page-title">Your <em>overview.</em></h1></div>
 <div class="top-actions"><span class="date" id="current-date"></span><div class="studio-language" role="group" aria-label="Language"><button type="button" data-studio-language="en" aria-pressed="true">EN</button><button type="button" data-studio-language="es" aria-pressed="false">ES</button></div><button type="button" class="btn small ghost" id="refresh" aria-label="Refresh Studio data"><span aria-hidden="true">↻</span> Refresh</button><button type="button" class="btn small ghost" id="mobile-logout" style="display:none">Exit</button></div></div>
-<div id="workspace-alert" class="status" role="alert"></div><div id="push-diagnostic" hidden><button type="button" class="btn pink" id="push-diagnostic-button">Test Push Notifications</button><p id="push-diagnostic-status" role="status"></p></div>
+<div id="workspace-alert" class="status" role="alert"></div><div id="push-diagnostic" hidden><button type="button" class="btn pink" id="push-diagnostic-button">Test Push Notifications</button><button type="button" class="btn pink" id="push-enable">Enable Push Notifications</button> <button type="button" class="btn" id="push-test">Send Test Notification</button> <button type="button" class="btn" id="push-disable">Disable Push Notifications</button><p id="push-diagnostic-status" role="status"></p></div>
 <section id="page-overview">
 <div class="metrics">
 <div class="metric"><strong id="metric-new">—</strong><span>NEW INQUIRIES</span></div>
@@ -911,6 +911,25 @@ async function refresh(){
  }catch(e){setError("workspace-alert","Could not load inquiries. "+(e.message||"Please try refreshing."))}
  finally{setBusy(false)}
 }
+
+let studioPushBusy=false;
+async function studioPush(action,status){
+ if(studioPushBusy)return;studioPushBusy=true;
+ try{
+ if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window))throw Error("Install this Studio on your Home Screen and open it there.");
+ if(action==="enable"){const permission=await Notification.requestPermission();if(permission!=="granted")throw Error("Notification permission not granted.");}
+ const {data,error}=await client.auth.getSession();if(error||data.session?.user.id!=="0892001d-f30b-4a6c-977c-53491e45eda5")throw Error("Sign in as owner.");
+ const call=async(body)=>{const res=await fetch(URL+"/functions/v1/slg-push-notifications",{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+data.session.access_token,"Content-Type":"application/json"},body:JSON.stringify(body)});const result=await res.json();if(!res.ok)throw Error(result.error||"HTTP "+res.status);return result;};
+ const key="studio-push-device-v1:slg-push-notifications";
+ const reg=await navigator.serviceWorker.register("/self-love-gym/studio/push-sw.js",{scope:"/self-love-gym/studio/"});
+ if(!reg.active){const worker=reg.installing||reg.waiting;if(worker)await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("Service worker not ready; reopen Studio.")),10000);const check=()=>{if(worker.state==="activated"){clearTimeout(timer);resolve();}else if(worker.state==="redundant"){clearTimeout(timer);reject(Error("Service worker failed."));}};worker.addEventListener("statechange",check);check();});}
+ let sub=await reg.pushManager.getSubscription();
+ if(action==="enable"){const v=await call({action:"status"});if(!v.vapid?.configured||!v.publicKey)throw Error("VAPID not configured.");const raw=Uint8Array.from(atob(v.publicKey.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(v.publicKey.length/4)*4,"=")),x=>x.charCodeAt(0));if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:raw});const result=await call({action:"subscribe",subscription:sub.toJSON()});localStorage.setItem(key,result.device_id);status.textContent="Notifications enabled / Notificaciones activadas."; }
+ else if(action==="test"){const device_id=localStorage.getItem(key);if(!sub||!device_id)throw Error("Enable notifications first.");await call({action:"test_push",device_id});status.textContent="Accepted by push provider. Check your iPhone / Revisa tu iPhone.";}
+ else{const device_id=localStorage.getItem(key);if(device_id)await call({action:"unsubscribe",device_id});if(sub)await sub.unsubscribe();localStorage.removeItem(key);status.textContent="Notifications disabled / Notificaciones desactivadas.";}
+ }catch(e){status.textContent="Push: "+e.message;}finally{studioPushBusy=false;}
+}
+
 async function runPushDiagnostic(btn,status){
  btn.disabled=true;status.textContent="Checking VAPID…";
  try{const {data,error}=await client.auth.getSession();if(error||!data.session||data.session.user.id!=="0892001d-f30b-4a6c-977c-53491e45eda5")throw Error("Sign in again as owner.");
@@ -920,6 +939,7 @@ async function runPushDiagnostic(btn,status){
  }catch(e){status.textContent="Diagnostic failed: "+e.message;}finally{btn.disabled=false;}
 }
 $("push-diagnostic-button").addEventListener("click",()=>runPushDiagnostic($("push-diagnostic-button"),$("push-diagnostic-status")));
+for(const [id,action] of [["push-enable","enable"],["push-test","test"],["push-disable","disable"]])$(id).addEventListener("click",()=>studioPush(action,$("push-diagnostic-status")));
 async function verifyOwner(){
  const {data:who,error:authError}=await client.auth.getUser();
  if(authError||!who?.user)return false;
