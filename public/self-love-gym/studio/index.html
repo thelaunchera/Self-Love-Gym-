@@ -580,7 +580,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <main class="workspace">
 <div class="topbar"><button type="button" class="menu-toggle" id="menu-toggle" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">☰</button><div><div class="eyebrow" style="color:#a05b76">SELF LOVE GYM / ADMIN</div><h1 id="page-title">Your <em>overview.</em></h1></div>
 <div class="top-actions"><span class="date" id="current-date"></span><div class="studio-language" role="group" aria-label="Language"><button type="button" data-studio-language="en" aria-pressed="true">EN</button><button type="button" data-studio-language="es" aria-pressed="false">ES</button></div><button type="button" class="btn small ghost" id="refresh" aria-label="Refresh Studio data"><span aria-hidden="true">↻</span> Refresh</button><button type="button" class="btn small ghost" id="mobile-logout" style="display:none">Exit</button></div></div>
-<div id="workspace-alert" class="status" role="alert"></div>
+<div id="workspace-alert" class="status" role="alert"></div><div id="push-diagnostic" hidden><button type="button" class="btn pink" id="push-diagnostic-button">Test Push Notifications</button><p id="push-diagnostic-status" role="status"></p></div>
 <section id="page-overview">
 <div class="metrics">
 <div class="metric"><strong id="metric-new">—</strong><span>NEW INQUIRIES</span></div>
@@ -911,12 +911,21 @@ async function refresh(){
  }catch(e){setError("workspace-alert","Could not load inquiries. "+(e.message||"Please try refreshing."))}
  finally{setBusy(false)}
 }
+async function runPushDiagnostic(btn,status){
+ btn.disabled=true;status.textContent="Checking VAPID…";
+ try{const {data,error}=await client.auth.getSession();if(error||!data.session||data.session.user.id!=="0892001d-f30b-4a6c-977c-53491e45eda5")throw Error("Sign in again as owner.");
+ const res=await fetch(URL+"/functions/v1/slg-push-notifications",{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+data.session.access_token,"Content-Type":"application/json"},body:JSON.stringify({action:"status"})});
+ const result=await res.json();if(!res.ok||!result.vapid)throw Error("HTTP "+res.status);
+ const v=result.vapid;status.textContent=["VAPID: "+(v.configured?"OK":"Incomplete"),...["publicPresent","privatePresent","subjectPresent","publicValid","privateFormatValid","pairValid","subjectValid"].map(k=>k+": "+(v[k]===true?"OK":"FAIL")),"Dispatch: disabled"].join(" · ");
+ }catch(e){status.textContent="Diagnostic failed: "+e.message;}finally{btn.disabled=false;}
+}
+$("push-diagnostic-button").addEventListener("click",()=>runPushDiagnostic($("push-diagnostic-button"),$("push-diagnostic-status")));
 async function verifyOwner(){
  const {data:who,error:authError}=await client.auth.getUser();
  if(authError||!who?.user)return false;
  const {data:admin,error}=await client.from("app_admins").select("user_id").eq("user_id",who.user.id).maybeSingle();
  if(error||!admin)return false;
- activeUser=who.user;ownerReady=true;
+ activeUser=who.user;ownerReady=true; $("push-diagnostic").hidden=who.user.id!=="0892001d-f30b-4a6c-977c-53491e45eda5"; $("push-diagnostic-status").textContent="";
  $("signin").hidden=true;$("app").hidden=false;
  $("admin-email").textContent=who.user.email||"";$("current-date").textContent=new Intl.DateTimeFormat("en-US",{month:"long",day:"numeric",timeZone:"America/New_York"}).format(new Date());
  setPage(recoverStudioPage());await refresh();return true;
