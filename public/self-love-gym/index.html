@@ -515,7 +515,8 @@ body{background:var(--canvas);color:var(--ink)}
 #free-mini-planner::after{background-image:url('/self-love-gym/assets/holiday-purple-bow.png')}
 :is(#free-app,#pink-sticker-collection,#better-eating,#free-mini-planner)::after{width:clamp(78px,15vw,140px);height:clamp(60px,12vw,105px);top:-28px;z-index:2}
 #free-mini-planner::before{display:none}
-#free-mini-planner{background:#faf5ff url('/self-love-gym/assets/holiday-mini-planner-gingham.png') center top/min(100%, 420px) auto no-repeat!important}
+#free-mini-planner{background:#faf5ff!important}
+#free-mini-planner .holiday-planner-banner{display:block;width:min(100%,420px);height:auto;max-height:260px;object-fit:contain;margin:0 auto 18px;pointer-events:none}
 #free-mini-planner>.shell{background:rgba(255,255,255,.96);border-radius:18px;padding:clamp(12px,3vw,28px)}
 .holiday-footer-art{display:block;width:clamp(110px,24vw,240px);height:auto;max-height:180px;object-fit:contain;margin:0 auto 18px;pointer-events:none}
 @media(max-width:720px){#free-mini-planner>.shell{padding:12px}.hero-content{padding-top:66px}.hero-content img.holiday-hero-art{width:96px;max-height:64px;top:5px;right:10px}}
@@ -591,6 +592,7 @@ body{background:var(--canvas);color:var(--ink)}
 <div class="feature-content">
 <div class="kicker label" data-en="A FREE GIFT FROM POP &amp; PEEL" data-es="UN REGALO GRATIS DE POP &amp; PEEL">A FREE GIFT FROM POP &amp; PEEL</div>
 <h2 data-en="Your little daily <i>reset.</i>" data-es="Tu pequeño <i>reinicio diario.</i>">Your little daily <i>reset.</i></h2>
+<img class="holiday-planner-banner" src="/self-love-gym/assets/holiday-mini-planner-gingham.png" alt="" aria-hidden="true" loading="lazy" decoding="async">
 <p class="summary" data-en="Meet the free interactive Mini Planner from Pop &amp; Peel Studio. Organize daily tasks, build little habits and keep personal notes in one calm space." data-es="Conoce el Mini Planner interactivo gratuito de Pop &amp; Peel Studio. Organiza tus tareas diarias, crea pequeños hábitos y guarda tus notas personales en un solo espacio.">Meet the free interactive Mini Planner from Pop &amp; Peel Studio. Organize daily tasks, build little habits and keep personal notes in one calm space.</p>
 <p data-en="Get your free planner by email and start planning today." data-es="Recibe tu planner gratis por correo y empieza a organizar tu día.">Get your free planner by email and start planning today.</p>
 <a class="btn" href="https://thelaunchera.com/pop-and-peel/planners/mini/" target="_blank" rel="noopener" data-en="EMAIL ME MY FREE PLANNER" data-es="ENVIARME MI PLANNER GRATIS">EMAIL ME MY FREE PLANNER</a>
