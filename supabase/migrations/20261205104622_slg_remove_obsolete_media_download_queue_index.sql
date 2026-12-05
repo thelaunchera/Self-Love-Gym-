@@ -1,0 +1,1 @@
+drop index if exists public.slg_coach_media_email_download_queue_idx;
