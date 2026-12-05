@@ -914,7 +914,7 @@ function App() {
     busy.current = true;
     setSaving(true);
     try {
-      const result = await coachStripe.request('create_link', {name: 'Personal training session', amount: item.amount, interval: 'one_time', clientId: item.clientId});
+      const result = await coachStripe.request('create_link', {name: 'Personal training session', amount: item.amount, interval: 'one_time', clientId: item.clientId, paymentId: item.id});
       const url = String(result.link?.url ?? '');
       if (!isStripePaymentLink(url)) throw new Error('Invalid payment link.');
       const linkId = String(result.link?.id ?? '');
