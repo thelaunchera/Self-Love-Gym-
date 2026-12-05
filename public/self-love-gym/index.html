@@ -500,6 +500,15 @@ body{background:var(--canvas);color:var(--ink)}
 :is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)::after{content:"";position:absolute;top:-22px;right:24px;width:84px;height:62px;pointer-events:none;background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 74'%3E%3Cpath d='M48 29L24 70 42 62 49 73 55 34 72 69 75 57 89 62 57 29' fill='%23d96f99'/%3E%3Cpath d='M49 29C30 3 7 1 8 21S31 45 49 29M53 29C72 3 95 1 94 21S71 45 53 29' fill='%23f4a8c4' stroke='%23ce648f' stroke-width='2'/%3E%3Cpath d='M15 17Q31 13 47 29M87 17Q71 13 55 29' fill='none' stroke='%23ffe4ee' stroke-width='3'/%3E%3Crect x='44' y='22' width='14' height='16' rx='5' fill='%23e384aa'/%3E%3C/svg%3E")}
 :is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)>.shell{position:relative;max-width:100%}
 @media(max-width:720px){:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating){width:calc(100% - 24px);margin:30px auto 38px!important;padding:30px 12px!important;border-radius:20px}:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)>.shell{grid-template-columns:minmax(0,1fr)!important;width:100%;padding-inline:4px}:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)::after{width:65px;height:48px;top:-18px;right:14px}}
+
+/* Individual gift palettes: blush, candy pink, lavender and sage. */
+#free-app{--gift-bg:#f9e1e8;--gift-light:#fff4f7;--gift-accent:#eab0c5}
+#pink-sticker-collection{--gift-bg:#f8cce0;--gift-light:#fff0f7;--gift-accent:#efa4c7}
+#free-mini-planner{--gift-bg:#e9e0f3;--gift-light:#faf5ff;--gift-accent:#cdb9e4}
+#better-eating{--gift-bg:#e0eadb;--gift-light:#f7faf0;--gift-accent:#b9cfac}
+:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating){background:radial-gradient(ellipse at 85% 15%,var(--gift-light),transparent 60%),linear-gradient(135deg,var(--gift-bg),var(--gift-light))!important}
+:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)>.shell{background:transparent}
+:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)::before{background:linear-gradient(90deg,var(--gift-accent),var(--gift-light),var(--gift-accent));opacity:.65}
 </style>
 </head>
 <body>
