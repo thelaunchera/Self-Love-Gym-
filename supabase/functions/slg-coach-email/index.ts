@@ -208,8 +208,9 @@ Deno.serve(async(req:Request)=>{
       if(media.length) {
         const queued=await coachRpc((req.headers.get("authorization")??"").replace(/^Bearer\s+/i,""),"slg_prepare_coach_email_delivery",{p_workout_id:workoutId});
         // The queue is durable before attempting immediate dispatch; the scheduled worker remains the fallback.
-        let sent=0;
+        let sent=Number(queued?.sent??0);
         const count=Number(queued?.recipients??0);
+        if(count>0 && sent===count) return json(req,{ok:true,status:"sent",queued:count,attachments:queued?.attachments??0,sent},200);
         try {
           const url=new URL(Deno.env.get("SLG_MAKE_UPLOAD_WEBHOOK_URL")??"");
           const key=Deno.env.get("SLG_MAKE_UPLOAD_WEBHOOK_KEY");
@@ -217,7 +218,7 @@ Deno.serve(async(req:Request)=>{
             const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json","x-make-apikey":key},body:JSON.stringify({test_only:false,request_id:user.id,folder_id:"EMAIL_DISPATCH_ONLY",filename:workoutId,base64:"EMAIL_DISPATCH_ONLY"}),signal:AbortSignal.timeout(25000)});
             if(response.ok){
               const receipt=await response.json();
-              if(receipt.status==="sent" && typeof receipt.resend_id==="string" && receipt.resend_id.length>0 && typeof receipt.request_id==="string" && /^[0-9a-f-]{36}$/i.test(receipt.request_id)) sent=1;
+              if(receipt.status==="sent" && typeof receipt.resend_id==="string" && receipt.resend_id.length>0 && typeof receipt.request_id==="string" && /^[0-9a-f-]{36}$/i.test(receipt.request_id)) sent=Math.min(count,sent+1);
             }
           }
         } catch { /* Leave the durable queue for recovery; never resend blindly. */ }
