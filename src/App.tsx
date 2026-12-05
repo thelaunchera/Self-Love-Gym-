@@ -1016,7 +1016,7 @@ function App() {
       setFormError('Enter a valid email address.');
       return;
     }
-    if (modal === 'payment' && form.status === 'Paid' && !['Cash', 'Check', 'Other'].includes(form.method)) {
+    if (modal === 'payment' && form.status === 'Paid' && !['Cash', 'Check', 'Transfer', 'Other'].includes(form.method)) {
       setFormError('Choose how the client paid.');
       return;
     }
@@ -1984,10 +1984,10 @@ function App() {
                   
                   <section className="panel list-panel coach-offline-payments">
                     <div className="list-toolbar"><div><span className="eyebrow">MANUAL PAYMENT RECORDS</span><h2>{language === 'es' ? 'Pagos registrados manualmente' : 'Manually recorded payments'}</h2></div><button className="primary-button" onClick={() => openModal('payment')} disabled={!workspace.clients.length}>{language === 'es' ? 'Anotar pago' : 'Record payment'}</button></div>
-                    <p className="section-note">{language === "es" ? "Confirma los cobros en Stripe antes de registrarlos. Estos registros no se verifican automáticamente." : "Confirm charges in Stripe before recording them. These records are not automatically verified."}</p>{sortedPayments.length ? sortedPayments.map(item => <div className="record-row" key={item.id}>
+                    <p className="section-note">{language === "es" ? "Confirma únicamente pagos recibidos por efectivo, cheque, transferencia u otro método manual. Los cobros online requieren verificación de Stripe." : "Confirm only payments received by cash, check, transfer or another manual method. Online charges require Stripe verification."}</p>{sortedPayments.length ? sortedPayments.map(item => <div className="record-row" key={item.id}>
                       <div className="record-icon peach"><CircleDollarSign size={20}/></div>
                       <div className="record-main"><strong>{clientName(item.clientId)}</strong><span>{prettyDate(item.due,language)} · {money(item.amount)} · {item.method || (language === 'es' ? 'Pendiente' : 'Pending')}</span></div>
-                      <button className={`badge badge-button ${item.status === 'Paid' ? 'green' : 'amber'}`} disabled={saving} onClick={() => openModal('payment',item)}>{item.status === 'Paid' ? '✓ Paid' : (language === 'es' ? 'Anotar pago' : 'Record payment')}</button>
+                      <span className={`badge ${item.status === 'Paid' ? 'green' : 'amber'}`}>{item.status === 'Paid' ? (language === 'es' ? '✓ Pagado' : '✓ Paid') : (language === 'es' ? 'Pendiente' : 'Pending')}</span>{item.status !== 'Paid' && <button type="button" className="primary-button" style={{background:'#DE2987',color:'#fff',borderRadius:9,padding:'8px 12px',fontSize:12}} disabled={saving} onClick={() => openModal('payment',{...item,status:'Paid',paidAt:today()})}>{language === 'es' ? 'Confirmar pago' : 'Confirm payment'}</button>}
                       <div className="row-actions"><button onClick={() => openModal('payment',item)}>{language === 'es' ? 'Editar' : 'Edit'}</button><button onClick={() => void remove('payment',item.id)} aria-label="Delete payment"><Trash2 size={17}/></button></div>
                     </div>) : <div className="empty-large">{language === 'es' ? 'Todavía no hay pagos registrados.' : 'No payments recorded yet.'}</div>}
                   </section>
@@ -2514,7 +2514,7 @@ function App() {
                           <option>Paid</option>
                         </select>
                       </label>
-                      {form.status === 'Paid' && <><div className="form-grid"><label>Paid with<select value={form.method} onChange={event => setForm({ ...form, method: event.target.value })}><option value="">Select method</option><option>Cash</option><option>Check</option><option>Stripe</option><option>Transfer</option><option>Other</option></select></label><label>Date received<input type="date" value={form.paidAt || today()} onChange={event => setForm({ ...form, paidAt: event.target.value })} /></label></div>{form.method === 'Check' && <label>Check number (optional)<input maxLength={40} value={form.checkNumber} onChange={event => setForm({ ...form, checkNumber: event.target.value })} placeholder="e.g. 1042" /></label>}</>}
+                      {form.status === 'Paid' && <><div className="form-grid"><label>Paid with<select value={form.method} onChange={event => setForm({ ...form, method: event.target.value })}><option value="">Select method</option><option>Cash</option><option>Check</option>{form.method === 'Stripe' && <option disabled>Stripe</option>}<option>Transfer</option><option>Other</option></select></label><label>Date received<input type="date" value={form.paidAt || today()} onChange={event => setForm({ ...form, paidAt: event.target.value })} /></label></div>{form.method === 'Check' && <label>Check number (optional)<input maxLength={40} value={form.checkNumber} onChange={event => setForm({ ...form, checkNumber: event.target.value })} placeholder="e.g. 1042" /></label>}</>}
                       <p className="form-hint">
                         Manual record only. No charge is made here.
                       </p>
