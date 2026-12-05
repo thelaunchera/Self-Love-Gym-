@@ -258,3 +258,7 @@ Direct ACL inventory confirms authenticated has all seven standard table privile
 ## 2026-12-05 — Admin/freebie least-privilege migration applied
 
 Production migration `20261205104414_slg_harden_admin_and_freebie_table_grants` revoked all table grants from PUBLIC, anon and authenticated on app_admins and slg_freebie_orders, then granted authenticated SELECT only. Effective privileges verified: anon none, authenticated SELECT only, service_role all seven unchanged, RLS enabled on both. Exact ledger SQL synchronized and verified in commit `8dd4e45085dfbfc3ae655e427b84a8ce027631b2`. No policy changes, index changes, data deletion or real email. Runtime freebie delivery and CI not yet certified.
+
+## 2026-12-05 — Obsolete media queue index removed
+
+Production migration `20261205104622_slg_remove_obsolete_media_download_queue_index` dropped only public.slg_coach_media_email_download_queue_idx without CASCADE. Preflight verified zero legacy rows, zero dependent objects and validated action constraint. Postflight verified obsolete index absent, new download claim index, upload pending index and folder unique index present. Production ledger count 67. Exact migration source verified in commit `cbf3d8f304ad3b71286298fd5d45bcbe96c0f569`. No data deletion, permission or Make changes. Runtime and clean rebuild not certified.
