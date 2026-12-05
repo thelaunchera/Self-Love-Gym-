@@ -158,3 +158,14 @@ GitHub repository metadata currently reports this repository as **public**, whil
 ## 2026-12-03 historical source recovery
 
 Recovered 32 original missing SQL migrations from production migration history. 46 of 47 applied migrations now have corresponding source files by name; historical filename timestamp discrepancies remain. The remaining owner-role migration is preserved as a redacted, non-executable reference in docs/migration-history; its exact original stays in restricted production history. No migrations were reapplied. Do not rebuild or reset production from this repository until the owner bootstrap and version mapping are independently verified. The coach automation migration generates its token dynamically; no token value was copied.
+
+## 2026-12-05 — Owner-role migration private backup verified
+
+The original SQL for applied migration `20261120192510` (`secure_verified_owner_role`) was exported by the owner from production project `atrkarecooxkzmpkxrdu` to restricted Google Drive. Drive metadata confirmed owner-only access. The decoded CSV `original_sql` field was compared directly against production migration history and matched exactly (1,054 characters).
+
+- Original SQL SHA-256 (UTF-8): `0f2f2ff03b5cfc144b7b59f3e856a2231b10634fcccc311a02fcb55f689461be`.
+- Private CSV SHA-256 (Drive metadata): `4a5091affa788f649045c8f73a146cfcea5c4916ddbca46b8d55d076a6c1f1d9`.
+- Historical inventory coverage: 46 of 47 by name in repository source files, plus the remaining exact original in the verified private backup. This is not a fresh independent audit of all 47 versions or any newer migrations.
+- The private backup link and sensitive SQL are intentionally omitted from this repository. No migration was reapplied, no production permissions changed, and no secrets were published.
+
+Version/timestamp reconciliation, owner-bootstrap review, and all remaining release gates still apply. Do not reset or rebuild production from the repository alone.
