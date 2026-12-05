@@ -493,6 +493,14 @@ body{background:var(--canvas);color:var(--ink)}
 }
 </style>
 <style id="slg-heart-logo-fix">.header .slg-official-logo{aspect-ratio:1;object-fit:contain;height:auto;mix-blend-mode:normal;background:transparent;border:0;box-shadow:none}</style>
+<style id="slg-holiday-gifts-2026">
+/* Seasonal decoration, scoped to the four free products. */
+:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating){position:relative;box-sizing:border-box;width:calc(100% - 40px);max-width:1240px;margin:36px auto 44px!important;border:2px solid #e99ab9;border-radius:26px;padding:clamp(28px,5vw,64px) clamp(12px,3vw,32px)!important;background-color:#fff7fa!important;overflow:visible}
+:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)::before{content:"";position:absolute;top:-2px;left:28px;width:22px;height:calc(100% + 4px);border-radius:2px;background:linear-gradient(90deg,#e78bad,#fbd0df 48%,#d96f99);opacity:.22;pointer-events:none}
+:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)::after{content:"";position:absolute;top:-22px;right:24px;width:84px;height:62px;pointer-events:none;background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 74'%3E%3Cpath d='M48 29L24 70 42 62 49 73 55 34 72 69 75 57 89 62 57 29' fill='%23d96f99'/%3E%3Cpath d='M49 29C30 3 7 1 8 21S31 45 49 29M53 29C72 3 95 1 94 21S71 45 53 29' fill='%23f4a8c4' stroke='%23ce648f' stroke-width='2'/%3E%3Cpath d='M15 17Q31 13 47 29M87 17Q71 13 55 29' fill='none' stroke='%23ffe4ee' stroke-width='3'/%3E%3Crect x='44' y='22' width='14' height='16' rx='5' fill='%23e384aa'/%3E%3C/svg%3E")}
+:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)>.shell{position:relative;max-width:100%}
+@media(max-width:720px){:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating){width:calc(100% - 24px);margin:30px auto 38px!important;padding:30px 12px!important;border-radius:20px}:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)>.shell{grid-template-columns:minmax(0,1fr)!important;width:100%;padding-inline:4px}:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)::after{width:65px;height:48px;top:-18px;right:14px}}
+</style>
 </head>
 <body>
 <a class="skip" href="#main" data-en="Skip to content" data-es="Ir al contenido">Skip to content</a>
@@ -521,7 +529,7 @@ body{background:var(--canvas);color:var(--ink)}
 <div class="shell app-heading"><div class="kicker" data-en="FREE TOOLS" data-es="HERRAMIENTAS GRATUITAS">HERRAMIENTAS GRATUITAS</div><h2 data-en="Build habits at your own pace" data-es="Crea hábitos a tu ritmo">Crea hábitos a tu ritmo</h2><p data-en="Two free apps plus a free interactive planner, available in English and Spanish." data-es="Dos apps gratuitas y un planner interactivo gratis, disponibles en inglés y español.">Dos apps gratuitas, disponibles en inglés y español.</p></div>
 <section class="section" id="free-app"><div class="shell feature">
 <div class="feature-content">
-<div class="kicker label" data-en="01 / FREE WORKOUT APP" data-es="01 / APP GRATUITA DE EJERCICIOS">01 / FREE WORKOUT APP</div>
+<div class="kicker label" data-en="FREE WORKOUT APP" data-es="APP GRATUITA DE EJERCICIOS">FREE WORKOUT APP</div>
 <h2 data-en="MOVE FOR <i>YOU.</i>" data-es="MUÉVETE <i>POR TI.</i>">MOVE FOR <i>YOU.</i></h2>
 <p class="summary" data-en="Beginner-friendly routines, simple exercise guidance and progress saved on your device. Train at home, at your pace." data-es="Rutinas para principiantes, instrucciones sencillas y progreso guardado en tu dispositivo. Entrena desde casa y a tu ritmo.">Beginner-friendly routines, simple exercise guidance and progress saved on your device. Train at home, at your pace.</p>
 <a class="btn" href="#slg-freebie-form" data-en="GET FREE APP ACCESS BY EMAIL" data-es="RECIBIR ACCESO GRATUITO POR CORREO">GET FREE APP ACCESS BY EMAIL</a>
@@ -575,7 +583,7 @@ body{background:var(--canvas);color:var(--ink)}
 <div class="shell" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,56px);align-items:center">
 <img class="feature-image" src="/self-love-gym/photos/eating-2026.jpeg" alt="Better Eating meal planning app preview" loading="lazy" decoding="async" style="width:100%;height:auto;max-height:560px;object-fit:cover;border-radius:24px">
 <div class="feature-content">
-<div class="kicker label" data-en="02 / FREE MEAL PLANNING APP" data-es="02 / APP GRATUITA PARA PLANIFICAR COMIDAS">02 / FREE MEAL PLANNING APP</div>
+<div class="kicker label" data-en="FREE MEAL PLANNING APP" data-es="APP GRATUITA PARA PLANIFICAR COMIDAS">FREE MEAL PLANNING APP</div>
 <h2 data-en="Make room for <i>nourishment.</i>" data-es="Haz espacio para <i>nutrirte.</i>">Make room for <i>nourishment.</i></h2>
 <p class="summary" data-en="Better Eating is your free meal-planning app. Explore recipes, plan your week, save favorites and build a shopping list that works for you." data-es="Better Eating es tu app gratuita para planificar comidas. Explora recetas, organiza tu semana, guarda tus favoritas y crea una lista de compras a tu medida.">Better Eating is your free meal-planning app. Explore recipes, plan your week, save favorites and build a shopping list that works for you.</p>
 <a class="btn" href="https://gym.thelaunchera.com/eating/" data-en="OPEN BETTER EATING" data-es="ABRIR BETTER EATING">OPEN BETTER EATING</a>
@@ -585,7 +593,7 @@ body{background:var(--canvas);color:var(--ink)}
 <section class="section coach" id="coach"><div class="shell feature">
 <img class="feature-image" src="/self-love-gym/photos/coach.png" alt="Fitness coach planning client sessions at her desk" loading="lazy" decoding="async">
 <div class="feature-content">
-<div class="kicker" data-en="03 / COACH DESK · PAID SUBSCRIPTION" data-es="03 / COACH DESK · SUSCRIPCIÓN DE PAGO">03 / COACH DESK · PAID SUBSCRIPTION</div>
+<div class="kicker" data-en="COACH DESK · PAID SUBSCRIPTION" data-es="COACH DESK · SUSCRIPCIÓN DE PAGO">COACH DESK · PAID SUBSCRIPTION</div>
 <h2 data-en="THE COACH <i>DESK.</i>" data-es="TU PANEL <i>PARA ENTRENADORES.</i>">THE COACH <i>DESK.</i></h2>
 <div class="price">$4.99 <small data-en="/ month" data-es="/ mes">/ month</small></div>
 <p class="summary" data-en="Your private coaching workspace for clients, sessions, memberships and manual payment notes. One simple place to stay organized." data-es="Tu espacio privado para clientes, sesiones, membresías y registro manual de pagos. Todo organizado en un solo lugar.">Your private coaching workspace for clients, sessions, memberships and manual payment notes. One simple place to stay organized.</p>
