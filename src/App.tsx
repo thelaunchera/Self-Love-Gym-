@@ -35,7 +35,7 @@ import CoachCalendar, { formatStart } from './CoachCalendar';
 import VisitResponse from './VisitResponse';
 import ClientProfile from './ClientProfile';
 
-import { sendCoachWorkout, api, auth, ownerAccess, visitConfirmation, coachEmailQueue, coachEmailMailbox, testCoachPrivateStorage, uploadCoachWorkoutMedia, getCoachWorkoutMediaStatus } from './supabaseClient';
+import { coachStripe, sendCoachWorkout, api, auth, ownerAccess, visitConfirmation, coachEmailQueue, coachEmailMailbox, testCoachPrivateStorage, uploadCoachWorkoutMedia, getCoachWorkoutMediaStatus } from './supabaseClient';
 import type { VisitStatus, CoachEmailQueueItem, CoachEmailInboxItem, CoachEmailPreferences } from './supabaseClient';
 import { translateUi } from './i18n';
 import type { Language } from './i18n';
@@ -905,6 +905,21 @@ function App() {
       busy.current = false;
       setSaving(false);
     }
+  }
+
+  async function shareSessionPayment(item: Payment) {
+    if (mode !== 'account' || saving || item.status === 'Paid') return;
+    if (!Number.isFinite(item.amount) || item.amount < 0.5) { setErrorMessage(language === 'es' ? 'El importe mínimo es $0.50.' : 'Minimum payment is $0.50.'); return; }
+    if (busy.current) return;
+    busy.current = true;
+    setSaving(true);
+    try {
+      const result = await coachStripe.request('create_link', {name: 'Personal training session', amount: item.amount, interval: 'one_time', clientId: item.clientId});
+      const url = String(result.link?.url ?? '');
+      if (!isStripePaymentLink(url)) throw new Error('Invalid payment link.');
+      window.prompt(language === 'es' ? 'Copia el enlace de pago de esta sesión' : 'Copy this session payment link', url);
+    } catch (cause) { setErrorMessage(cause instanceof Error ? cause.message : 'Could not create payment link.'); }
+    finally { busy.current = false; setSaving(false); }
   }
 
   function openModal(kind: Kind, item?: Client | Session | Payment | CheckIn | Membership | Reminder, clientId?: string, sessionDate?: string) {
@@ -1988,7 +2003,7 @@ function App() {
                       <div className="record-icon peach"><CircleDollarSign size={20}/></div>
                       <div className="record-main"><strong>{clientName(item.clientId)}</strong><span>{prettyDate(item.due,language)} · {money(item.amount)} · {item.method || (language === 'es' ? 'Pendiente' : 'Pending')}</span></div>
                       <span className={`badge ${item.status === 'Paid' ? 'green' : 'amber'}`}>{item.status === 'Paid' ? (language === 'es' ? '✓ Pagado' : '✓ Paid') : (language === 'es' ? 'Pendiente' : 'Pending')}</span>{item.status !== 'Paid' && <button type="button" className="primary-button" style={{background:'#DE2987',color:'#fff',borderRadius:9,padding:'8px 12px',fontSize:12}} disabled={saving} onClick={() => openModal('payment',{...item,status:'Paid',paidAt:today()})}>{language === 'es' ? 'Confirmar pago' : 'Confirm payment'}</button>}
-                      <div className="row-actions"><button onClick={() => openModal('payment',item)}>{language === 'es' ? 'Editar' : 'Edit'}</button><button onClick={() => void remove('payment',item.id)} aria-label="Delete payment"><Trash2 size={17}/></button></div>
+                      <div className="row-actions">{item.status !== 'Paid' && <button disabled={saving || mode !== 'account'} onClick={() => void shareSessionPayment(item)}>{language === 'es' ? 'Crear enlace de pago' : 'Create payment link'}</button>}<button onClick={() => openModal('payment',item)}>{language === 'es' ? 'Editar' : 'Edit'}</button><button onClick={() => void remove('payment',item.id)} aria-label="Delete payment"><Trash2 size={17}/></button></div>
                     </div>) : <div className="empty-large">{language === 'es' ? 'Todavía no hay pagos registrados.' : 'No payments recorded yet.'}</div>}
                   </section>
                 </>
