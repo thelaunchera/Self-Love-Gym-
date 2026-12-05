@@ -1815,3 +1815,15 @@ body{background:#fff7fb;color:var(--slg-ink)}
 
 /* Keep the notification drawer inside the mobile viewport below the safe-area header. */
 @media(max-width:600px){.slg-notification-wrap .slg-notification-panel{position:fixed;left:12px;right:12px;top:calc(80px + env(safe-area-inset-top,0px));width:auto;max-width:none;box-sizing:border-box;max-height:calc(100dvh - 100px - env(safe-area-inset-top,0px))}.slg-notification-heading button{flex-shrink:0;min-width:44px;min-height:44px}}
+
+/* Anchor the mobile notification drawer to the full-width sticky header, not the bell. */
+@media (max-width:800px) {
+  .shell > .main > .topbar .slg-notification-wrap { position:static; }
+  .shell > .main > .topbar .slg-notification-wrap .slg-notification-panel {
+    position:absolute; inset:auto 12px auto 12px; top:calc(100% + 8px);
+    width:auto; max-width:none; box-sizing:border-box;
+    max-height:calc(100dvh - 110px - env(safe-area-inset-top,0px));
+  }
+  .slg-notification-heading > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .slg-notification-heading > button { flex:0 0 44px; width:44px; height:44px; box-sizing:border-box; }
+}
