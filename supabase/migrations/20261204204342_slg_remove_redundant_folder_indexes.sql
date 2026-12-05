@@ -1,0 +1,1 @@
+drop index if exists public.slg_coach_drive_one_folder_per_coach; drop index if exists public.slg_coach_drive_one_owner_per_folder;
