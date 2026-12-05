@@ -1344,7 +1344,7 @@ function App() {
             <button className={language === 'en' ? 'selected' : ''} onClick={() => setLanguage('en')}>English</button>
             <button className={language === 'es' ? 'selected' : ''} onClick={() => setLanguage('es')}>Español</button>
           </div>
-          {errorMessage && <p role="alert">{errorMessage}</p>}
+          {errorMessage && <p role="alert">{/no active Coach Desk subscription|no hay una suscripción activa/i.test(errorMessage) ? (language === "es" ? "No pudimos verificar tu suscripción. Inicia sesión con el correo que utilizaste al comprar." : "We couldn’t verify your subscription. Please sign in with the email used at checkout.") : errorMessage}</p>}
           <form onSubmit={event => { event.preventDefault(); void finishPasswordRecovery(); }} style={{ display: 'grid', gap: 12, textAlign: 'left' }}>
             <label>{language === 'es' ? 'Nueva contraseña' : 'New password'}<input type="password" minLength={8} required autoComplete="new-password" value={newPassword} onChange={event => setNewPassword(event.target.value)} style={{ width: '100%', padding: 12 }} /></label>
             <label>{language === 'es' ? 'Confirmar contraseña' : 'Confirm password'}<input type="password" minLength={8} required autoComplete="new-password" value={newPasswordConfirm} onChange={event => setNewPasswordConfirm(event.target.value)} style={{ width: '100%', padding: 12 }} /></label>
