@@ -509,6 +509,15 @@ body{background:var(--canvas);color:var(--ink)}
 :is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating){background:repeating-linear-gradient(90deg,transparent 0 36px,color-mix(in srgb,var(--gift-accent) 23%,transparent) 36px 72px),repeating-linear-gradient(0deg,transparent 0 36px,color-mix(in srgb,var(--gift-accent) 23%,transparent) 36px 72px),var(--gift-light)!important}
 :is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)>.shell{background:transparent}
 :is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)::before{background:linear-gradient(90deg,var(--gift-accent),var(--gift-light),var(--gift-accent));opacity:.65}
+
+/* Original holiday artwork; decorative only, never intercepts controls. */
+.hero-image img.holiday-hero-art{inset:0 0 auto auto;width:clamp(125px,30vw,330px);height:auto;max-height:90%;object-fit:contain;object-position:top right;z-index:1;pointer-events:none}
+:is(#free-app,#pink-sticker-collection,#better-eating)::after{background-image:url('/self-love-gym/assets/holiday-satin-frame.png');width:clamp(90px,15vw,160px);height:clamp(75px,12vw,130px);top:-28px;z-index:2}
+#free-mini-planner::after,#free-mini-planner::before{display:none}
+#free-mini-planner{background:#faf5ff url('/self-love-gym/assets/holiday-mini-planner-gingham.png') center/100% 100% no-repeat!important}
+#free-mini-planner>.shell{background:rgba(255,255,255,.88);border-radius:18px;padding:clamp(12px,3vw,28px)}
+.holiday-footer-art{display:block;width:clamp(110px,24vw,240px);height:auto;max-height:180px;object-fit:contain;margin:0 auto 18px;pointer-events:none}
+@media(max-width:720px){#free-mini-planner>.shell{padding:12px}.hero-image img.holiday-hero-art{width:clamp(110px,35vw,190px)}}
 </style>
 </head>
 <body>
@@ -526,7 +535,7 @@ body{background:var(--canvas);color:var(--ink)}
 </nav></div></header>
 <main id="main">
 <section class="hero" id="top">
-<div class="hero-image"><img src="/self-love-gym/photos/hero-2026.jpeg" alt="Women training together in a fitness studio" loading="eager" fetchpriority="high" decoding="async"></div>
+<div class="hero-image"><img src="/self-love-gym/photos/hero-2026.jpeg" alt="Women training together in a fitness studio" loading="eager" fetchpriority="high" decoding="async"><img class="holiday-hero-art" src="/self-love-gym/assets/holiday-hero-corner-ribbon.png" alt="" aria-hidden="true" decoding="async"></div>
 <div class="hero-content">
 <div class="kicker" data-en="FITNESS THAT FITS YOUR LIFE" data-es="FITNESS A TU MANERA">FITNESS THAT FITS YOUR LIFE</div>
 <h1 data-en="Start your fitness journey <strong>with confidence.</strong>" data-es="Empieza tu viaje fitness <strong>con confianza.</strong>">Empieza tu viaje fitness <strong>con confianza.</strong></h1>
@@ -625,7 +634,7 @@ body{background:var(--canvas);color:var(--ink)}
 <img class="contact-image" src="/self-love-gym/photos/contact-2026.png" alt="Women smiling together in a welcoming fitness studio" loading="lazy" decoding="async">
 </div></section>
 </main>
-<footer class="footer"><div class="shell footer-content"><span>© 2026 SELF LOVE GYM · THE LAUNCH ERA</span>
+<footer class="footer"><img class="holiday-footer-art" src="/self-love-gym/assets/holiday-footer-bow.png" alt="" aria-hidden="true" loading="lazy" decoding="async"><div class="shell footer-content"><span>© 2026 SELF LOVE GYM · THE LAUNCH ERA</span>
 <div><a href="https://www.instagram.com/selflovegym_principiantes/" target="_blank" rel="noopener">Instagram</a><a href="https://gym.thelaunchera.com/apps/self-love-gym/" target="_blank" rel="noopener" data-en="Coach Desk" data-es="Coach Desk">Coach Desk</a><a href="https://gym.thelaunchera.com/apps/self-love-gym/terms.html" target="_blank" rel="noopener" data-en="Terms" data-es="Términos">Terms</a><a href="https://gym.thelaunchera.com/apps/self-love-gym/privacy.html" target="_blank" rel="noopener" data-en="Privacy" data-es="Privacidad">Privacy</a><a href="mailto:hello@thelaunchera.com" data-en="Support" data-es="Ayuda">Support</a></div></div></footer>
 <!-- Coach Desk cart, secure checkout and clean login release -->
 <dialog class="cart-dialog" id="cart-dialog" aria-label="Shopping cart" aria-modal="true">
