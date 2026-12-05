@@ -333,6 +333,12 @@ export async function testCoachPrivateStorage(): Promise<'completed' | 'pending'
   return data?.gateway_accepted === true ? 'completed' : data?.queue_status === 'pending' ? 'pending' : 'failed';
 }
 
+export async function sendCoachPaymentConfirmation(paymentId: string, locale: 'en' | 'es') {
+  const { data, error } = await supabase.functions.invoke('slg-coach-email', { body: { action: 'payment-confirmed', paymentId, locale } });
+  if (error || !data?.ok || data.status !== 'accepted' || !data.id) throw new Error('Payment confirmation email was not accepted.');
+  return data.id;
+}
+
 export async function sendCoachWorkout(workoutId: string, locale: 'en' | 'es') {
   const { data, error } = await supabase.functions.invoke('slg-coach-email', { body: { action: 'send-workout', workoutId, locale } });
   if (error || !data?.ok) throw new Error('Workout delivery could not be confirmed.');
