@@ -212,3 +212,7 @@ Compared inventory positions 25–32: `20261202162113`, `20261202164614`, `20261
 ## 2026-12-05 — Block 5 source comparison
 
 Compared inventory positions 33–40: `20261202183429`, `20261202184228`, `20261202184345`, `20261202185939`, `20261202190005`, `20261202191642`, `20261202191711`, `20261202192704`. Three exact matches and five matches after terminal formatting normalization. Historical version `20261202185939` maps to `20261202190000_slg_free_app_email_auth_and_automation.sql`; `20261202190005` maps to `20261202190100_slg_free_app_email_make_webhook_access.sql` (exact). Retain filenames pending tooling reconciliation. Cumulative: 40 inspected, 38 equivalent or privately verified, two archived originals with documented source differences, 24 remaining. Source comparison only; no live email, billing, permission, automation or production changes.
+
+## 2026-12-05 — Block 6 source comparison
+
+Compared inventory positions 41–48: `20261202193845`, `20261202225721`, `20261203022707`, `20261203155600`, `20261203180716`, `20261203200650`, `20261203203903`, `20261203210314`. Seven matched after terminal formatting normalization; `20261203022707` matched exactly against repository alias `20261202235900_coach_owned_stripe_billing.sql`. Filename retained pending tooling reconciliation. Cumulative: 48 inspected, 46 equivalent or privately verified, two archived originals with documented source differences, 16 remaining. Source comparison only, not runtime authorization or billing certification. No executable SQL or production changes.
