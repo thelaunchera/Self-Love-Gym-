@@ -58,7 +58,7 @@ const assembler = read("scripts/assemble-static-routes.mjs");
 assert(assembler.includes("coach-desk.html") && assembler.includes("apps/self-love-gym"), "Coach Desk must be assembled at its own published route.");
 
 const workout = read("public/workout/index.html");
-assert(workout.includes("../shared/slg-free-app-auth.js?v=10") && workout.includes('data-app-id="self-love-gym-free"'), "Workout must use the shared free-app email sign-in gate.");
+assert(workout.includes("../shared/slg-free-app-auth.js?v=12") && workout.includes('data-app-id="self-love-gym-free"'), "Workout must use the shared free-app email sign-in gate.");
 assert(workout.includes("../vendor/supabase.js?v=2.117.2"), "Workout must use the pinned local Supabase browser client.");
 assert(read("public/workout/app.js").includes("self-love-gym-v1"), "Workout must preserve its existing local progress storage key.");
 assert(read("public/workout/sw.js").includes("./assets/moves/wall-pushup.webp"), "Workout offline cache must include the movement library.");
