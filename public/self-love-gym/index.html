@@ -510,8 +510,11 @@ body{background:var(--canvas);color:var(--ink)}
 
 /* Original holiday artwork; decorative only, never intercepts controls. */
 .hero-image img.holiday-hero-art{inset:0 0 auto auto;width:clamp(125px,30vw,330px);height:auto;max-height:90%;object-fit:contain;object-position:top right;z-index:1;pointer-events:none}
-:is(#free-app,#pink-sticker-collection,#better-eating)::after{background-image:url('/self-love-gym/assets/holiday-satin-frame.png');width:clamp(90px,15vw,160px);height:clamp(75px,12vw,130px);top:-28px;z-index:2}
-#free-mini-planner::after,#free-mini-planner::before{display:none}
+#free-app::after,#pink-sticker-collection::after{background-image:url('/self-love-gym/assets/holiday-satin-frame.png')}
+#better-eating::after{background-image:url('/self-love-gym/assets/holiday-green-bow.png')}
+#free-mini-planner::after{background-image:url('/self-love-gym/assets/holiday-purple-bow.png')}
+:is(#free-app,#pink-sticker-collection,#better-eating,#free-mini-planner)::after{width:clamp(78px,15vw,140px);height:clamp(60px,12vw,105px);top:-28px;z-index:2}
+#free-mini-planner::before{display:none}
 #free-mini-planner{background:#faf5ff url('/self-love-gym/assets/holiday-mini-planner-gingham.png') center/100% 100% no-repeat!important}
 #free-mini-planner>.shell{background:rgba(255,255,255,.88);border-radius:18px;padding:clamp(12px,3vw,28px)}
 .holiday-footer-art{display:block;width:clamp(110px,24vw,240px);height:auto;max-height:180px;object-fit:contain;margin:0 auto 18px;pointer-events:none}
