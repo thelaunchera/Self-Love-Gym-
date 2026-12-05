@@ -183,3 +183,7 @@ Read-only production inventory compared with `supabase/migrations` on main: 64 a
 | 20261204115951 | 20261204120000 | add_pink_sticker_collection_freebie |
 
 Absent SQL filenames: `20261120192510_secure_verified_owner_role` (verified private backup), `20261204202755_slg_private_storage_request_queue`, `20261204204135_slg_coach_folder_identity_unique`, `20261204204342_slg_remove_redundant_folder_indexes`. Recover and review exact SQL privately before publishing any source. No production history changes or filename renames performed. Independence and SQL equivalence remain unverified; do not reset or replay migrations.
+
+## 2026-12-05 — Three storage migration originals recovered
+
+Recovered the exact production SQL for versions `20261204202755`, `20261204204135`, and `20261204204342` from the owner export, verified SHA-256 against production, reviewed for embedded sensitive values, and restored the original filenames on main. Read-back confirmed exact SQL equality for all three. Commits: `da948b1de4a383f4b1d6511c21bcc937c4253536`, `692a9a91f844f4333cf0683d898a041e6e8bfff1`, `3a7994d2cd4af2b82b1d3de466b4b01575af7c14`. No SQL executed in production. The prior 64-version inventory now has 63 repository files by name and one verified private owner-role original. Five timestamp mismatches and full SQL equivalence/release gates remain open. Do not replay or reset production.
