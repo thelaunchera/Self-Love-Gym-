@@ -191,3 +191,12 @@ Recovered the exact production SQL for versions `20261204202755`, `2026120420413
 ## 2026-12-05 — Five historical timestamp aliases verified
 
 Compared all five timestamp aliases above against the applied SQL directly. Product settings, Make webhook access, and coach-owned Stripe billing are byte-identical. Free app email auth differs only by trailing formatting (equal after trimming and optional terminal semicolon normalization). Pink sticker collection contains the same two ALTER TABLE statements and identical constraint values, with whitespace-only formatting differences. All five aliases are reconciled at the source-content level. Existing filenames are intentionally retained pending coordinated migration tooling review; the mapping above is authoritative for historical audit, not permission to replay SQL. No production migration ledger or schema changes were made. Full remaining source equivalence and independence tests remain open.
+
+## 2026-12-05 — Block 2 historical originals and subsequent source differences
+
+Preserved exact applied SQL for `20261201132340` and `20261201150945` under `docs/migration-history/*.original.sql`, outside the executable migration directory. Both files were read back and matched production history exactly. Existing executable migration files remain unchanged.
+
+- `20261201132340`: repository source appends `slg_make_freebie_webhook_url()`. No reference was found in the 64 applied migration statements. Live function definition confirms the Vault lookup; anon and authenticated cannot execute, service_role can. Preserve the function; do not disclose the secret or replay the migration.
+- `20261201150945`: repository source differs beyond comments and formatting, including the additional `contact_start` event. Exact original is now separately preserved. The full semantic delta and provenance of all changes remain to be reviewed; do not overwrite current source.
+
+Blocks 1–2: 16 inspected, 14 equivalent or privately verified, two historical originals preserved with source differences documented. This is archival reconciliation, not certification of executable migration equivalence. No production schema, ledger, permissions, or automation changes.
