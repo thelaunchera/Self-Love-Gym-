@@ -328,7 +328,7 @@ export async function testCoachPrivateStorage(): Promise<'completed' | 'pending'
   if (error) {
     let code = 'UNKNOWN';
     try { const payload = await error.context?.json(); if (/^MAKE_[A-Z0-9_]+$/.test(payload?.code || '')) code = payload.code; } catch { /* no response body */ }
-    throw new Error(code);
+    throw new Error('Private storage is temporarily unavailable.');
   }
   return data?.gateway_accepted === true ? 'completed' : data?.queue_status === 'pending' ? 'pending' : 'failed';
 }
@@ -351,7 +351,7 @@ async function coachMediaRequest(body: Record<string, unknown>): Promise<CoachMe
   return data as CoachMediaReceipt;
 }
 export async function uploadCoachWorkoutMedia(file: File, kind: 'photo' | 'video' | 'document') {
-  if (!file.size || file.size > 15 * 1024 * 1024) throw new Error('Maximum file size: 15 MB.');
+  if (!file.size || file.size > 3 * 1024 * 1024 - 4096) throw new Error('Maximum file size: 2.9 MB.');
   const allowed = kind === 'photo' ? ['image/png','image/jpeg','image/webp'] : kind === 'document' ? ['application/pdf'] : ['video/mp4','video/quicktime','video/webm'];
   if (!allowed.includes(file.type)) throw new Error('Unsupported file format.');
   const content_base64 = await new Promise<string>((resolve,reject) => {
