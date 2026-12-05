@@ -31,7 +31,7 @@ async function queuePaymentReceipt(coachId:string,reference:string,clientId:stri
  const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("slg-stripe-receipt:"+coachId+":"+reference));
  const receipt_key=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
  const email_payload=JSON.stringify({from:brand+" <hello@thelaunchera.com>",to:[email],subject,text:message+"\n\n"+signature,html});
- const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json","x-make-apikey":secret},body:JSON.stringify({receipt_key,email_payload}),signal:AbortSignal.timeout(10000)});
+ const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json","x-make-apikey":secret},body:JSON.stringify({receipt_key,email_payload}),redirect:"error",signal:AbortSignal.timeout(10000)});
  if(!response.ok)throw new Error("Receipt transport rejected request");
  const ack=await response.json();
  if(ack.receipt_status!=="accepted"||ack.receipt_key!==receipt_key)throw new Error("Receipt acceptance not confirmed");
