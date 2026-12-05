@@ -169,3 +169,17 @@ The original SQL for applied migration `20261120192510` (`secure_verified_owner_
 - The private backup link and sensitive SQL are intentionally omitted from this repository. No migration was reapplied, no production permissions changed, and no secrets were published.
 
 Version/timestamp reconciliation, owner-bootstrap review, and all remaining release gates still apply. Do not reset or rebuild production from the repository alone.
+
+## 2026-12-05 — Current migration inventory reconciliation
+
+Read-only production inventory compared with `supabase/migrations` on main: 64 applied versions, 60 SQL filenames, 55 exact version/name matches, five name-only matches, four absent filenames, zero unmatched repository filenames. Filename matching does not certify SQL equivalence.
+
+| Production version | Repository filename version | Migration |
+| --- | --- | --- |
+| 20261202182615 | 20261202190000 | expand_slg_product_settings_for_free_apps |
+| 20261202185939 | 20261202190000 | slg_free_app_email_auth_and_automation |
+| 20261202190005 | 20261202190100 | slg_free_app_email_make_webhook_access |
+| 20261203022707 | 20261202235900 | coach_owned_stripe_billing |
+| 20261204115951 | 20261204120000 | add_pink_sticker_collection_freebie |
+
+Absent SQL filenames: `20261120192510_secure_verified_owner_role` (verified private backup), `20261204202755_slg_private_storage_request_queue`, `20261204204135_slg_coach_folder_identity_unique`, `20261204204342_slg_remove_redundant_folder_indexes`. Recover and review exact SQL privately before publishing any source. No production history changes or filename renames performed. Independence and SQL equivalence remain unverified; do not reset or replay migrations.
