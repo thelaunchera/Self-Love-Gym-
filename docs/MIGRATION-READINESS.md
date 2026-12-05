@@ -262,3 +262,7 @@ Production migration `20261205104414_slg_harden_admin_and_freebie_table_grants` 
 ## 2026-12-05 — Obsolete media queue index removed
 
 Production migration `20261205104622_slg_remove_obsolete_media_download_queue_index` dropped only public.slg_coach_media_email_download_queue_idx without CASCADE. Preflight verified zero legacy rows, zero dependent objects and validated action constraint. Postflight verified obsolete index absent, new download claim index, upload pending index and folder unique index present. Production ledger count 67. Exact migration source verified in commit `cbf3d8f304ad3b71286298fd5d45bcbe96c0f569`. No data deletion, permission or Make changes. Runtime and clean rebuild not certified.
+
+## 2026-12-05 — Retired unused Edge Function attachment retrieval
+
+slg-coach-email production v28 matched repository source exactly. Removed sole unused waitForPrivateMedia helper, including all references to slg_coach_email_media_downloads and content_base64 in this function. Deployed v29 with verify_jwt=true, exact deployed source readback and GitHub synchronization verified in commit `295e9be7dd05dd46e24bbc08fedd92c3d79bbf72`. Metadata-only slg_prepare_coach_email_delivery branch preserved. Legacy database RPCs/table and upload payload path unchanged; no real email or runtime isolation test. Make direct attachment path inspected previously; end-to-end certification pending.
