@@ -188,6 +188,34 @@ Deno.serve(async(req:Request)=>{
   let action="";
   try {
     const user=await coach(req); const body=await req.json(); action=String(body.action??"");
+    if(action==="payment-confirmed") {
+      const paymentId=String(body.paymentId??"");
+      const rows=await db("coach_workspaces?user_id=eq."+encodeURIComponent(user.id)+"&select=workspace&limit=1");
+      const workspace=rows?.[0]?.workspace;
+      const payment=workspace?.payments?.find((p:any)=>p.id===paymentId);
+      if(!payment || payment.status!=="Paid" || !["Cash","Check","Transfer","Other"].includes(payment.method) || !Number.isFinite(payment.amount) || payment.amount<=0) return json(req,{error:"Confirmed manual payment not found."},409);
+      const client=workspace?.clients?.find((c:any)=>c.id===payment.clientId);
+      const email=String(client?.email??"").trim().toLowerCase();
+      if(!validEmail(email)) return json(req,{error:"Client email is missing."},400);
+      const key=Deno.env.get("RESEND_API_KEY");
+      if(!key) return json(req,{error:"Email delivery is not configured."},503);
+      const profile=user.user_metadata?.coach_business_profile??{};
+      const es=body.locale==="es";
+      const brand=String(profile.name??"").replace(/[\r\n<>\x00-\x1f\x7f]/g," ").trim().slice(0,120)||(es?"Tu entrenadora":"Your Coach");
+      const signature=String(profile.signature??"").slice(0,1000);
+      const color=/^#[0-9a-f]{6}$/i.test(profile.brandColor??"")?profile.brandColor:"#DE2987";
+      const escape=(v:string)=>v.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+      const amount=new Intl.NumberFormat(es?"es-US":"en-US",{style:"currency",currency:"USD"}).format(payment.amount);
+      const subject=es?"Pago confirmado":"Payment confirmed";
+      const message=es?"Hemos confirmado tu pago de "+amount+". Gracias.":"We have confirmed your payment of "+amount+". Thank you.";
+      const html='<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:24px"><h2 style="color:'+color+'">'+escape(brand)+'</h2><div style="background:#EDF6EF;padding:24px;border-radius:16px"><h2>'+escape(subject)+'</h2><h1>'+escape(amount)+'</h1><p>'+escape(message)+'</p></div><p>'+escape(signature)+'</p></div>';
+      const idem=await digest("manual-payment-confirmed:"+user.id+":"+paymentId);
+      const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":idem},body:JSON.stringify({from:brand+" <hello@thelaunchera.com>",to:[email],subject,text:message+"\n\n"+signature,html,...(user.email_confirmed_at&&validEmail(String(user.email??""))?{reply_to:user.email}:{})})});
+      if(!response.ok) return json(req,{error:"Payment saved, but email was not accepted."},502);
+      const receipt=await response.json();
+      if(!receipt.id) return json(req,{error:"Email receipt unavailable."},502);
+      return json(req,{ok:true,status:"accepted",id:receipt.id});
+    }
     if(action==="send-workout") {
       const workoutId=String(body.workoutId??"");
       const rows=await db("coach_workspaces?user_id=eq."+encodeURIComponent(user.id)+"&select=workspace&limit=1");
