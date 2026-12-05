@@ -35,7 +35,7 @@ import CoachCalendar, { formatStart } from './CoachCalendar';
 import VisitResponse from './VisitResponse';
 import ClientProfile from './ClientProfile';
 
-import { coachStripe, sendCoachWorkout, api, auth, ownerAccess, visitConfirmation, coachEmailQueue, coachEmailMailbox, testCoachPrivateStorage, uploadCoachWorkoutMedia, getCoachWorkoutMediaStatus } from './supabaseClient';
+import { sendCoachPaymentConfirmation, coachStripe, sendCoachWorkout, api, auth, ownerAccess, visitConfirmation, coachEmailQueue, coachEmailMailbox, testCoachPrivateStorage, uploadCoachWorkoutMedia, getCoachWorkoutMediaStatus } from './supabaseClient';
 import type { VisitStatus, CoachEmailQueueItem, CoachEmailInboxItem, CoachEmailPreferences } from './supabaseClient';
 import { translateUi } from './i18n';
 import type { Language } from './i18n';
@@ -1097,9 +1097,17 @@ function App() {
         ? next.checkins.map(row => (row.id === form.id ? item : row))
         : [...next.checkins, item];
     }
+    const newlyPaid = modal === 'payment' && form.status === 'Paid' && workspace.payments.find(p => p.id === recordId)?.status !== 'Paid';
     if (await save(next)) {
       setModal(null);
       if (modal === 'session') setCalendarFocusDate(form.date);
+      if (newlyPaid && mode === 'account') {
+        try {
+          await sendCoachPaymentConfirmation(recordId, language);
+        } catch {
+          setErrorMessage(language === 'es' ? 'Pago guardado. No se pudo confirmar el envío del correo.' : 'Payment saved. Email submission could not be confirmed.');
+        }
+      }
     }
   }
 
