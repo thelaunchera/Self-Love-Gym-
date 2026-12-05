@@ -1783,3 +1783,6 @@ body{background:#fff7fb;color:var(--slg-ink)}
   .coach-extra-card:has(.workout-media-row){scroll-margin-bottom:calc(104px + env(safe-area-inset-bottom));}
   .coach-extra-card:has(.workout-media-row)>button{min-height:48px;width:100%;margin-top:10px;scroll-margin-bottom:calc(104px + env(safe-area-inset-bottom));}
 }
+
+/* Tablet and desktop sign-in, independent of workspace layout. */
+@media(min-width:768px){.slg-login-shell{padding:clamp(32px,6vh,72px) 24px!important;align-items:center!important}.slg-login-panel{box-sizing:border-box;max-width:620px!important;padding:40px 44px!important;border-radius:30px!important;box-shadow:0 20px 60px #723b9012!important}.slg-login-panel .brand-mark{width:68px;height:68px;margin:0 auto 16px!important}.slg-login-panel h1{font-size:36px!important}.slg-login-panel p{font-size:16px;line-height:1.5}.slg-login-panel form{gap:14px!important}.slg-login-panel label{font-size:15px}.slg-login-panel input{min-height:54px;font-size:18px!important;border-radius:14px}.slg-login-panel button{min-height:52px;font-size:16px}}
