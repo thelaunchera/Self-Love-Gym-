@@ -207,7 +207,21 @@ Deno.serve(async(req:Request)=>{
       const media=Array.isArray(item.media)?item.media:[];
       if(media.length) {
         const queued=await coachRpc((req.headers.get("authorization")??"").replace(/^Bearer\s+/i,""),"slg_prepare_coach_email_delivery",{p_workout_id:workoutId});
-        return json(req,{ok:true,status:"pending",queued:queued?.recipients??0,attachments:queued?.attachments??0,sent:0},202);
+        // The queue is durable before attempting immediate dispatch; the scheduled worker remains the fallback.
+        let sent=0;
+        const count=Number(queued?.recipients??0);
+        try {
+          const url=new URL(Deno.env.get("SLG_MAKE_UPLOAD_WEBHOOK_URL")??"");
+          const key=Deno.env.get("SLG_MAKE_UPLOAD_WEBHOOK_KEY");
+          if(key && url.protocol==="https:" && url.hostname==="hook.us2.make.com" && !url.username && !url.password && !url.port && !url.search && !url.hash && /^\/[a-zA-Z0-9_-]+$/.test(url.pathname)) {
+            const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json","x-make-apikey":key},body:JSON.stringify({test_only:false,request_id:user.id,folder_id:"EMAIL_DISPATCH_ONLY",filename:workoutId,base64:"EMAIL_DISPATCH_ONLY"}),signal:AbortSignal.timeout(25000)});
+            if(response.ok){
+              const receipt=await response.json();
+              if(receipt.status==="sent" && typeof receipt.resend_id==="string" && receipt.resend_id.length>0 && typeof receipt.request_id==="string" && /^[0-9a-f-]{36}$/i.test(receipt.request_id)) sent=1;
+            }
+          }
+        } catch { /* Leave the durable queue for recovery; never resend blindly. */ }
+        return json(req,{ok:true,status:sent>0&&sent===count?"sent":"pending",queued:count,attachments:queued?.attachments??0,sent},sent>0&&sent===count?200:202);
       }
       const key=Deno.env.get("RESEND_API_KEY");
       if(!key) return json(req,{error:"Email delivery is not configured."},503);
