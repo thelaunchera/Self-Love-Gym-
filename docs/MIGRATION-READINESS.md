@@ -200,3 +200,7 @@ Preserved exact applied SQL for `20261201132340` and `20261201150945` under `doc
 - `20261201150945`: repository source differs beyond comments and formatting, including the additional `contact_start` event. Exact original is now separately preserved. The full semantic delta and provenance of all changes remain to be reviewed; do not overwrite current source.
 
 Blocks 1–2: 16 inspected, 14 equivalent or privately verified, two historical originals preserved with source differences documented. This is archival reconciliation, not certification of executable migration equivalence. No production schema, ledger, permissions, or automation changes.
+
+## 2026-12-05 — Block 3 source comparison
+
+Compared eight applied versions (inventory positions 17–24) directly with main: `20261201151748`, `20261201152016`, `20261201152131`, `20261201152412`, `20261201160808`, `20261202152653`, `20261202161335`, `20261202161734`. All eight matched after trimming terminal formatting; each repository file is one character longer than the historical SQL. The `slg_analytics_allow_contact_start_events` migration is present and equivalent, providing a historical lead for the block 2 contact_start difference, not a complete semantic reconciliation of that earlier file. Cumulative: 24 inspected, 22 equivalent or privately verified, two archived originals with documented source differences, 40 remaining. No executable SQL or production changes.
