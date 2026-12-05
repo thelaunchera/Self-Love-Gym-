@@ -504,21 +504,21 @@ body{background:var(--canvas);color:var(--ink)}
 #free-app{--gift-bg:#f9e1e8;--gift-light:#fff4f7;--gift-accent:#eab0c5}
 #pink-sticker-collection{--gift-bg:#f8cce0;--gift-light:#fff0f7;--gift-accent:#efa4c7}
 #free-mini-planner{--gift-bg:#e9e0f3;--gift-light:#faf5ff;--gift-accent:#cdb9e4}
-#better-eating{--gift-bg:#e0eadb;--gift-light:#f7faf0;--gift-accent:#b9cfac}
+#better-eating{--gift-bg:#e0eadb;--gift-light:#f7faf0;--gift-accent:#b9cfac;border-color:#91b38a}
 :is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating){background:repeating-linear-gradient(90deg,transparent 0 36px,color-mix(in srgb,var(--gift-accent) 23%,transparent) 36px 72px),repeating-linear-gradient(0deg,transparent 0 36px,color-mix(in srgb,var(--gift-accent) 23%,transparent) 36px 72px),var(--gift-light)!important}
 :is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)>.shell{background:transparent}
 
 /* Original holiday artwork; decorative only, never intercepts controls. */
-.hero-image img.holiday-hero-art{inset:0 0 auto auto;width:clamp(125px,30vw,330px);height:auto;max-height:90%;object-fit:contain;object-position:top right;z-index:1;pointer-events:none}
+.hero-content{position:relative;padding-top:clamp(68px,8vw,105px)}.hero-content img.holiday-hero-art{position:absolute;top:8px;right:12px;width:clamp(75px,13vw,145px);height:auto;max-height:90px;object-fit:contain;object-position:top right;z-index:1;pointer-events:none}
 #free-app::after,#pink-sticker-collection::after{background-image:url('/self-love-gym/assets/holiday-satin-frame.png')}
 #better-eating::after{background-image:url('/self-love-gym/assets/holiday-green-bow.png')}
 #free-mini-planner::after{background-image:url('/self-love-gym/assets/holiday-purple-bow.png')}
 :is(#free-app,#pink-sticker-collection,#better-eating,#free-mini-planner)::after{width:clamp(78px,15vw,140px);height:clamp(60px,12vw,105px);top:-28px;z-index:2}
 #free-mini-planner::before{display:none}
-#free-mini-planner{background:#faf5ff url('/self-love-gym/assets/holiday-mini-planner-gingham.png') center/100% 100% no-repeat!important}
-#free-mini-planner>.shell{background:rgba(255,255,255,.88);border-radius:18px;padding:clamp(12px,3vw,28px)}
+#free-mini-planner{background:#faf5ff url('/self-love-gym/assets/holiday-mini-planner-gingham.png') center top/min(100%, 420px) auto no-repeat!important}
+#free-mini-planner>.shell{background:rgba(255,255,255,.96);border-radius:18px;padding:clamp(12px,3vw,28px)}
 .holiday-footer-art{display:block;width:clamp(110px,24vw,240px);height:auto;max-height:180px;object-fit:contain;margin:0 auto 18px;pointer-events:none}
-@media(max-width:720px){#free-mini-planner>.shell{padding:12px}.hero-image img.holiday-hero-art{width:clamp(110px,35vw,190px)}}
+@media(max-width:720px){#free-mini-planner>.shell{padding:12px}.hero-content{padding-top:66px}.hero-content img.holiday-hero-art{width:96px;max-height:64px;top:5px;right:10px}}
 </style>
 </head>
 <body>
@@ -536,8 +536,8 @@ body{background:var(--canvas);color:var(--ink)}
 </nav></div></header>
 <main id="main">
 <section class="hero" id="top">
-<div class="hero-image"><img src="/self-love-gym/photos/hero-2026.jpeg" alt="Women training together in a fitness studio" loading="eager" fetchpriority="high" decoding="async"><img class="holiday-hero-art" src="/self-love-gym/assets/holiday-hero-corner-ribbon.png" alt="" aria-hidden="true" decoding="async"></div>
-<div class="hero-content">
+<div class="hero-image"><img src="/self-love-gym/photos/hero-2026.jpeg" alt="Women training together in a fitness studio" loading="eager" fetchpriority="high" decoding="async"></div>
+<div class="hero-content"><img class="holiday-hero-art" src="/self-love-gym/assets/holiday-hero-corner-ribbon.png" alt="" aria-hidden="true" decoding="async">
 <div class="kicker" data-en="FITNESS THAT FITS YOUR LIFE" data-es="FITNESS A TU MANERA">FITNESS THAT FITS YOUR LIFE</div>
 <h1 data-en="Start your fitness journey <strong>with confidence.</strong>" data-es="Empieza tu viaje fitness <strong>con confianza.</strong>">Empieza tu viaje fitness <strong>con confianza.</strong></h1>
 <p class="intro" data-en="Start with free workouts at your own pace. For trainers, Coach Desk keeps your business organized for $4.99/month plus applicable tax." data-es="Empieza con ejercicios gratuitos a tu ritmo. Si eres entrenador o entrenadora, organiza tu negocio con Coach Desk por $4.99 al mes, más los impuestos aplicables.">Start with free workouts at your own pace. For trainers, Coach Desk keeps your business organized for $4.99/month plus applicable tax.</p>
