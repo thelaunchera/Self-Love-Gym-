@@ -83,6 +83,7 @@
       #slg-auth-card .slg-fine{margin-top:7px;font-size:11px}
       #slg-auth-message:empty{display:none}
       #slg-auth-card button{touch-action:manipulation}
+      @media(min-width:768px){#slg-auth-overlay{padding:clamp(28px,5vh,64px) 24px 32px}#slg-auth-card{box-sizing:border-box;width:min(100%,620px);padding:32px 36px;border-radius:28px;font-size:16px}#slg-auth-card .slg-visual{height:clamp(150px,20vh,200px);margin-bottom:20px}#slg-auth-card h1{font-size:34px}#slg-auth-card label.slg-email-label{font-size:15px;margin:14px 0 7px}#slg-auth-card input[type=email],#slg-auth-card input[type=text]{min-height:54px;font-size:18px}#slg-auth-card .slg-primary,#slg-auth-card .slg-secondary{min-height:52px;font-size:16px}#slg-auth-card .slg-consent,#slg-auth-card .slg-fine{font-size:13px}}
 `;
     document.head.append(style);
   }
