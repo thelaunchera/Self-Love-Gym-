@@ -506,7 +506,7 @@ body{background:var(--canvas);color:var(--ink)}
 #pink-sticker-collection{--gift-bg:#f8cce0;--gift-light:#fff0f7;--gift-accent:#efa4c7}
 #free-mini-planner{--gift-bg:#e9e0f3;--gift-light:#faf5ff;--gift-accent:#cdb9e4}
 #better-eating{--gift-bg:#e0eadb;--gift-light:#f7faf0;--gift-accent:#b9cfac}
-:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating){background:radial-gradient(ellipse at 85% 15%,var(--gift-light),transparent 60%),linear-gradient(135deg,var(--gift-bg),var(--gift-light))!important}
+:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating){background:repeating-linear-gradient(90deg,transparent 0 36px,color-mix(in srgb,var(--gift-accent) 23%,transparent) 36px 72px),repeating-linear-gradient(0deg,transparent 0 36px,color-mix(in srgb,var(--gift-accent) 23%,transparent) 36px 72px),var(--gift-light)!important}
 :is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)>.shell{background:transparent}
 :is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)::before{background:linear-gradient(90deg,var(--gift-accent),var(--gift-light),var(--gift-accent));opacity:.65}
 </style>
