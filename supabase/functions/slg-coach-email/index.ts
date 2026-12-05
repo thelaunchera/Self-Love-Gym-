@@ -53,17 +53,6 @@ async function coachRpc(token:string,name:string,args:Record<string,unknown>) {
   if(!r.ok) throw new Error("Private media authorization failed: "+r.status+" "+t.slice(0,180));
   return t?JSON.parse(t):null;
 }
-async function waitForPrivateMedia(requestId:string,timeoutMs=140000) {
-  const until=Date.now()+timeoutMs;
-  while(Date.now()<until) {
-    const rows=await db("slg_coach_email_media_downloads?id=eq."+encodeURIComponent(requestId)+"&status=eq.downloaded&select=id,file_name,mime_type,sha256,content_base64,expires_at&limit=1");
-    if(rows?.length && rows[0].content_base64 && new Date(rows[0].expires_at).getTime()>Date.now()) return rows[0];
-    const state=await db("slg_coach_email_media_downloads?id=eq."+encodeURIComponent(requestId)+"&select=status,error_code,expires_at&limit=1");
-    if(!state?.length || ["failed","expired"].includes(state[0].status)) throw new Error("Private media retrieval failed: "+(state?.[0]?.error_code??"REQUEST_NOT_FOUND"));
-    await new Promise(resolve=>setTimeout(resolve,2500));
-  }
-  throw new Error("Private media retrieval is still processing. No email was sent; retry safely.");
-}
 async function db(path:string,init:RequestInit={}) {
   const r=await fetch(PROJECT+"/rest/v1/"+path,{...init,headers:{apikey:SERVICE_KEY,Authorization:"Bearer "+SERVICE_KEY,"Content-Type":"application/json",...init.headers}});
   const t=await r.text();
