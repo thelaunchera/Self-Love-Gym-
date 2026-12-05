@@ -1,8 +1,11 @@
 Deno.serve(async (req: Request) => {
   const reply = (status: number, data: object) => Response.json(data, {status, headers: {"Cache-Control":"no-store"}});
   if (req.method !== "POST") return reply(405,{ok:false});
-  const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!service || req.headers.get("authorization") !== "Bearer " + service) return reply(403,{ok:false});
+  let keys: Record<string, unknown> = {};
+  try { keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}"); } catch { return reply(503,{ok:false,error:"auth_configuration"}); }
+  const supplied = req.headers.get("apikey");
+  const allowed = Object.values(keys).filter((k): k is string => typeof k === "string" && k.startsWith("sb_secret_"));
+  if (!supplied || !allowed.some(k => k === supplied)) return reply(403,{ok:false,error:"secret_key_required"});
   const key = Deno.env.get("SLG_MAKE_UPLOAD_WEBHOOK_KEY");
   const target = Deno.env.get("SLG_MAKE_UPLOAD_WEBHOOK_URL");
   if (!key || !target) return reply(503,{ok:false,key_configured:!!key,url_configured:!!target});
