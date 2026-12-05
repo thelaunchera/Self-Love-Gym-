@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
@@ -2235,6 +2236,7 @@ function App() {
         )}
       </main>
 
+      {createPortal(<>
       {moreOpen && <div className="more-menu" role="menu" aria-label={language === 'es' ? 'Otras secciones' : 'More sections'}>{nav.filter(item => ['Sessions', 'Workouts', 'Video Calls', 'Memberships', 'Messages', 'Check-ins', 'Settings'].includes(item.name)).map(({ name, Icon }) => <button key={name} role="menuitem" onClick={() => navigate(name)}><Icon size={18} />{language === 'es' ? ({ Sessions: 'Sesiones', Workouts: 'Rutinas', 'Video Calls': 'Videollamadas', Memberships: 'Membresías', Messages: 'Mensajes', 'Check-ins': 'Seguimientos', Settings: 'Ajustes' } as Record<string, string>)[name] : name}</button>)}</div>}
       <nav className="bottom-nav" aria-label="Mobile navigation">
         {nav.filter(item => ['Overview', 'Clients', 'Calendar', 'Payments'].includes(item.name)).map(({ name, Icon }) => (
@@ -2249,6 +2251,7 @@ function App() {
         ))}
         <button className={moreOpen || ['Sessions', 'Workouts', 'Video Calls', 'Memberships', 'Messages', 'Check-ins', 'Settings'].includes(section) ? 'active' : ''} onClick={() => setMoreOpen(value => !value)} aria-expanded={moreOpen} aria-label={language === 'es' ? 'Más secciones' : 'More sections'}><MoreHorizontal size={20} /><span>{language === 'es' ? 'Más' : 'More'}</span></button>
       </nav>
+      </>, document.body)}
 
       {emailConfirmation && (
         <div className="modal-backdrop" style={{zIndex:1200}} onMouseDown={event => {if(event.target===event.currentTarget) closeEmailConfirmation(false);}}>
