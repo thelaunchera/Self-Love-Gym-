@@ -188,6 +188,36 @@ Deno.serve(async(req:Request)=>{
   let action="";
   try {
     const user=await coach(req); const body=await req.json(); action=String(body.action??"");
+    if(action==="payment-link") {
+      const linkId=String(body.linkId??"");
+      const rows=await db("coach_owned_payment_links?coach_id=eq."+encodeURIComponent(user.id)+"&id=eq."+encodeURIComponent(linkId)+"&active=eq.true&select=*&limit=1");
+      const link=rows?.[0];
+      if(!link || !link.client_id || !Number.isFinite(link.amount_cents) || link.amount_cents<50) return json(req,{error:"Payment link not found."},404);
+      const url=new URL(String(link.url));
+      if(url.protocol!=="https:" || url.hostname!=="buy.stripe.com" || url.username || url.password || url.port) return json(req,{error:"Invalid payment link."},400);
+      const workspaces=await db("coach_workspaces?user_id=eq."+encodeURIComponent(user.id)+"&select=workspace&limit=1");
+      const client=workspaces?.[0]?.workspace?.clients?.find((c:any)=>c.id===link.client_id);
+      const email=String(client?.email??"").trim().toLowerCase();
+      if(!validEmail(email)) return json(req,{error:"Client email is missing."},400);
+      const key=Deno.env.get("RESEND_API_KEY");
+      if(!key) return json(req,{error:"Email delivery is not configured."},503);
+      const profile=user.user_metadata?.coach_business_profile??{};
+      const es=body.locale==="es";
+      const brand=String(profile.name??"").replace(/[\r\n<>\x00-\x1f\x7f]/g," ").trim().slice(0,120)||(es?"Tu entrenadora":"Your Coach");
+      const signature=String(profile.signature??"").slice(0,1000);
+      const color=/^#[0-9a-f]{6}$/i.test(profile.brandColor??"")?profile.brandColor:"#DE2987";
+      const escape=(v:string)=>v.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+      const amount=new Intl.NumberFormat(es?"es-US":"en-US",{style:"currency",currency:"USD"}).format(link.amount_cents/100);
+      const subject=es?"Tu enlace de pago":"Your payment link";
+      const message=(es?"Importe del pago: ":"Payment amount: ")+amount;
+      const html='<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:24px"><h2>'+escape(brand)+'</h2><div style="background:#FBE4F0;padding:24px;border-radius:16px"><h2>'+escape(subject)+'</h2><p>'+escape(String(link.name))+'</p><h1>'+escape(amount)+'</h1><a style="display:inline-block;background:'+color+';color:white;padding:14px 24px;border-radius:10px" href="'+escape(url.href)+'">'+(es?"Pagar de forma segura":"Pay securely")+'</a></div><p>'+escape(signature)+'</p></div>';
+      const idem=await digest("payment-link:"+user.id+":"+linkId+":"+email);
+      const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":idem},body:JSON.stringify({from:brand+" <hello@thelaunchera.com>",to:[email],subject,text:message+"\n"+url.href+"\n"+signature,html})});
+      if(!response.ok) return json(req,{error:"Payment link email was not accepted."},502);
+      const receipt=await response.json();
+      if(!receipt.id) return json(req,{error:"Email receipt unavailable."},502);
+      return json(req,{ok:true,status:"accepted",id:receipt.id});
+    }
     if(action==="payment-confirmed") {
       const paymentId=String(body.paymentId??"");
       const rows=await db("coach_workspaces?user_id=eq."+encodeURIComponent(user.id)+"&select=workspace&limit=1");
