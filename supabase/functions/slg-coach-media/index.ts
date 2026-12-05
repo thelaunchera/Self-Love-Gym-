@@ -58,6 +58,35 @@ Deno.serve(async(req:Request)=>{
  const lookup=async()=>{const r=await fetch(queue+"?coach_id=eq."+encodeURIComponent(user.id)+"&action=eq.upload&sha256=eq."+sha256+"&status=neq.failed&select=id,status&limit=1",{headers:adminHeaders});if(!r.ok)throw new Error("Queue lookup failed");return (await r.json())[0];};
  const existing=await lookup();if(existing)return reply(req,{request_id:existing.id,status:existing.status,duplicate:true},200);
  const id=crypto.randomUUID();
+ // Direct transport is opt-in until gateway and size/isolation QA are complete.
+ if(Deno.env.get("SLG_DIRECT_MAKE_UPLOAD_ENABLED")==="true"){
+ const key=Deno.env.get("SLG_MAKE_UPLOAD_WEBHOOK_KEY");
+ const url=Deno.env.get("SLG_MAKE_UPLOAD_WEBHOOK_URL");
+ if(!key||!url)return reply(req,{code:"MAKE_CONFIGURATION"},503);
+ const endpoint=new URL(url);
+ if(endpoint.protocol!=="https:"||endpoint.hostname!=="hook.us2.make.com"||endpoint.username||endpoint.password||endpoint.port||endpoint.search||endpoint.hash||!/^\/[A-Za-z0-9_-]+$/.test(endpoint.pathname))return reply(req,{code:"MAKE_CONFIGURATION"},503);
+ const owned=await fetch(PROJECT+"/rest/v1/coach_drive_folders?coach_id=eq."+encodeURIComponent(user.id)+"&select=folder_id&limit=1",{headers:adminHeaders});
+ if(!owned.ok)return reply(req,{code:"FOLDER_LOOKUP_FAILED"},503);
+ const folders=await owned.json();
+ if(folders.length!==1||! /^[A-Za-z0-9_-]{10,200}$/.test(folders[0].folder_id))return reply(req,{error:"Private folder not ready"},409);
+ const payload=JSON.stringify({test_only:false,request_id:id,folder_id:folders[0].folder_id,filename:id+"--"+file_name.trim(),base64:content_base64});
+ if(new TextEncoder().encode(payload).length>4*1024*1024)return reply(req,{error:"File exceeds direct transfer limit"},413);
+ const receipt=await fetch(queue,{method:"POST",headers:adminHeaders,body:JSON.stringify({id,coach_id:user.id,action:"upload",kind,file_name:file_name.trim(),mime_type,size_bytes:bytes.length,sha256,transfer_mode:"direct_make",status:"processing",claimed_at:new Date().toISOString(),content_base64:null})});
+ if(receipt.status===409){const duplicate=await lookup();if(duplicate)return reply(req,{request_id:duplicate.id,status:duplicate.status,duplicate:true});return reply(req,{error:"Another upload is pending"},409);}
+ if(!receipt.ok)return reply(req,{code:"METADATA_WRITE_FAILED"},503);
+ try{
+ const sent=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json","x-make-apikey":key},body:payload,redirect:"error",signal:AbortSignal.timeout(40000)});
+ if(!sent.ok)throw Error("Gateway response");
+ const result=await sent.json();
+ if(result.ok!==true||result.shared!==false||typeof result.file_id!=="string"||! /^[A-Za-z0-9_-]{10,200}$/.test(result.file_id))throw Error("Invalid upload receipt");
+ const completed=await fetch(PROJECT+"/rest/v1/rpc/slg_complete_coach_media_upload",{method:"POST",headers:adminHeaders,body:JSON.stringify({p_request_id:id,p_drive_file_id:result.file_id})});
+ if(!completed.ok)throw Error("Completion failed");
+ return reply(req,{request_id:id,status:"completed",upload_enabled:true},200);
+ }catch{
+ // Ambiguous remote outcome: retain receipt for reconciliation, never create a second file blindly.
+ return reply(req,{request_id:id,status:"processing",code:"DIRECT_UPLOAD_RECONCILIATION_REQUIRED"},202);
+ }
+ }
  const inserted=await fetch(queue,{method:"POST",headers:adminHeaders,body:JSON.stringify({id,coach_id:user.id,action:"upload",kind,file_name:file_name.trim(),mime_type,size_bytes:bytes.length,sha256,content_base64})});
  if(inserted.status===409){const duplicate=await lookup();if(duplicate)return reply(req,{request_id:duplicate.id,status:duplicate.status,duplicate:true});return reply(req,{error:"Another upload is pending"},409);}
  if(!inserted.ok)return reply(req,{code:"QUEUE_WRITE_FAILED"},503);
