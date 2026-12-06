@@ -55,7 +55,7 @@ function emailHtml(subject:string,body:string,locale:string,brand:string) {
  const rsvp=String(body??"").match(/https:\/\/gym\.thelaunchera\.com\/apps\/self-love-gym\/\?visit=[^\s<]+/)?.[0];
  const foodApp="https://gym.thelaunchera.com/eating/";
  const hasFoodApp=String(body??"").includes(foodApp);
- const cleanBody=String(body??"").replace(rsvp??"","");
+ const cleanBody=String(body??"").replace(rsvp??"","").replace(foodApp,"");
  const paragraphs=cleanBody.split(/\n{2,}/).map(p=>"<p style=\"margin:0 0 16px;line-height:1.7;color:#39343a\">"+htmlEscape(p).replace(/\n/g,"<br>")+"</p>").join("");
  const rsvpLabel=locale==="es"?"CONFIRMAR ASISTENCIA":"CONFIRM RSVP";
  const foodLabel=locale==="es"?"ABRIR LA APP GRATUITA DE COMIDA":"OPEN THE FREE FOOD APP";
