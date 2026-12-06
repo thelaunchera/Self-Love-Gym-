@@ -24,6 +24,7 @@
     if(!message)return;
     let toast=document.getElementById("slg-auth-toast");
     if(!toast){toast=document.createElement("div");toast.id="slg-auth-toast";toast.setAttribute("role","status");toast.setAttribute("aria-live","polite");document.body.append(toast);}
+    if(document.activeElement?.matches("#slg-auth-card input"))document.activeElement.blur();
     toast.dataset.kind=kind;toast.textContent=message;toast.hidden=false;
     if(toastTimer)clearTimeout(toastTimer);
     toastTimer=setTimeout(()=>{toast.hidden=true;},5200);
@@ -53,7 +54,7 @@
       #slg-auth-card .slg-primary:disabled{opacity:.55;cursor:wait}
       #slg-auth-card .slg-fine{font-size:11px;line-height:1.55;margin:14px 0 0;color:#827a74}
       #slg-auth-message{min-height:20px;margin:12px 0 0;font-size:12px;color:#7b5363}
-      #slg-auth-toast{position:fixed;z-index:2147483600;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(560px,calc(100vw - 28px));padding:14px 18px;border:1px solid #d7e4d8;border-radius:15px;background:#f4fbf5;color:#23452d;box-shadow:0 12px 36px rgba(0,0,0,.18);font:600 13px/1.5 system-ui,-apple-system,sans-serif;text-align:center}
+      #slg-auth-toast{position:fixed;z-index:2147483600;top:max(14px,env(safe-area-inset-top));left:0;right:0;margin-inline:auto;box-sizing:border-box;width:calc(100% - 28px);max-width:560px;overflow-wrap:anywhere;pointer-events:none;padding:12px 14px;border:1px solid #d7e4d8;border-radius:15px;background:#f4fbf5;color:#23452d;box-shadow:0 12px 36px rgba(0,0,0,.18);font:600 13px/1.5 system-ui,-apple-system,sans-serif;text-align:center}
       #slg-auth-toast[data-kind="error"]{border-color:#ead0d0;background:#fff5f4;color:#873b3b}
       #slg-auth-toast[hidden]{display:none}
       #slg-account-button{position:static;flex:0 0 auto;border:1px solid rgba(36,35,33,.16);background:#fffefa;color:#242321;border-radius:999px;padding:10px 15px;font:700 12px system-ui;box-shadow:0 6px 24px rgba(0,0,0,.13)}
@@ -71,13 +72,13 @@
       @media(prefers-reduced-motion:no-preference){#slg-auth-card{animation:slgAuthIn .24s ease-out}@keyframes slgAuthIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}}
     
       #slg-auth-overlay{display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;overscroll-behavior:contain;padding: max(12px,env(safe-area-inset-top)) 12px max(16px,env(safe-area-inset-bottom));background:#f5f0f3;backdrop-filter:none;-webkit-backdrop-filter:none}
-      #slg-auth-card{margin:0 auto;max-height:none;overflow:visible;padding:18px;border-radius:22px;box-shadow:none;animation:none!important;min-width:0;line-height:1.4}
+      #slg-auth-card{margin:0 auto;max-height:none;overflow:visible;padding:18px;border-radius:22px;box-shadow:none;animation:none!important;min-width:0;box-sizing:border-box;max-width:100%;line-height:1.4}
       #slg-auth-card .slg-visual{height:104px;margin-bottom:12px;border-radius:14px}
       #slg-auth-card .slg-kicker{margin-bottom:4px;letter-spacing:1px}
       #slg-auth-card h1{font:700 25px/1.15 system-ui;margin:0 0 6px}
       #slg-auth-card p{margin-bottom:10px}
       #slg-auth-card label.slg-email-label{margin:10px 0 5px}
-      #slg-auth-card input[type=email],#slg-auth-card input[type=text]{font-size:16px;min-height:46px;padding:10px 12px}
+      #slg-auth-card input[type=email],#slg-auth-card input[type=text]{font-size:16px!important;min-height:46px;padding:10px 12px}
       #slg-auth-card .slg-consent{margin:10px 0 6px}
       #slg-auth-card .slg-primary{min-height:46px;margin-top:5px}
       #slg-auth-card .slg-fine{margin-top:7px;font-size:11px}
