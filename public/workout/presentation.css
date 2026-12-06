@@ -449,3 +449,7 @@ html.reduce-motion *,html.reduce-motion *:before,html.reduce-motion *:after{anim
   .home-featured .program-card:last-child .program-info{width:63%;flex-basis:63%}
   .week-grid{grid-auto-columns:112px}
 }
+
+/* iOS: keep the app within the layout viewport without disabling pinch zoom. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+@media(max-width:767px){html,body{width:100%;max-width:100%;min-width:0;overflow-x:clip}#app,.shell,.main,.welcome{min-width:0;max-width:100%;box-sizing:border-box}input:not([type=checkbox]):not([type=radio]),textarea,select{font-size:16px!important}button,a{touch-action:manipulation}}
