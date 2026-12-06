@@ -55,14 +55,18 @@ function emailHtml(subject:string,body:string,locale:string,brand:string) {
  const rsvp=String(body??"").match(/https:\/\/gym\.thelaunchera\.com\/apps\/self-love-gym\/\?visit=[^\s<]+/)?.[0];
  const foodApp="https://gym.thelaunchera.com/eating/";
  const hasFoodApp=String(body??"").includes(foodApp);
- const cleanBody=String(body??"").replace(rsvp??"","").replace(foodApp,"");
+ const plannerApp="https://thelaunchera.com/pop-and-peel/planners/mini/";
+ const hasPlanner=String(body??"").includes(plannerApp);
+ const cleanBody=String(body??"").replace(rsvp??"","").replace(foodApp,"").replace(plannerApp,"");
  const paragraphs=cleanBody.split(/\n{2,}/).map(p=>"<p style=\"margin:0 0 16px;line-height:1.7;color:#39343a\">"+htmlEscape(p).replace(/\n/g,"<br>")+"</p>").join("");
  const rsvpLabel=locale==="es"?"CONFIRMAR ASISTENCIA":"CONFIRM RSVP";
  const foodLabel=locale==="es"?"ABRIR LA APP GRATUITA DE COMIDA":"OPEN THE FREE FOOD APP";
  const foodButton=hasFoodApp?'<table role="presentation" align="center" cellspacing="0" cellpadding="0" style="margin:26px auto"><tr><td align="center" bgcolor="#7b9b82" style="border-radius:16px;background:#7b9b82"><a href="'+foodApp+'" target="_blank" style="display:inline-block;padding:16px 26px;border:1px solid #7b9b82;border-radius:16px;background:#7b9b82;color:#ffffff;text-decoration:none;font-size:13px;font-weight:700;letter-spacing:.5px">'+foodLabel+' &nbsp; &#8594;</a></td></tr></table>':"";
+ const plannerLabel=locale==="es"?"RECIBIR MI MINI PLANNER GRATIS":"GET MY FREE MINI PLANNER";
+ const plannerButton=hasPlanner?'<table role="presentation" align="center" cellspacing="0" cellpadding="0" style="margin:26px auto"><tr><td align="center" bgcolor="#80609f" style="border-radius:16px;background:#80609f"><a href="'+plannerApp+'" target="_blank" style="display:inline-block;padding:16px 26px;border:1px solid #80609f;border-radius:16px;background:#80609f;color:#ffffff;text-decoration:none;font-size:13px;font-weight:700;letter-spacing:.5px;text-align:center">'+plannerLabel+' &nbsp; &#8594;</a></td></tr></table>':"";
   const rsvpButton=rsvp?'<table role="presentation" align="center" cellspacing="0" cellpadding="0" style="margin:30px auto 26px"><tr><td align="center" bgcolor="#d979a7" style="border-radius:16px;background:#d979a7;box-shadow:0 5px 14px rgba(185,91,135,.22)"><a href="'+htmlEscape(rsvp)+'" target="_blank" style="display:inline-block;padding:17px 34px;border:1px solid #d979a7;border-radius:16px;background:#d979a7;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:18px;font-weight:700;letter-spacing:1px;text-align:center">'+rsvpLabel+' &nbsp; &#8594;</a></td></tr><tr><td align="center" style="padding-top:11px;color:#9b8290;font-size:11px;line-height:16px">'+htmlEscape(locale==="es"?"Tu respuesta se actualizará en tu Coach Desk":"Your response will update in your Coach Desk")+'</td></tr></table>':"";
  const pre=locale==="es"?"Un mensaje de "+brand:"A note from "+brand;
- return '<!doctype html><html><body style="margin:0;padding:24px 10px;background:#f7f3f1;font-family:Arial,Helvetica,sans-serif;color:#19141e"><div style="display:none;max-height:0;overflow:hidden;opacity:0">'+htmlEscape(pre)+'</div><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#fff;border-radius:18px;overflow:hidden"><tr><td style="padding:28px 34px;background:#211b24;color:#fff"><div style="font-size:24px;font-weight:bold">'+htmlEscape(brand)+'</div><div style="font-size:11px;letter-spacing:1.5px;color:#e6d5df;margin-top:6px">COACHING · A LITTLE MORE CARE, EVERY DAY</div></td></tr><tr><td style="padding:34px"><h1 style="font-size:22px;line-height:1.3;margin:0 0 22px;color:#211b24">'+htmlEscape(subject)+'</h1>'+paragraphs+foodButton+rsvpButton+'<div style="height:1px;background:#eee7e9;margin:28px 0 18px"></div><div style="font-size:12px;color:#817780;line-height:1.6">'+htmlEscape(brand)+'<br>'+htmlEscape(locale==="es"?"Pequeños pasos. Progreso real.":"Small steps. Real progress.")+'</div></td></tr></table><div style="font-size:11px;color:#968d94;padding:18px;text-align:center">Self Love Gym · The Launch Era</div></td></tr></table></body></html>';
+ return '<!doctype html><html><body style="margin:0;padding:24px 10px;background:#f7f3f1;font-family:Arial,Helvetica,sans-serif;color:#19141e"><div style="display:none;max-height:0;overflow:hidden;opacity:0">'+htmlEscape(pre)+'</div><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#fff;border-radius:18px;overflow:hidden"><tr><td style="padding:28px 34px;background:#211b24;color:#fff"><div style="font-size:24px;font-weight:bold">'+htmlEscape(brand)+'</div><div style="font-size:11px;letter-spacing:1.5px;color:#e6d5df;margin-top:6px">COACHING · A LITTLE MORE CARE, EVERY DAY</div></td></tr><tr><td style="padding:34px"><h1 style="font-size:22px;line-height:1.3;margin:0 0 22px;color:#211b24">'+htmlEscape(subject)+'</h1>'+paragraphs+foodButton+plannerButton+rsvpButton+'<div style="height:1px;background:#eee7e9;margin:28px 0 18px"></div><div style="font-size:12px;color:#817780;line-height:1.6">'+htmlEscape(brand)+'<br>'+htmlEscape(locale==="es"?"Pequeños pasos. Progreso real.":"Small steps. Real progress.")+'</div></td></tr></table><div style="font-size:11px;color:#968d94;padding:18px;text-align:center">Self Love Gym · The Launch Era</div></td></tr></table></body></html>';
 }
 function mimeHeader(value:string){return "=?UTF-8?B?"+btoa(unescape(encodeURIComponent(value)))+"?=";}
 function mimeMessage(item:QueueItem,brand:string,address:string) {
@@ -126,7 +130,9 @@ async function generateJobs(account:Account,prefs:any,workspace:any,coachUserEma
   const email=String(c.email).trim().toLowerCase();if(email===account.email.toLowerCase()||email===coachUserEmail)continue;
   const prior=await logsFor(account.coach_id,email,c.created_at);if(prior.some((l:any)=>!String(l.event_key??"").startsWith("new_client:"+c.id)))continue;
   const locale=c.locale==="es"?"es":"en",tpl=renderTemplate(template(workspace,"new_client",locale),{client_name:c.name,coach_name:workspace.coachBrand});
-  if(await enqueue(account.coach_id,"new_client:"+c.id,"new_client",email,tpl.subject,tpl.body,locale,createdAt))created++;
+  const plannerUrl="https://thelaunchera.com/pop-and-peel/planners/mini/";
+  const welcomeBody=tpl.body.includes(plannerUrl)?tpl.body:tpl.body+"\n\n"+(locale==="es"?"Un regalo gratuito de Pop & Peel Studio para organizar tu día y tus hábitos:":"A free gift from Pop & Peel Studio to organize your day and build little habits:")+"\n"+plannerUrl;
+  if(await enqueue(account.coach_id,"new_client:"+c.id,"new_client",email,tpl.subject,welcomeBody,locale,createdAt))created++;
  }
  if(prefs.session_reminders)for(const s of sessions) {
   if(["completed","cancelled","canceled"].includes(s.status)||!s.date)continue;
@@ -155,7 +161,10 @@ async function generateJobs(account:Account,prefs:any,workspace:any,coachUserEma
   const due=new Date(baseDate.getTime()+7*86400000);if(due>now)continue;
   const cycle=Math.floor((now.getTime()-due.getTime())/(7*86400000)),sendAt=new Date(due.getTime()+cycle*7*86400000);
   const locale=c.locale==="es"?"es":"en",tpl=renderTemplate(template(workspace,"checkin_reminder",locale),{client_name:c.name,coach_name:workspace.coachBrand});
-  const foodBody=tpl.body+"\\n\\n"+(locale==="es"?"Prueba nuestra app gratuita para planificar tus comidas:":"Try our free app to plan your meals:")+"\\nhttps://gym.thelaunchera.com/eating/";
+  const foodTopic=/\b(food|nutrition|meals?|eating|grocery|comidas?|alimentaci[oó]n|nutrici[oó]n|recetas?)\b/i.test(tpl.subject+" "+tpl.body);
+  const resourceUrl=foodTopic?"https://gym.thelaunchera.com/eating/":"https://thelaunchera.com/pop-and-peel/planners/mini/";
+  const resourceCopy=foodTopic?(locale==="es"?"Prueba nuestra app gratuita para planificar tus comidas:":"Try our free app to plan your meals:"):(locale==="es"?"Organiza tus hábitos con este Mini Planner gratuito, un regalo de Pop & Peel Studio:":"Organize your habits with this free Mini Planner, a gift from Pop & Peel Studio:");
+  const foodBody=tpl.body.includes(resourceUrl)?tpl.body:tpl.body+"\n\n"+resourceCopy+"\n"+resourceUrl;
   if(await enqueue(account.coach_id,"checkin_reminder:"+c.id+":"+isoWeek(sendAt),"checkin_reminder",email,tpl.subject,foodBody,locale,sendAt))created++;
  }
  return created;
