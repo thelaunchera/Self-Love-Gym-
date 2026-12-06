@@ -20,7 +20,7 @@ assert(auth.includes("COOLDOWN_KEY"), "A per-app cooldown must persist across re
 assert(auth.includes("15*60*1000"), "HTTP 429 must activate the 15-minute cooldown");
 assert(auth.includes("Date.now()+60000"), "Normal requests must activate a 60-second client cooldown");
 assert(auth.includes("state.cooldownUntil-Date.now()+100"), "Persisted cooldown must expire after reload instead of leaving the button disabled");
-assert(workout.includes("../shared/slg-free-app-auth.js?v=12"), "Workout must load the full-name enabled shared auth gate");
+assert(workout.includes("../shared/slg-free-app-auth.js?v=13"), "Workout must load the full-name enabled shared auth gate");
 assert(workout.includes('data-app-id="self-love-gym-free"'), "Workout must retain its own free-app identity");
 assert(workout.includes("../vendor/supabase.js?v=2.117.2"), "Workout must use the pinned local Supabase client");
 assert(workout.includes("./app.js?v=16") && workout.includes("./style.css?v=7") && workout.includes("./presentation.css?v=9"), "Workout must load its versioned app and visual assets");
