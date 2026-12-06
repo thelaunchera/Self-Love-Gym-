@@ -97,8 +97,8 @@ function zonedDateTime(date:string,time:string,timezone:string) {
 }
 const isoWeek=(date:Date)=>{const d=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate()));d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));const y=d.getUTCFullYear(),start=new Date(Date.UTC(y,0,1));return y+"-"+String(Math.ceil((((d.getTime()-start.getTime())/86400000)+1)/7)).padStart(2,"0")};
 async function coachProfile(id:string) {
- const r=await fetch(PROJECT+"/auth/v1/admin/users/"+encodeURIComponent(id),{headers});if(!r.ok)return {email:"",brand:"",confirmed:false};
- const data=await r.json(),user=data.user??data;const brand=String(user.user_metadata?.coach_business_profile?.name??"").replace(/[\r\n\x00-\x1f\x7f]/g," ").trim().slice(0,120);return {email:String(user.email??"").trim().toLowerCase(),brand,confirmed:Boolean(user.email_confirmed_at)};
+ const r=await fetch(PROJECT+"/auth/v1/admin/users/"+encodeURIComponent(id),{headers});if(!r.ok)return {email:"",brand:"",confirmed:false,templates:{}};
+ const data=await r.json(),user=data.user??data;const brand=String(user.user_metadata?.coach_business_profile?.name??"").replace(/[\r\n\x00-\x1f\x7f]/g," ").trim().slice(0,120);return {email:String(user.email??"").trim().toLowerCase(),brand,confirmed:Boolean(user.email_confirmed_at),templates:user.user_metadata?.coach_email_templates??{}};
 }
 async function enqueue(coachId:string,eventKey:string,eventType:string,recipient:string,subject:string,body:string,locale:string,due:Date) {
  if(!recipient||!recipient.includes("@"))return false;
@@ -228,7 +228,7 @@ async function processQueue() {
  const accounts=new Map<string,{account:Account,prefs:any,coachUserEmail:string,workspace:any}>();let generated=0;
  for(const raw of rawAccounts??[]) {
   const account=raw as Account,prefRows=await db("coach_email_preferences?coach_id=eq."+encodeURIComponent(account.coach_id)+"&select=*"),prefs=prefRows?.[0]??{};
-  const profile=await coachProfile(account.coach_id);if(!profile.brand||!profile.email)continue;const userEmail=profile.email,workspaces=await db("coach_workspaces?user_id=eq."+encodeURIComponent(account.coach_id)+"&select=workspace&limit=1"),workspace={...(workspaces?.[0]?.workspace??{}),coachBrand:profile.brand};
+  const profile=await coachProfile(account.coach_id);if(!profile.brand||!profile.email)continue;const userEmail=profile.email,workspaces=await db("coach_workspaces?user_id=eq."+encodeURIComponent(account.coach_id)+"&select=workspace&limit=1"),workspace={...(workspaces?.[0]?.workspace??{}),coachBrand:profile.brand,emailTemplates:profile.templates};
   accounts.set(String(account.coach_id),{account,prefs,coachUserEmail:userEmail,workspace});
   generated+=await generateJobs(account,prefs,workspace,userEmail);
  }
