@@ -1872,3 +1872,11 @@ body{background:#fff7fb;color:var(--slg-ink)}
 @keyframes slg-loader-dot{0%,80%,100%{opacity:.35;transform:translateY(0)}40%{opacity:1;transform:translateY(-4px)}}
 @keyframes slg-loader-progress{0%{transform:translateX(-120%)}100%{transform:translateX(360%)}}
 @media(prefers-reduced-motion:reduce){.coach-splash-mark,.coach-splash-dots i,.coach-splash-loading span{animation:none}}
+
+/* Prevent iOS Safari focus magnification while retaining pinch zoom and desktop sizing. */
+@media (max-width: 800px), (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  textarea, select, [contenteditable="true"] {
+    font-size: 16px !important;
+  }
+}
