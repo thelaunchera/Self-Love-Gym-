@@ -73,5 +73,7 @@ new Script(reminderScript,{filename:"slg-free-notifications.js"});
 for(const page of [workout,eating])assert(page.includes("../shared/slg-free-notifications.js?v=2"),"Both free apps must load notification center");
 assert(workoutWorker.includes("../shared/slg-free-notifications.js?v=2"),"Workout caches reminder center offline");
 
-for (const page of [workout,eating]) { assert(page.includes('id="slg-startup"') && page.includes('/self-love-gym/favicon-heart.svg'), "Free apps must have a branded initial loading screen"); }
+for (const page of [workout,eating]) assert(page.includes('id="slg-startup"'), "Free apps must have a branded initial loading screen");
+assert(workout.includes('<img src="/self-love-gym/favicon-heart.svg?v=3"'), "Workout loader must use its own brand heart");
+assert(eating.includes('<img src="/self-love-gym/photos/eating-icon-2026.jpeg?v=2"') && eating.includes('<strong>BETTER EATING</strong>'), "Better Eating loader must use its own favicon and name");
 assert(auth.includes('id="slg-auth-overlay" hidden') && auth.includes('restoring:true') && auth.includes('function finishRestore()'), "Login must stay hidden until authentication restoration completes");
