@@ -989,6 +989,17 @@ function renderAnalyticsOwnerFilter(){
  const toggle=make("button","btn small ghost",excluded?tr("Include my visits","Incluir mis visitas"):tr("Exclude my visits from analytics","Excluir mis visitas de las estadísticas"));
  toggle.type="button";toggle.addEventListener("click",()=>{try{if(excluded)localStorage.removeItem("slgAnalyticsOptOut");else localStorage.setItem("slgAnalyticsOptOut","1")}catch{}renderAnalyticsOwnerFilter()});
  target.append(note,toggle);
+ const id=localStorage.getItem("slg-analytics-visitor-v1");
+ if(!id||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)){target.append(make("p","mini-note",tr("No historical visitor ID on this browser.","Este navegador no tiene identificador histórico.")));return;}
+ const status=make("p","mini-note",tr("Checking history…","Comprobando historial…"));target.append(status);
+ (async()=>{try{
+ const result=await client.from("analytics_excluded_devices").select("visitor_id").eq("visitor_id",id).maybeSingle();if(result.error)throw result.error;
+ if(!status.isConnected)return;
+ const saved=!!result.data;status.textContent=saved?tr("Browser history excluded.","Historial de este navegador excluido."):tr("Browser history not excluded.","Historial de este navegador no excluido.");
+ const action=make("button","btn small ghost",saved?tr("Restore browser history","Restaurar historial de este dispositivo"):tr("Exclude browser history","Excluir historial de este dispositivo"));action.type="button";
+ action.addEventListener("click",async()=>{if(!confirm(tr("Change historical traffic exclusion? Original records are preserved.","¿Cambiar la exclusión histórica? Se conservan los registros originales.")))return;action.disabled=true;try{const write=saved?await client.from("analytics_excluded_devices").delete().eq("visitor_id",id):await client.from("analytics_excluded_devices").insert({visitor_id:id});if(write.error)throw write.error;if(!saved)localStorage.setItem("slgAnalyticsOptOut","1");await loadAnalytics()}catch(e){status.textContent=e.message||tr("Could not save","No se pudo guardar");action.disabled=false}});
+ target.append(action);
+ }catch(e){status.textContent=tr("History status unavailable.","Estado del historial no disponible.")}})();
 }
 function metricCard(value,label){const card=make("div","metric");card.append(make("strong","",String(value)),make("span","",label));return card}
 function analyticsRows(id,items,labelKey,valueKey,formatLabel){
