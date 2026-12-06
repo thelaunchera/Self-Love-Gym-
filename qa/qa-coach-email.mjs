@@ -21,7 +21,8 @@ assert(edge.includes('verify_jwt') === false, 'JWT verification is deployment co
 assert(worker.includes('assigned_coach_id=not.is.null'), 'inquiry follow-ups must require explicit coach assignment');
 assert(worker.includes('accounts.get(String(row.assigned_coach_id))'), 'inquiry drafts must route only to the assigned coach');
 
-assert(app.includes('Connect your email to get started'), 'Coach Desk must show the friendly disconnected state');
+assert(app.includes('Your Coach Desk account') && app.includes('Direct messages use Coach Desk email.') && app.includes('account?.email || coachDisplayName'), 'Coach Desk must show the signed-in account and its managed email service');
+assert(!app.includes('Connect your email to get started'), 'Coach Desk must not require obsolete mailbox connection in its UI');
 assert(app.includes('coachEmailMailbox.preferences()'), 'Refresh must load preferences without OAuth');
 assert(app.includes('disabled={emailQueueLoading}'), 'Refresh must prevent overlapping requests');
 assert(client.includes("response.clone().json()"), 'function errors must be translated instead of exposing FunctionsHttpError');
