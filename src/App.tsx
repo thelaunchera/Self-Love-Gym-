@@ -32,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import CoachCalendar, { formatStart } from './CoachCalendar';
+import CoachPayments from './CoachPayments';
 import VisitResponse from './VisitResponse';
 import ClientProfile from './ClientProfile';
 
@@ -2016,7 +2017,7 @@ function App() {
 
               {section === 'Payments' && (
                 <>
-                  
+                  <CoachPayments language={language} mode={mode === 'account' ? 'account' : 'demo'} clients={workspace.clients} view="payments" />
                   <section className="panel list-panel coach-offline-payments">
                     <div className="list-toolbar"><div><span className="eyebrow">MANUAL PAYMENT RECORDS</span><h2>{language === 'es' ? 'Pagos registrados manualmente' : 'Manually recorded payments'}</h2></div><button className="primary-button" onClick={() => openModal('payment')} disabled={!workspace.clients.length}>{language === 'es' ? 'Anotar pago' : 'Record payment'}</button></div>
                     <p className="section-note">{language === "es" ? "Confirma únicamente pagos recibidos por efectivo, cheque, transferencia u otro método manual. Los cobros online requieren verificación de Stripe." : "Confirm only payments received by cash, check, transfer or another manual method. Online charges require Stripe verification."}</p>{sortedPayments.length ? sortedPayments.map(item => <div className="record-row" key={item.id}>
