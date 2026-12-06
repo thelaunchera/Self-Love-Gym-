@@ -62,12 +62,17 @@ function mimeMessage(item:QueueItem,brand:string,address:string) {
  return b64url(["From: "+mimeHeader(brand)+" <"+address+">","To: "+item.recipient,"Subject: "+mimeHeader(item.subject),"MIME-Version: 1.0","X-SLG-Event-ID: "+item.event_key,'Content-Type: multipart/alternative; boundary="'+boundary+'"',"","--"+boundary,'Content-Type: text/plain; charset="UTF-8"',"Content-Transfer-Encoding: base64","",plain,"--"+boundary,'Content-Type: text/html; charset="UTF-8"',"Content-Transfer-Encoding: base64","",html,"--"+boundary+"--"].join("\r\n"));
 }
 async function send(account:Account,token:string,item:QueueItem,brand:string) {
- if(account.provider==="google") {
-  const result=await api("https://gmail.googleapis.com/gmail/v1/users/me/messages/send",token,{method:"POST",body:JSON.stringify({raw:mimeMessage(item,brand,account.email)})});
-  return {id:"gmail:"+result.id,threadId:result.threadId??null};
- }
- await api("https://graph.microsoft.com/v1.0/me/sendMail",token,{method:"POST",body:JSON.stringify({message:{subject:item.subject,body:{contentType:"HTML",content:emailHtml(item.subject,item.body,item.locale,brand)},toRecipients:[{emailAddress:{address:item.recipient}}],internetMessageHeaders:[{name:"X-SLG-Event-ID",value:item.event_key}]},saveToSentItems:true})});
- return {id:null,threadId:null};
+ const key=Deno.env.get("RESEND_API_KEY");
+ if(!key)throw new Error("Email delivery is not configured.");
+ const recipient=String(item.recipient).trim().toLowerCase();
+ const reply=String(account.email).trim().toLowerCase();
+ const valid=(v:string)=>/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(v)&&v.length<=320;
+ if(!valid(recipient)||!valid(reply)||recipient===reply)throw new Error("Invalid recipient or reply address.");
+ const sender=String(brand).replace(/[\r\n<>\x00-\x1f\x7f]/g," ").trim().slice(0,120)||"Your Coach";
+ const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":"slg-followup-"+item.id},body:JSON.stringify({from:sender+" <hello@thelaunchera.com>",to:[recipient],reply_to:reply,subject:item.subject,text:item.body,html:emailHtml(item.subject,item.body,item.locale,sender)}),signal:AbortSignal.timeout(20000)});
+ const result=await response.json();
+ if(!response.ok||typeof result?.id!=="string"||!result.id)throw new Error("Email provider acceptance not confirmed ("+response.status+").");
+ return {id:result.id,threadId:null};
 }
 function template(workspace:any,key:string,locale:string) {
  const custom=workspace?.emailTemplates?.[key]?.[locale];
@@ -234,7 +239,7 @@ async function processQueue() {
   try {
    const token=await accessToken(target.account);
    if(!(await stillEligible(item,target,token))){await db("coach_email_queue?id=eq."+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:"cancelled",last_error:"The event is no longer eligible, a reply was received, or its preference was turned off.",locked_at:null})});continue;}
-   const result=await send(target.account,token,item,target.workspace.coachBrand);
+   const result=await send({...target.account,email:target.coachUserEmail},token,item,target.workspace.coachBrand);
    providerAccepted=true;
    await db("coach_email_log",{method:"POST",body:JSON.stringify({coach_id:item.coach_id,recipient,subject:item.subject,provider_message_id:result.id,thread_id:result.threadId,event_key:item.event_key,status:"sent"})});
    await db("coach_email_queue?id=eq."+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:"sent",sent_at:new Date().toISOString(),provider_message_id:result.id,locked_at:null,last_error:null})});sent++;
