@@ -85,7 +85,9 @@ jobs:
           node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
           node scripts/qa-slg-route-integrity.mjs
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
+      - name: Test Workout transfer in Chromium and WebKit
+        run: node qa/qa-workout-transfer-browser.mjs
       - name: Run iPhone and desktop Coach Desk smoke tests
         run: node qa/calendar-smoke.mjs
       - name: Upload responsive QA screenshots
