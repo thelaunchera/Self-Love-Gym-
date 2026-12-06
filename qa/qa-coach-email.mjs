@@ -15,6 +15,13 @@ for (const action of ['queue-list', 'queue-update', 'queue-approve', 'queue-canc
 
 assert(edge.indexOf('action===\"queue-list\"') < edge.indexOf('const account=await getAccount(user.id);\n    if(action===\"disconnect\")'), 'draft listing must not require a connected mailbox');
 assert(edge.includes('Connect your email to get started'), 'disconnected responses must use the friendly connection message');
+const approval = edge.slice(edge.indexOf('if(action==="queue-approve")'), edge.indexOf('if(action==="inquiry-list")'));
+assert(!/getAccount|grant_status|connectionRequired/.test(approval), 'approval must not require legacy OAuth');
+assert(approval.includes('validEmail(recipient)') && approval.includes('user.email'), 'approval must reject invalid and self recipients');
+assert(edge.includes('rpc/coach_is_approved'), 'membership authorization must remain');
+assert(worker.includes('await hasActiveMembership(profile.email)'), 'worker must check membership');
+assert(!worker.includes('await accessToken(target.account)'), 'delivery must not require OAuth');
+assert(worker.includes('Membership or inbound reply verification is required before delivery.'), 'unverified follow-ups must be held');
 assert(edge.includes('approved_at:now,approved_by:user.id'), 'queue approval must record explicit coach approval');
 assert(edge.includes('coach_id=eq.\"+encodeURIComponent(user.id)'), 'queue mutations must be scoped to the signed-in coach');
 assert(edge.includes('verify_jwt') === false, 'JWT verification is deployment configuration and must not be disabled in source');
