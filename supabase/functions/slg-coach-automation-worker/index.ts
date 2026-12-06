@@ -184,7 +184,6 @@ async function stillEligible(item:QueueItem,target:{account:Account,prefs:any,co
   const prior=await logsFor(item.coach_id,item.recipient,row.created_at);
   if(prior.some((l:any)=>!String(l.event_key??"").startsWith("inquiry:"+id+":")))return false;
   return false; // Inbound reply verification is not yet available on the new transport; fail closed.
-  return true;
  }
  if(item.event_type==="new_client") {
   const c=clients.find((x:any)=>String(x.id)===parts[1]);
@@ -192,7 +191,6 @@ async function stillEligible(item:QueueItem,target:{account:Account,prefs:any,co
   const prior=await logsFor(item.coach_id,item.recipient,c.created_at||item.scheduled_at);
   if(prior.some((l:any)=>!String(l.event_key??"").startsWith("new_client:"+c.id)))return false;
   return false; // Inbound reply verification is not yet available on the new transport; fail closed.
-  return true;
  }
  if(item.event_type==="session_reminder") {
   const session=(Array.isArray(workspace.sessions)?workspace.sessions:[]).find((x:any)=>String(x.id)===parts[1]);
@@ -213,15 +211,18 @@ async function stillEligible(item:QueueItem,target:{account:Account,prefs:any,co
  }
  return false;
 }
+async function hasActiveMembership(email:string) {
+ if(!email)return false;
+ const subscriptions=await db("coach_subscriptions?email=eq."+encodeURIComponent(email)+"&status=in.(active,trialing)&checkout_verified=eq.true&current_period_end=gt."+encodeURIComponent(new Date().toISOString())+"&select=price_id");
+ const prices=await db("slg_billing_prices?status=in.(active,legacy)&select=stripe_price_id");
+ return (subscriptions??[]).some((sub:any)=>(prices??[]).some((price:any)=>price.stripe_price_id===sub.price_id));
+}
 async function processQueue() {
  const preferences=await db("coach_email_preferences?select=coach_id");
  const rawAccounts=[];
  for(const pref of preferences??[]){
   const profile=await coachProfile(String(pref.coach_id));
-  if(!profile.email||!profile.confirmed)continue;
-  const subscriptions=await db("coach_subscriptions?email=eq."+encodeURIComponent(profile.email)+"&status=in.(active,trialing)&checkout_verified=eq.true&current_period_end=gt."+encodeURIComponent(new Date().toISOString())+"&select=price_id");
-  const prices=await db("slg_billing_prices?status=in.(active,legacy)&select=stripe_price_id");
-  if(!(subscriptions??[]).some((sub:any)=>(prices??[]).some((price:any)=>price.stripe_price_id===sub.price_id)))continue;
+  if(!profile.confirmed||!(await hasActiveMembership(profile.email)))continue;
   rawAccounts.push({coach_id:String(pref.coach_id),email:profile.email});
  }
  const accounts=new Map<string,{account:Account,prefs:any,coachUserEmail:string,workspace:any}>();let generated=0;
@@ -236,7 +237,7 @@ async function processQueue() {
  let sent=0,failed=0,needsReview=0;
  for(const item of (claimed??[]) as QueueItem[]) {
   const target=accounts.get(item.coach_id);
-  if(!target){await db("coach_email_queue?id=eq."+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:"cancelled",last_error:"Coach mailbox is no longer connected.",locked_at:null})});continue;}
+  if(!target){await db("coach_email_queue?id=eq."+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:"needs_review",last_error:"Coach membership or preferences require verification.",locked_at:null})});continue;}
   const recipient=String(item.recipient).trim().toLowerCase();
   if(recipient===target.account.email.toLowerCase()||recipient===target.coachUserEmail){await db("coach_email_queue?id=eq."+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:"cancelled",last_error:"Self-recipient protection.",locked_at:null})});continue;}
   if(!item.approved_at) {
@@ -246,8 +247,12 @@ async function processQueue() {
   }
   let providerAccepted=false;
   try {
+   const profile=await coachProfile(item.coach_id);
+   if(!profile.confirmed||profile.email!==target.coachUserEmail||!(await hasActiveMembership(profile.email))||["inquiry","new_client"].includes(item.event_type)){
+    await db("coach_email_queue?id=eq."+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:"needs_review",locked_at:null,last_error:"Membership or inbound reply verification is required before delivery."})});needsReview++;continue;
+   }
    const token="";
-   if(!(await stillEligible(item,target,token))){await db("coach_email_queue?id=eq."+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:"cancelled",last_error:"The event is no longer eligible, a reply was received, or its preference was turned off.",locked_at:null})});continue;}
+   if(!(await stillEligible(item,target,token))){await db("coach_email_queue?id=eq."+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:"cancelled",last_error:"The event is no longer eligible or its preference was turned off.",locked_at:null})});continue;}
    const result=await send({...target.account,email:target.coachUserEmail},token,item,target.workspace.coachBrand);
    providerAccepted=true;
    await db("coach_email_log",{method:"POST",body:JSON.stringify({coach_id:item.coach_id,recipient,subject:item.subject,provider_message_id:result.id,thread_id:result.threadId,event_key:item.event_key,status:"sent"})});
