@@ -23,7 +23,7 @@ assert(auth.includes("state.cooldownUntil-Date.now()+100"), "Persisted cooldown 
 assert(workout.includes("../shared/slg-free-app-auth.js?v=13"), "Workout must load the full-name enabled shared auth gate");
 assert(workout.includes('data-app-id="self-love-gym-free"'), "Workout must retain its own free-app identity");
 assert(workout.includes("../vendor/supabase.js?v=2.117.2"), "Workout must use the pinned local Supabase client");
-assert(workout.includes("./app.js?v=16") && workout.includes("./style.css?v=7") && workout.includes("./presentation.css?v=9"), "Workout must load its versioned app and visual assets");
+assert(workout.includes("./app.js?v=16") && workout.includes("./style.css?v=7") && workout.includes("./presentation.css?v=10"), "Workout must load its versioned app and visual assets");
 assert(workout.includes("./manifest.webmanifest"), "Workout must retain its installable PWA manifest");
 assert(workout.includes('rel="canonical" href="https://gym.thelaunchera.com/workout/"') && workout.includes('property="og:url" content="https://gym.thelaunchera.com/workout/"'), "Workout SEO metadata must identify its standalone route, not the marketing landing page");
 assert(workoutApp.includes("const KEY = 'self-love-gym-v1'"), "Workout progress must retain its existing localStorage key");
