@@ -20,7 +20,7 @@ assert(auth.includes("COOLDOWN_KEY"), "A per-app cooldown must persist across re
 assert(auth.includes("15*60*1000"), "HTTP 429 must activate the 15-minute cooldown");
 assert(auth.includes("Date.now()+60000"), "Normal requests must activate a 60-second client cooldown");
 assert(auth.includes("state.cooldownUntil-Date.now()+100"), "Persisted cooldown must expire after reload instead of leaving the button disabled");
-assert(workout.includes("../shared/slg-free-app-auth.js?v=13"), "Workout must load the full-name enabled shared auth gate");
+assert(workout.includes("../shared/slg-free-app-auth.js?v=14"), "Workout must load the full-name enabled shared auth gate");
 assert(workout.includes('data-app-id="self-love-gym-free"'), "Workout must retain its own free-app identity");
 assert(workout.includes("../vendor/supabase.js?v=2.117.2"), "Workout must use the pinned local Supabase client");
 assert(workout.includes("./app.js?v=16") && workout.includes("./style.css?v=7") && workout.includes("./presentation.css?v=10"), "Workout must load its versioned app and visual assets");
@@ -33,7 +33,7 @@ for (const asset of ["greeting-3d.webp","icon.svg","icon-192.png","icon-512.png"
   assert(workoutWorker.includes(`'./${asset}'`), `Workout offline cache is missing: ${asset}`);
 }
 assert(existsSync("public/vendor/supabase.js"), "Pinned local Supabase client must be published with the workout app");
-assert(eating.includes("../shared/slg-free-app-auth.js?v=12"), "Better Eating must load the full-name enabled shared auth gate");
+assert(eating.includes("../shared/slg-free-app-auth.js?v=14"), "Better Eating must load the full-name enabled shared auth gate");
 assert(eating.includes('data-app-id="better-eating"'), "Better Eating must retain its own app ID");
 assert(!eating.includes("localhost:3000"), "Better Eating must not contain a localhost auth destination");
 assert(auth.includes('pattern="[0-9]{6,8}" maxlength="8" minlength="6"') && auth.includes("if(!/^\\d{6,8}$/.test(token))"), "Shared auth UI must accept Supabase six-to-eight digit codes");
@@ -72,3 +72,6 @@ const reminderScript=readFileSync("public/shared/slg-free-notifications.js","utf
 new Script(reminderScript,{filename:"slg-free-notifications.js"});
 for(const page of [workout,eating])assert(page.includes("../shared/slg-free-notifications.js?v=2"),"Both free apps must load notification center");
 assert(workoutWorker.includes("../shared/slg-free-notifications.js?v=2"),"Workout caches reminder center offline");
+
+for (const page of [workout,eating]) { assert(page.includes('id="slg-startup"') && page.includes('/self-love-gym/favicon-heart.svg'), "Free apps must have a branded initial loading screen"); }
+assert(auth.includes('id="slg-auth-overlay" hidden') && auth.includes('restoring:true') && auth.includes('function finishRestore()'), "Login must stay hidden until authentication restoration completes");
