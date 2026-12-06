@@ -311,12 +311,12 @@ function CoachDeskSplash({ language }: { language: Language }) {
     <main className="coach-splash" role="status" aria-live="polite" aria-busy="true" aria-label={language === 'es' ? 'Cargando Coach Desk' : 'Loading Coach Desk'}>
       <div className="coach-splash-inner">
         <div className="coach-splash-mark" aria-hidden="true">
-          <img src="./favicon.svg" alt="" />
+          <img src="/self-love-gym/favicon-heart.svg?v=3" alt="" />
         </div>
         <div className="coach-splash-name">SELF LOVE GYM</div>
         <div className="coach-splash-label">COACH DESK</div>
         <p className="coach-splash-status">{language === 'es' ? 'Preparando tu espacio…' : 'Opening your workspace…'}</p>
-        <div className="coach-splash-dots" aria-hidden="true"><i /><i /><i /></div>
+        <div className="coach-splash-dots" aria-hidden="true"><i /><i /><i /></div><div className="coach-splash-loading" aria-hidden="true"><span /></div>
         {showSlowHint && (
           <div className="coach-splash-slow">
             <p>{language === 'es' ? 'Está tardando más de lo habitual.' : 'This is taking longer than usual.'}</p>
