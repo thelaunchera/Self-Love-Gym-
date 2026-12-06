@@ -10,23 +10,34 @@ const supabase = createClient('https://atrkarecooxkzmpkxrdu.supabase.co', 'sb_pu
 const AUTH_RETURN_URL = 'https://gym.thelaunchera.com/apps/self-love-gym/';
 const empty = () => ({ revision: 0, clients: [], sessions: [], payments: [], checkins: [], memberships: [], reminders: [] });
 export const auth = {
-  async getCoachTemplates(): Promise<Record<string,{subject:string;body:string}>> {
+  async getCoachTemplates(): Promise<Record<string,Partial<Record<'en'|'es',{subject:string;body:string}>>>> {
     const {data,error}=await supabase.auth.getUser();
     if(error||!data.user) throw error||new Error('Sign in required');
-    const raw=data.user.user_metadata?.coach_email_templates;
-    const result:Record<string,{subject:string;body:string}>={};
+    const raw=data.user.user_metadata?.coach_email_templates??{};
+    const result:Record<string,Partial<Record<'en'|'es',{subject:string;body:string}>>>={};
     for(const key of ['welcome','before','attendance','today','after','nutrition']) {
-      if(typeof raw?.[key]?.subject==='string'&&typeof raw?.[key]?.body==='string') result[key]={subject:raw[key].subject,body:raw[key].body};
+      const item=raw[key];
+      if(item&&typeof item.subject==='string'&&typeof item.body==='string') result[key]={en:{subject:item.subject,body:item.body}};
+      else for(const locale of ['en','es'] as const) {
+        const localized=item?.[locale];
+        if(typeof localized?.subject==='string'&&typeof localized?.body==='string') (result[key]??={})[locale]={subject:localized.subject,body:localized.body};
+      }
     }
     return result;
   },
-  async saveCoachTemplates(templates:Record<string,{subject:string;body:string}>) {
-    const clean:Record<string,{subject:string;body:string}>={};
+  async saveCoachTemplates(templates:Record<string,Partial<Record<'en'|'es',{subject:string;body:string}>>>) {
+    const {data,error:getError}=await supabase.auth.getUser();
+    if(getError||!data.user) throw getError||new Error('Sign in required');
+    const existing=data.user.user_metadata?.coach_email_templates??{};
+    const clean:Record<string,Record<string,{subject:string;body:string}>>={};
     for(const key of ['welcome','before','attendance','today','after','nutrition']) {
-      const item=templates[key];
-      if(!item) continue;
-      if(item.subject.length>160||item.body.length>4000) throw new Error('Template is too long');
-      clean[key]={subject:item.subject.trim(),body:item.body.trim()};
+      const prior=existing[key]&&typeof existing[key].subject==='string'?{en:{subject:existing[key].subject,body:existing[key].body}}:existing[key]??{};
+      clean[key]={...prior};
+      for(const locale of ['en','es'] as const) {
+        const item=templates[key]?.[locale];if(!item)continue;
+        if(item.subject.length>160||item.body.length>4000)throw new Error('Template is too long');
+        clean[key][locale]={subject:item.subject.trim(),body:item.body.trim()};
+      }
     }
     const {error}=await supabase.auth.updateUser({data:{coach_email_templates:clean}});
     if(error) throw error;
