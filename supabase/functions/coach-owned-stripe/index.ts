@@ -33,7 +33,22 @@ if(remote.id!==lock.stripe_payment_link_id||remote.metadata?.coach_id!==user.id|
 const sessions=await stripe(apiKey,"/v1/checkout/sessions?payment_link="+encodeURIComponent(remote.id)+"&limit=100");
 if(!Array.isArray(sessions.data)||sessions.has_more||sessions.data.some((x:any)=>x.status==="complete"||x.payment_status==="paid"||x.status==="open")||remote.active!==true)return json(req,{error:"Payment requires checkout reconciliation.",state:"retained"},409);
 const rows=await db("coach_owned_payment_links?"+scope+"&stripe_payment_link_id=eq."+encodeURIComponent(remote.id)+"&active=eq.true&select=*&limit=2");
-if(!Array.isArray(rows)||rows.length!==1||rows[0].url!==remote.url)return json(req,{error:"Payment link is not fully recorded.",state:"retained"},409);
+if(!Array.isArray(rows)||rows.length>1)return json(req,{error:"Payment link records require reconciliation.",state:"retained"},409);
+if(rows.length===0){
+const ws=await db("coach_workspaces?user_id=eq."+encodeURIComponent(user.id)+"&select=workspace&limit=1");
+const payment=ws?.[0]?.workspace?.payments?.find((p:any)=>String(p.id)===paymentId);
+const items=await stripe(apiKey,"/v1/payment_links/"+encodeURIComponent(remote.id)+"/line_items?limit=2");
+const item=items.data?.[0];const price=item?.price;
+if(!payment||payment.status==="Paid"||!payment.clientId||remote.metadata?.client_id!==payment.clientId||remote.metadata?.membership_id||items.has_more||items.data?.length!==1||item.quantity!==1||price?.type!=="one_time"||price?.currency!=="usd"||price.unit_amount!==Math.round(Number(payment.amount)*100)||typeof price.product!=="string"||!price.id||!remote.url||remote.restrictions?.completed_sessions?.limit!==1)return json(req,{error:"Payment details could not be verified.",state:"retained"},409);
+const product=await stripe(apiKey,"/v1/products/"+encodeURIComponent(price.product));
+if(product.id!==price.product||!product.name)return json(req,{error:"Payment product could not be verified.",state:"retained"},409);
+const existing=await db("coach_owned_payment_links?"+scope+"&active=eq.true&select=id&limit=2");
+if(!Array.isArray(existing)||existing.length!==0)return json(req,{error:"Another active link requires reconciliation.",state:"retained"},409);
+const recovered=await db("coach_owned_payment_links?on_conflict=coach_id,stripe_payment_link_id",{method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({coach_id:user.id,client_id:payment.clientId,membership_id:null,manual_payment_id:paymentId,stripe_payment_link_id:remote.id,stripe_product_id:product.id,stripe_price_id:price.id,url:remote.url,name:product.name,amount_cents:price.unit_amount,currency:"usd",billing_interval:"one_time",active:true})});
+if(!Array.isArray(recovered)||recovered.length!==1)return json(req,{error:"Recovery requires another verification.",state:"retained"},409);
+rows.push(recovered[0]);
+}
+if(rows[0].url!==remote.url)return json(req,{error:"Payment link is not fully recorded.",state:"retained"},409);
 await db("coach_manual_payment_link_locks?"+scope+"&operation_state=eq.uncertain&lock_token=eq."+encodeURIComponent(lock.lock_token),{method:"DELETE",headers:{Prefer:"return=minimal"}});
 return json(req,{ok:true,state:"recovered",link:rows[0]});
 }
