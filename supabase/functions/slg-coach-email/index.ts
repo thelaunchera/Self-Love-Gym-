@@ -382,6 +382,11 @@ Deno.serve(async(req:Request)=>{
       if(!validId(id)) return json(req,{error:"Choose a valid draft."},400);
       const account=await getAccount(user.id);
       if(!account||account.grant_status!=="valid") return connectionRequired(req);
+      const drafts=await db("coach_email_queue?id=eq."+encodeURIComponent(id)+"&coach_id=eq."+encodeURIComponent(user.id)+"&select=id,recipient,event_key,event_type,status&limit=1");
+      const draft=drafts?.[0];
+      if(!draft) return json(req,{error:"Draft not found."},404);
+      const recipient=String(draft.recipient??"").trim().toLowerCase();
+      if(!validEmail(recipient)||recipient===String(user.email??"").trim().toLowerCase()||recipient===String(account.email??"").trim().toLowerCase()) return json(req,{error:"Choose a valid client recipient."},400);
       const now=new Date().toISOString();
       const rows=await db("coach_email_queue?id=eq."+encodeURIComponent(id)+"&coach_id=eq."+encodeURIComponent(user.id)+"&status=in.(pending,needs_review,failed)&select=id",{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({status:"pending",approved_at:now,approved_by:user.id,next_attempt_at:now,attempt_count:0,locked_at:null,last_error:null})});
       if(!rows?.length) return json(req,{error:"This draft cannot be approved in its current state. Refresh and try again."},409);
