@@ -609,9 +609,9 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <div class="products">
 <div class="product"><div class="eyebrow">PUBLIC WEBSITE</div><strong>Self Love Gym</strong><p>Main landing page.</p><a href="https://gym.thelaunchera.com/self-love-gym/" target="_blank" rel="noopener">Open landing</a></div>
 <div class="product"><div class="eyebrow">FREE APP</div><strong>Free Workout App · FREE</strong><p>Workouts · email access.</p><a href="/workout/" target="_blank" rel="noopener">Open free app</a><a href="/workout/?studio=1" target="_blank" rel="noopener">Open &amp; Test (Admin)</a></div>
-<div class="product"><div class="eyebrow">FREE MEAL PLANNER</div><strong>Better Eating · FREE</strong><p>Meal planning · recipes · grocery list.</p><a href="https://gym.thelaunchera.com/eating/" target="_blank" rel="noopener">Open Better Eating</a><a href="/eating/?studio=1" target="_blank" rel="noopener">Open &amp; Test (Admin)</a></div>
-<div class="product"><div class="eyebrow">MONTHLY SUBSCRIPTION</div><strong>Coach Desk · $4.99</strong><p>Coaching workspace · monthly billing.</p><a href="https://dashboard.stripe.com/" target="_blank" rel="noopener">Open Stripe</a></div>
-<div class="product"><div class="eyebrow">INTERACTIVE SAMPLE</div><strong>Coach Desk demo</strong><p>Sample data only.</p><a href="https://gym.thelaunchera.com/apps/self-love-gym/?demo=1" target="_blank" rel="noopener">Open demo</a></div>
+<div class="product"><div class="eyebrow">FREE MEAL PLANNER</div><strong>Better Eating · FREE</strong><p>Meal planning · 12 recipes · adjustable servings · favorites · grocery list.</p><a href="https://gym.thelaunchera.com/eating/" target="_blank" rel="noopener">Open Better Eating</a><a href="/eating/?studio=1" target="_blank" rel="noopener">Open &amp; Test (Admin)</a></div>
+<div class="product"><div class="eyebrow">MONTHLY SUBSCRIPTION</div><strong>Coach Desk · $4.99</strong><p>Coaching workspace · monthly billing.</p><a href="https://gym.thelaunchera.com/apps/self-love-gym/" target="_blank" rel="noopener">Open Coach Desk</a><a href="https://dashboard.stripe.com/" target="_blank" rel="noopener">Open Stripe</a></div>
+<div class="product"><div class="eyebrow">FREE RESOURCE</div><strong>Mini Planner</strong><p>Free planner access from the public landing.</p><a href="https://gym.thelaunchera.com/self-love-gym/#free-mini-planner" target="_blank" rel="noopener">Open Mini Planner offer</a></div><div class="product"><div class="eyebrow">INTERACTIVE SAMPLE</div><strong>Coach Desk demo</strong><p>Sample data only.</p><a href="https://gym.thelaunchera.com/apps/self-love-gym/?demo=1" target="_blank" rel="noopener">Open demo</a></div>
 </div>
 <section id="slg-product-pricing" aria-label="App pricing settings">
 <section class="panel be-pricing" id="better-eating-pricing" aria-labelledby="be-pricing-title">
@@ -691,6 +691,8 @@ let rows=[],selected=null,currentPage="overview",loading=false,ownerReady=false,
 let studioLang=(()=>{try{const saved=localStorage.getItem("slg-studio-language");return (saved===null?localStorage.getItem("slg-site-lang"):saved)==="es"?"es":"en"}catch{return "en"}})();
 const studioDictionary={
 "Meal planning · recipes · grocery list.":"Comidas · recetas · lista de compras.",
+"Meal planning · 12 recipes · adjustable servings · favorites · grocery list.":"Comidas · 12 recetas · porciones ajustables · favoritos · lista de compras.",
+"Open Coach Desk":"Abrir Coach Desk","FREE RESOURCE":"RECURSO GRATUITO","Free planner access from the public landing.":"Acceso al planner gratuito desde la página pública.","Open Mini Planner offer":"Abrir oferta del Mini Planner",
 "Workouts · email access.":"Entrenamientos · acceso por correo.",
  "Sticker library":"Biblioteca de stickers","Quick actions":"Acciones rápidas","Messages":"Mensajes","My apps":"Mis apps","Freebies":"Regalos","Freebie requests":"Solicitudes de regalos","All freebies":"Todos los regalos","Filter by freebie":"Filtrar por regalo","Pink Stickers":"Stickers Pink","Workout":"Entrenamientos","Open landing":"Abrir página", "Details":"Detalles",
 
