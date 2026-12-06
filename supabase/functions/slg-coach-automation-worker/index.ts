@@ -52,9 +52,12 @@ async function api(url:string,token:string,init:RequestInit={}) {
 }
 const htmlEscape=(v:string)=>String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]!));
 function emailHtml(subject:string,body:string,locale:string,brand:string) {
- const paragraphs=String(body??"").split(/\n{2,}/).map(p=>"<p style=\"margin:0 0 16px;line-height:1.7;color:#39343a\">"+htmlEscape(p).replace(/\n/g,"<br>")+"</p>").join("");
+ const rsvp=String(body??"").match(/https:\/\/gym\.thelaunchera\.com\/apps\/self-love-gym\/\?visit=[^\s<]+/)?.[0];
+ const cleanBody=String(body??"").replace(rsvp??"","");
+ const paragraphs=cleanBody.split(/\n{2,}/).map(p=>"<p style=\"margin:0 0 16px;line-height:1.7;color:#39343a\">"+htmlEscape(p).replace(/\n/g,"<br>")+"</p>").join("");
+ const rsvpButton=rsvp?'<p style="margin:24px 0"><a href="'+htmlEscape(rsvp)+'" style="display:inline-block;background:#e8a9c4;color:#281d27;text-decoration:none;font-weight:bold;padding:14px 24px;border-radius:10px">'+htmlEscape(locale==="es"?"Confirmar asistencia":"Confirm RSVP")+'</a></p>':"";
  const pre=locale==="es"?"Un mensaje de "+brand:"A note from "+brand;
- return '<!doctype html><html><body style="margin:0;padding:24px 10px;background:#f7f3f1;font-family:Arial,Helvetica,sans-serif;color:#19141e"><div style="display:none;max-height:0;overflow:hidden;opacity:0">'+htmlEscape(pre)+'</div><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#fff;border-radius:18px;overflow:hidden"><tr><td style="padding:28px 34px;background:#211b24;color:#fff"><div style="font-size:24px;font-weight:bold">'+htmlEscape(brand)+'</div><div style="font-size:11px;letter-spacing:1.5px;color:#e6d5df;margin-top:6px">COACHING · A LITTLE MORE CARE, EVERY DAY</div></td></tr><tr><td style="padding:34px"><h1 style="font-size:22px;line-height:1.3;margin:0 0 22px;color:#211b24">'+htmlEscape(subject)+'</h1>'+paragraphs+'<div style="height:1px;background:#eee7e9;margin:28px 0 18px"></div><div style="font-size:12px;color:#817780;line-height:1.6">'+htmlEscape(brand)+'<br>'+htmlEscape(locale==="es"?"Pequeños pasos. Progreso real.":"Small steps. Real progress.")+'</div></td></tr></table><div style="font-size:11px;color:#968d94;padding:18px;text-align:center">Self Love Gym · The Launch Era</div></td></tr></table></body></html>';
+ return '<!doctype html><html><body style="margin:0;padding:24px 10px;background:#f7f3f1;font-family:Arial,Helvetica,sans-serif;color:#19141e"><div style="display:none;max-height:0;overflow:hidden;opacity:0">'+htmlEscape(pre)+'</div><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#fff;border-radius:18px;overflow:hidden"><tr><td style="padding:28px 34px;background:#211b24;color:#fff"><div style="font-size:24px;font-weight:bold">'+htmlEscape(brand)+'</div><div style="font-size:11px;letter-spacing:1.5px;color:#e6d5df;margin-top:6px">COACHING · A LITTLE MORE CARE, EVERY DAY</div></td></tr><tr><td style="padding:34px"><h1 style="font-size:22px;line-height:1.3;margin:0 0 22px;color:#211b24">'+htmlEscape(subject)+'</h1>'+paragraphs+rsvpButton+'<div style="height:1px;background:#eee7e9;margin:28px 0 18px"></div><div style="font-size:12px;color:#817780;line-height:1.6">'+htmlEscape(brand)+'<br>'+htmlEscape(locale==="es"?"Pequeños pasos. Progreso real.":"Small steps. Real progress.")+'</div></td></tr></table><div style="font-size:11px;color:#968d94;padding:18px;text-align:center">Self Love Gym · The Launch Era</div></td></tr></table></body></html>';
 }
 function mimeHeader(value:string){return "=?UTF-8?B?"+btoa(unescape(encodeURIComponent(value)))+"?=";}
 function mimeMessage(item:QueueItem,brand:string,address:string) {
@@ -85,7 +88,7 @@ function template(workspace:any,key:string,locale:string) {
  return custom??defaults[key]?.[locale]??defaults[key]?.en??{subject:"A note from {{coach_name}}",body:"Hello {{client_name}},\n\nWe are checking in with you.\n\n{{coach_name}}"};
 }
 function renderTemplate(tpl:any,vars:any) {
- const replace=(v:string)=>String(v??"").replaceAll("{{client_name}}",vars.client_name??"there").replaceAll("{{coach_name}}",vars.coach_name??"Coach").replaceAll("{{session_date}}",vars.session_date??"your scheduled session");
+ const replace=(v:string)=>String(v??"").replaceAll("{{client_name}}",vars.client_name??"there").replaceAll("{{coach_name}}",vars.coach_name??"Coach").replaceAll("{{session_date}}",vars.session_date??"your scheduled session").replaceAll("{{rsvp_url}}",vars.rsvp_url??"");
  return {subject:replace(tpl.subject),body:replace(tpl.body)};
 }
 function zonedDateTime(date:string,time:string,timezone:string) {
@@ -126,8 +129,16 @@ async function generateJobs(account:Account,prefs:any,workspace:any,coachUserEma
   const c=byId.get(String(s.client_id));if(!c?.email)continue;
   const email=String(c.email).trim().toLowerCase();if(email===account.email.toLowerCase()||email===coachUserEmail)continue;
   const locale=c.locale==="es"?"es":"en",dateLabel=new Intl.DateTimeFormat(locale==="es"?"es-US":"en-US",{timeZone:tz,weekday:"long",month:"long",day:"numeric",hour:"numeric",minute:"2-digit"}).format(start);
-  const tpl=renderTemplate(template(workspace,"session_reminder",locale),{client_name:c.name,coach_name:workspace.coachBrand,session_date:dateLabel});
-  if(await enqueue(account.coach_id,"session_reminder:"+s.id,"session_reminder",email,tpl.subject,tpl.body,locale,due))created++;
+  const eventKey="session_reminder:"+s.id;
+  const queued=await db("coach_email_queue?coach_id=eq."+encodeURIComponent(account.coach_id)+"&event_key=eq."+encodeURIComponent(eventKey)+"&select=id&limit=1");
+  if(queued?.length)continue;
+  const existingLog=await db("coach_email_log?coach_id=eq."+encodeURIComponent(account.coach_id)+"&event_key=eq."+encodeURIComponent(eventKey)+"&select=id&limit=1");
+  if(existingLog?.length)continue;
+  const rsvpUrl=await db("rpc/issue_coach_visit_link",{method:"POST",body:JSON.stringify({p_session_id:String(s.id)})});
+  if(typeof rsvpUrl!=="string"||!rsvpUrl.startsWith("https://gym.thelaunchera.com/apps/self-love-gym/?visit="))continue;
+  const tpl=renderTemplate(template(workspace,"session_reminder",locale),{client_name:c.name,coach_name:workspace.coachBrand,session_date:dateLabel,rsvp_url:rsvpUrl});
+  const body=tpl.body.includes(rsvpUrl)?tpl.body:tpl.body+"\n\n"+(locale==="es"?"Confirma tu asistencia aquí:":"Confirm your attendance here:")+"\n"+rsvpUrl;
+  if(await enqueue(account.coach_id,eventKey,"session_reminder",email,tpl.subject,body,locale,due))created++;
  }
  if(prefs.checkin_reminders)for(const c of clients) {
   if(c.status==="paused"||!c.email)continue;
