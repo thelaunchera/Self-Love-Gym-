@@ -949,7 +949,7 @@ async function verifyOwner(){
  if(authError||!who?.user)return false;
  const {data:admin,error}=await client.from("app_admins").select("user_id").eq("user_id",who.user.id).maybeSingle();
  if(error||!admin)return false;
- activeUser=who.user;ownerReady=true; $("push-diagnostic").hidden=who.user.id!=="0892001d-f30b-4a6c-977c-53491e45eda5"; $("push-diagnostic-status").textContent="";
+ activeUser=who.user;ownerReady=true;try{localStorage.setItem("slgAnalyticsOptOut","1")}catch{} $("push-diagnostic").hidden=who.user.id!=="0892001d-f30b-4a6c-977c-53491e45eda5"; $("push-diagnostic-status").textContent="";
  $("signin").hidden=true;$("app").hidden=false;
  $("admin-email").textContent=who.user.email||"";$("current-date").textContent=new Intl.DateTimeFormat("en-US",{month:"long",day:"numeric",timeZone:"America/New_York"}).format(new Date());
  setPage(recoverStudioPage());await refresh();return true;
@@ -1020,7 +1020,7 @@ async function loadAnalytics(){
    [t.workouts_started,tr("Workouts started","Entrenamientos iniciados")],
    [t.workouts_completed,tr("Workouts completed","Entrenamientos completados")]
   ];
-  cards.forEach(([v,l])=>summary.append(metricCard(Number(v||0).toLocaleString(studioLang==="es"?"es-419":"en-US"),l)));
+  cards.forEach(([v,l])=>summary.append(metricCard(v==null||!Number.isFinite(Number(v))?"—":Number(v).toLocaleString(studioLang==="es"?"es-419":"en-US"),l)));
   const daily=$("analytics-daily");daily.replaceChildren();
   const dailyRows=data.daily||[];
   if(!dailyRows.length)daily.append(make("p","mini-note",tr("No visits have been recorded in this period yet.","Todavía no hay visitas registradas en este período.")));
