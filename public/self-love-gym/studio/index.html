@@ -1032,6 +1032,21 @@ async function loadAnalytics(){
    [t.workouts_completed,tr("Workouts completed","Entrenamientos completados")]
   ];
   cards.forEach(([v,l])=>summary.append(metricCard(v==null||!Number.isFinite(Number(v))?"—":Number(v).toLocaleString(studioLang==="es"?"es-419":"en-US"),l)));
+  let emailPanel=$("analytics-email-snapshot");
+  if(!emailPanel){emailPanel=make("section","");emailPanel.id="analytics-email-snapshot";summary.after(emailPanel);}
+  emailPanel.replaceChildren(make("h2","",tr("Email statistics · historical","Estadísticas de correo · Histórico")),make("p","mini-note",tr("Loading saved data…","Cargando datos guardados…")));
+  const emailLoading=emailPanel.lastChild;
+  void (async()=>{try{
+   const result=await client.from("email_analytics_snapshot").select("synced_at,metrics").eq("id",1).maybeSingle();
+   if(!emailLoading.isConnected)return;
+   if(result.error||!result.data)throw new Error("Unavailable");
+   const row=result.data,m=row.metrics||{},grid=make("div",summary.className);
+   for(const [key,en,es] of [["external","External sends","Envíos externos"],["external_delivered","Delivered","Entregados"],["external_opened","Recorded opens","Aperturas registradas"],["external_clicked","Recorded clicks","Clics registrados"],["external_failed","Failed","Fallidos"],["internal","Internal excluded","Internos excluidos"],["test","Tests excluded","Pruebas excluidas"],["unknown","Unclassified","Sin clasificar"]]){const v=m[key];grid.append(metricCard(typeof v==="number"&&Number.isFinite(v)?v.toLocaleString(studioLang==="es"?"es-419":"en-US"):"—",tr(en,es)));}
+   emailLoading.replaceWith(grid);
+   emailPanel.append(make("p","mini-note",tr("Last sync: ","Última sincronización: ")+new Date(row.synced_at).toLocaleString(studioLang==="es"?"es-419":"en-US",{timeZone:"America/New_York"})+" ET"));
+   if(m.partial)emailPanel.append(make("p","mini-note",tr("Partial coverage: linked application sends only. Opens and clicks reflect observed status.","Cobertura parcial: solo envíos vinculados a la aplicación. Aperturas y clics reflejan el estado observado.")));
+   if(Date.now()-Date.parse(row.synced_at)>36*3600000)emailPanel.append(make("p","mini-note",tr("Sync overdue: showing last available data.","Actualización atrasada: últimos datos disponibles.")));
+  }catch(e){if(emailLoading.isConnected)emailLoading.textContent=tr("Email statistics unavailable.","Estadísticas de correo no disponibles.");}})();
   const daily=$("analytics-daily");daily.replaceChildren();
   const dailyRows=data.daily||[];
   if(!dailyRows.length)daily.append(make("p","mini-note",tr("No visits have been recorded in this period yet.","Todavía no hay visitas registradas en este período.")));
