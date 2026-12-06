@@ -97,8 +97,8 @@ function zonedDateTime(date:string,time:string,timezone:string) {
 }
 const isoWeek=(date:Date)=>{const d=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate()));d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));const y=d.getUTCFullYear(),start=new Date(Date.UTC(y,0,1));return y+"-"+String(Math.ceil((((d.getTime()-start.getTime())/86400000)+1)/7)).padStart(2,"0")};
 async function coachProfile(id:string) {
- const r=await fetch(PROJECT+"/auth/v1/admin/users/"+encodeURIComponent(id),{headers});if(!r.ok)return {email:"",brand:""};
- const data=await r.json(),user=data.user??data;const brand=String(user.user_metadata?.coach_business_profile?.name??"").replace(/[\r\n\x00-\x1f\x7f]/g," ").trim().slice(0,120);return {email:String(user.email??"").trim().toLowerCase(),brand};
+ const r=await fetch(PROJECT+"/auth/v1/admin/users/"+encodeURIComponent(id),{headers});if(!r.ok)return {email:"",brand:"",confirmed:false};
+ const data=await r.json(),user=data.user??data;const brand=String(user.user_metadata?.coach_business_profile?.name??"").replace(/[\r\n\x00-\x1f\x7f]/g," ").trim().slice(0,120);return {email:String(user.email??"").trim().toLowerCase(),brand,confirmed:Boolean(user.email_confirmed_at)};
 }
 async function enqueue(coachId:string,eventKey:string,eventType:string,recipient:string,subject:string,body:string,locale:string,due:Date) {
  if(!recipient||!recipient.includes("@"))return false;
@@ -183,7 +183,7 @@ async function stillEligible(item:QueueItem,target:{account:Account,prefs:any,co
   if(!row||String(row.assigned_coach_id)!==item.coach_id||String(row.email??"").trim().toLowerCase()!==item.recipient.toLowerCase()||!["new","contacted","in_progress"].includes(row.status)||row.last_response_at)return false;
   const prior=await logsFor(item.coach_id,item.recipient,row.created_at);
   if(prior.some((l:any)=>!String(l.event_key??"").startsWith("inquiry:"+id+":")))return false;
-  if(await hasInboundReply(target.account,token,item.recipient,row.created_at))return false;
+  return false; // Inbound reply verification is not yet available on the new transport; fail closed.
   return true;
  }
  if(item.event_type==="new_client") {
@@ -191,7 +191,7 @@ async function stillEligible(item:QueueItem,target:{account:Account,prefs:any,co
   if(!c||c.status==="paused"||String(c.email??"").trim().toLowerCase()!==item.recipient.toLowerCase())return false;
   const prior=await logsFor(item.coach_id,item.recipient,c.created_at||item.scheduled_at);
   if(prior.some((l:any)=>!String(l.event_key??"").startsWith("new_client:"+c.id)))return false;
-  if(await hasInboundReply(target.account,token,item.recipient,c.created_at||item.scheduled_at))return false;
+  return false; // Inbound reply verification is not yet available on the new transport; fail closed.
   return true;
  }
  if(item.event_type==="session_reminder") {
@@ -214,7 +214,16 @@ async function stillEligible(item:QueueItem,target:{account:Account,prefs:any,co
  return false;
 }
 async function processQueue() {
- const rawAccounts=await db("coach_email_accounts?grant_status=eq.valid&select=coach_id,provider,email,refresh_token_encrypted,grant_status");
+ const preferences=await db("coach_email_preferences?select=coach_id");
+ const rawAccounts=[];
+ for(const pref of preferences??[]){
+  const profile=await coachProfile(String(pref.coach_id));
+  if(!profile.email||!profile.confirmed)continue;
+  const subscriptions=await db("coach_subscriptions?email=eq."+encodeURIComponent(profile.email)+"&status=in.(active,trialing)&checkout_verified=eq.true&current_period_end=gt."+encodeURIComponent(new Date().toISOString())+"&select=price_id");
+  const prices=await db("slg_billing_prices?status=in.(active,legacy)&select=stripe_price_id");
+  if(!(subscriptions??[]).some((sub:any)=>(prices??[]).some((price:any)=>price.stripe_price_id===sub.price_id)))continue;
+  rawAccounts.push({coach_id:String(pref.coach_id),email:profile.email});
+ }
  const accounts=new Map<string,{account:Account,prefs:any,coachUserEmail:string,workspace:any}>();let generated=0;
  for(const raw of rawAccounts??[]) {
   const account=raw as Account,prefRows=await db("coach_email_preferences?coach_id=eq."+encodeURIComponent(account.coach_id)+"&select=*"),prefs=prefRows?.[0]??{};
@@ -237,7 +246,7 @@ async function processQueue() {
   }
   let providerAccepted=false;
   try {
-   const token=await accessToken(target.account);
+   const token="";
    if(!(await stillEligible(item,target,token))){await db("coach_email_queue?id=eq."+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:"cancelled",last_error:"The event is no longer eligible, a reply was received, or its preference was turned off.",locked_at:null})});continue;}
    const result=await send({...target.account,email:target.coachUserEmail},token,item,target.workspace.coachBrand);
    providerAccepted=true;
