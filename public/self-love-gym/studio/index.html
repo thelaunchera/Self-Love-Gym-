@@ -573,6 +573,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <button type="button" data-icon="✉" aria-label="inquiries" title="inquiries" data-page="inquiries">Messages <span id="inquiry-unread" hidden>0</span></button>
 <button type="button" data-icon="◇" aria-label="products" title="products" data-page="products">My apps</button>
 
+<button type="button" data-icon="▦" aria-label="editorial" title="editorial" data-page="editorial">Calendar</button>
 <button type="button" data-icon="▥" aria-label="analytics" title="analytics" data-page="analytics">Analytics</button>
 <button type="button" data-icon="♡" aria-label="freebies" title="freebies" data-page="freebies">Freebies</button>
 <button type="button" data-icon="♢" aria-label="notifications" title="notifications" data-page="notifications">Notifications <span id="notification-unread" hidden>0</span></button>
@@ -652,6 +653,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <p class="tip">This panel is owner-only. It shows account status, payment records and webhook processing health. Restricted API keys and webhook signing secrets are never returned to the Studio.</p>
 <div id="stripe-studio-status" class="notice" role="status" aria-live="polite"></div>
 </section>
+<section id="page-editorial" hidden><div class="panel"><div class="panel-head"><h2 id="editorial-heading">Editorial calendar</h2><a href="https://app.notion.com/p/429a68f2ee6e815c8059c0008048e8f0" target="_blank" rel="noopener noreferrer">Notion ↗</a></div><p id="editorial-note" class="mini-note"></p><label><span id="editorial-filter-label">Filter</span> <select id="editorial-filter"><option value="all">All</option><option value="dated">Dated</option><option value="undated">Undated</option></select></label> <button type="button" id="editorial-refresh">↻</button><p id="editorial-status" role="status"></p><div id="editorial-list" class="list"></div></div></section>
 <section id="page-analytics" hidden>
 <div class="panel analytics-controls"><div><strong data-i18n="Traffic overview">Traffic overview</strong><p class="mini-note" data-i18n="See who visits your site and how people find and use Self Love Gym.">See who visits your site and how people find and use Self Love Gym.</p></div><label class="range-label"><span data-i18n="Period">Period</span><select id="analytics-range"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 12 months</option></select></label></div>
 <div id="analytics-summary" class="metrics analytics-metrics"><div class="metric"><strong>—</strong><span>Loading…</span></div></div>
@@ -811,14 +813,23 @@ function setError(id,text){$(id).textContent=text||""}
 function setBusy(b){loading=b;$("refresh").disabled=b;$("refresh").textContent=b?(studioLang==="es"?"Actualizando…":"Refreshing…"):(studioLang==="es"?"↻ Actualizar":"↻ Refresh")}
 const studioResumeKey=()=>activeUser?'slg-studio-resume:'+activeUser.id:null;
 function rememberStudioPage(){const k=studioResumeKey();if(k)try{localStorage.setItem(k,JSON.stringify({page:currentPage,at:Date.now()}))}catch{}}
-function recoverStudioPage(){try{const v=JSON.parse(localStorage.getItem(studioResumeKey())||'null');return v&&Date.now()-v.at>=0&&Date.now()-v.at<900000&&['overview','inquiries','products','analytics','freebies','notifications'].includes(v.page)?v.page:'overview'}catch{return 'overview'}}
+function recoverStudioPage(){try{const v=JSON.parse(localStorage.getItem(studioResumeKey())||'null');return v&&Date.now()-v.at>=0&&Date.now()-v.at<900000&&['overview','inquiries','products','analytics','freebies','notifications','editorial'].includes(v.page)?v.page:'overview'}catch{return 'overview'}}
 window.addEventListener('pagehide',rememberStudioPage);
 document.addEventListener('visibilitychange',()=>{if(!ownerReady)return;if(document.hidden)rememberStudioPage();else{const p=recoverStudioPage();if(p!==currentPage)setPage(p)}});
-function setPage(page){if(page==="payments")page="overview";currentPage=page;rememberStudioPage();for(const p of ["overview","inquiries","products","payments","analytics","freebies","notifications"])$("page-"+p).hidden=p!==page;
+function setPage(page){if(page==="payments")page="overview";currentPage=page;rememberStudioPage();for(const p of ["overview","inquiries","products","payments","analytics","freebies","notifications","editorial"])$("page-"+p).hidden=p!==page;
  document.querySelectorAll("[data-page]").forEach(b=>b.setAttribute("aria-current",b.dataset.page===page?"page":"false"));
- const headings=studioLang==="es"?{overview:"Tu <em>resumen.</em>",inquiries:"Tus <em>consultas.</em>",products:"Productos <em>y enlaces.</em>",payments:"Pagos de <em>coaches.</em>",analytics:"Tus <em>estadísticas.</em>",freebies:"Solicitudes <em>gratuitas.</em>",notifications:"Tus <em>notificaciones.</em>"}:{overview:"Your <em>overview.</em>",inquiries:"Your <em>inquiries.</em>",products:"Products <em>& links.</em>",analytics:"Your <em>analytics.</em>",freebies:"Freebie <em>orders.</em>",payments:"Coach <em>payments.</em>",notifications:"Your <em>notifications.</em>"};
- $("page-title").innerHTML=headings[page];if(page==="inquiries")renderList();if(page==="payments")loadCoachPayments();if(page==="analytics")loadAnalytics();if(page==="freebies")loadFreebies();if(page==="notifications")loadNotifications();
+ const headings=studioLang==="es"?{editorial:"Tu <em>calendario.</em>",overview:"Tu <em>resumen.</em>",inquiries:"Tus <em>consultas.</em>",products:"Productos <em>y enlaces.</em>",payments:"Pagos de <em>coaches.</em>",analytics:"Tus <em>estadísticas.</em>",freebies:"Solicitudes <em>gratuitas.</em>",notifications:"Tus <em>notificaciones.</em>"}:{editorial:"Your <em>calendar.</em>",overview:"Your <em>overview.</em>",inquiries:"Your <em>inquiries.</em>",products:"Products <em>& links.</em>",analytics:"Your <em>analytics.</em>",freebies:"Freebie <em>orders.</em>",payments:"Coach <em>payments.</em>",notifications:"Your <em>notifications.</em>"};
+ $("page-title").innerHTML=headings[page];if(page==="inquiries")renderList();if(page==="payments")loadCoachPayments();if(page==="editorial")loadEditorial();if(page==="analytics")loadAnalytics();if(page==="freebies")loadFreebies();if(page==="notifications")loadNotifications();
 }
+let editorialCache=null,editorialAt=0,editorialRun=0;
+async function loadEditorial(force=false){
+ if(!ownerReady)return;const run=++editorialRun,user=activeUser?.id,es=studioLang==="es",status=$("editorial-status"),list=$("editorial-list");
+ $("editorial-heading").textContent=es?"Calendario editorial":"Editorial calendar";$("editorial-note").textContent=es?"Fechas editoriales propuestas; no confirman publicación.":"Editorial dates are proposals, not publication confirmation."; $("editorial-filter-label").textContent=es?"Filtrar":"Filter";["Todos","Con fecha","Sin fecha"].forEach((v,i)=>$("editorial-filter").options[i].textContent=es?v:["All","Dated","Undated"][i]);
+ if(force||!editorialCache||Date.now()-editorialAt>300000){status.textContent=es?"Actualizando…":"Loading…";const {data,error}=await client.from("slg_editorial_snapshot").select("posts,refreshed_at").eq("id",1).maybeSingle();if(run!==editorialRun||!ownerReady||activeUser?.id!==user)return;if(error||!data){list.replaceChildren();status.textContent=es?"Calendario no disponible.":"Calendar unavailable.";return}editorialCache=data;editorialAt=Date.now()}
+ if(currentPage!=="editorial")return;const filter=$("editorial-filter").value,posts=editorialCache.posts.filter(p=>filter==="all"||(filter==="dated"?!!p.date:!p.date)).sort((a,b)=>(a.date||"9999").localeCompare(b.date||"9999"));list.replaceChildren();status.textContent=posts.length+" · "+(es?"Actualizado: ":"Updated: ")+formatDate(editorialCache.refreshed_at);
+ for(const p of posts){const item=make("details","panel"),summary=make("summary","", (p.date|| (es?"Sin fecha":"Undated"))+" · "+p.title);item.append(summary,make("p","mini-note",p.format+" · "+p.status));for(const [label,value] of [["Caption",p.caption],["CTA",p.cta],[es?"Tema":"Pillar",p.pillar]])if(value){item.append(make("strong","",label));const t=make("p","",String(value));t.style.whiteSpace="pre-wrap";t.style.overflowWrap="anywhere";item.append(t)}for(const [label,url] of [["Notion ↗",p.url],[es?"Material ↗":"Asset ↗",p.asset]])if(typeof url==="string"&&/^https:\/\//i.test(url)){const a=make("a","",label);a.href=url;a.target="_blank";a.rel="noopener noreferrer";item.append(a,make("span","","  "))}list.append(item)}
+}
+$("editorial-filter").addEventListener("change",()=>loadEditorial());$("editorial-refresh").addEventListener("click",()=>loadEditorial(true));
 function labels(v){return topicLabels[v]||"General"}
 function make(tag,cl,txt){const el=document.createElement(tag);if(cl)el.className=cl;if(txt!==undefined)el.textContent=txt;return el}
 function showEmpty(target,text){target.replaceChildren();let n=make("div","empty");n.append(make("div","empty-icon","SL"),make("p","",text));target.appendChild(n)}
@@ -965,7 +976,7 @@ $("login-form").addEventListener("submit",async e=>{
  }catch(err){setError("login-error",err.message||"Sign-in unavailable.")}
  finally{$("login-submit").disabled=false;$("login-password").value=""}
 });
-async function signOut(){try{localStorage.removeItem(studioResumeKey())}catch{}await client.auth.signOut();ownerReady=false;rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
+async function signOut(){try{localStorage.removeItem(studioResumeKey())}catch{}await client.auth.signOut();ownerReady=false;editorialCache=null;editorialAt=0;editorialRun++;$("editorial-list").replaceChildren();rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
 $("signout").addEventListener("click",signOut);$("mobile-logout").addEventListener("click",signOut);
 $("refresh").addEventListener("click",refresh);$("view-all").addEventListener("click",()=>setPage("inquiries"));
 $("filter-search").addEventListener("input",renderList);$("filter-status").addEventListener("change",renderList);
