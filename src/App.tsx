@@ -460,6 +460,7 @@ function App() {
     return () => { document.removeEventListener('pointerdown', closeOutside); document.removeEventListener('keydown', closeOnEscape); };
   }, [notificationsOpen]);
   const [copiedPaymentLink, setCopiedPaymentLink] = useState<string | null>(null);
+  const [sessionLinks, setSessionLinks] = useState<Record<string,{id:string;url:string;amount:number;clientId:string}>>({});
   const [sendingWorkout, setSendingWorkout] = useState<string | null>(null);
   const [workoutRecipientChoices,setWorkoutRecipientChoices]=useState<Record<string,string>>({});
   const workoutSendLock = useRef(false);
@@ -907,27 +908,30 @@ function App() {
     }
   }
 
-  async function shareSessionPayment(item: Payment) {
-    if (mode !== 'account' || saving || item.status === 'Paid') return;
-    if (!Number.isFinite(item.amount) || item.amount < 0.5) { setErrorMessage(language === 'es' ? 'El importe mínimo es $0.50.' : 'Minimum payment is $0.50.'); return; }
-    if (busy.current) return;
-    busy.current = true;
-    setSaving(true);
+  async function shareSessionPayment(item: Payment, action: 'generate' | 'verify' | 'copy' | 'send') {
+    if (mode !== 'account' || saving || busy.current || item.status === 'Paid') return;
+    if (!Number.isFinite(item.amount) || item.amount < 0.5) return;
+    busy.current = true; setSaving(true); setErrorMessage('');
     try {
-      const result = await coachStripe.request('create_link', {name: 'Personal training session', amount: item.amount, interval: 'one_time', clientId: item.clientId, paymentId: item.id});
-      const url = String(result.link?.url ?? '');
-      if (!isStripePaymentLink(url)) throw new Error('Invalid payment link.');
-      const linkId = String(result.link?.id ?? '');
-      if (!linkId) throw new Error('Payment link ID unavailable.');
-      try {
-        await sendCoachPaymentLink(linkId, language);
-        window.alert(language === 'es' ? 'Resend aceptó el correo con el enlace de pago.' : 'Payment link email accepted for delivery.');
-      } catch {
-        setErrorMessage(language === 'es' ? 'Enlace creado, pero no se pudo confirmar el envío del correo. Copia el enlace para compartirlo.' : 'Link created, but email submission could not be confirmed. Copy the link to share it.');
+      if(action === 'copy' || action === 'send') {
+        const link=sessionLinks[item.id];
+        if(!link || link.amount!==item.amount || link.clientId!==item.clientId || !isStripePaymentLink(link.url)) throw new Error('Payment link unavailable.');
+        if(action==='copy') { await navigator.clipboard.writeText(link.url); window.alert(language==='es'?'Enlace copiado.':'Link copied.'); }
+        else { await sendCoachPaymentLink(link.id,language); window.alert(language==='es'?'Correo aceptado para entrega.':'Email accepted for delivery.'); }
+        return;
       }
-      window.prompt(language === 'es' ? 'Copia el enlace de pago de esta sesión' : 'Copy this session payment link', url);
-    } catch (cause) { setErrorMessage(cause instanceof Error ? cause.message : 'Could not create payment link.'); }
-    finally { busy.current = false; setSaving(false); }
+      const result=action==='verify' ? await coachStripe.request('recover_manual_link',{paymentId:item.id}) : await coachStripe.request('create_link',{name:'Personal training session',amount:item.amount,interval:'one_time',clientId:item.clientId,paymentId:item.id});
+      if(result.state==='paid_reconciled') {
+        const fresh=await api.get('/api/workspace'); setWorkspace(fresh.data as Workspace); return;
+      }
+      if(result.state==='not_locked') {
+        await coachStripe.request('sync'); const fresh=await api.get('/api/workspace'); setWorkspace(fresh.data as Workspace); return;
+      }
+      const url=String(result.link?.url??''),id=String(result.link?.id??'');
+      if(!id||!isStripePaymentLink(url)) throw new Error('Payment link unavailable.');
+      setSessionLinks(previous=>({...previous,[item.id]:{id,url,amount:item.amount,clientId:item.clientId}}));
+    } catch { setErrorMessage(language==='es'?'No se pudo confirmar la operación. Verifica el pago antes de volver a generar un enlace.':'Could not confirm the operation. Verify payment before generating another link.'); }
+    finally { busy.current=false; setSaving(false); }
   }
 
   function openModal(kind: Kind, item?: Client | Session | Payment | CheckIn | Membership | Reminder, clientId?: string, sessionDate?: string) {
@@ -2019,7 +2023,7 @@ function App() {
                       <div className="record-icon peach"><CircleDollarSign size={20}/></div>
                       <div className="record-main"><strong>{clientName(item.clientId)}</strong><span>{prettyDate(item.due,language)} · {money(item.amount)} · {item.method || (language === 'es' ? 'Pendiente' : 'Pending')}</span></div>
                       <span className={`badge ${item.status === 'Paid' ? 'green' : 'amber'}`}>{item.status === 'Paid' ? (language === 'es' ? '✓ Pagado' : '✓ Paid') : (language === 'es' ? 'Pendiente' : 'Pending')}</span>{item.status !== 'Paid' && <button type="button" className="primary-button" style={{background:'#DE2987',color:'#fff',borderRadius:9,padding:'8px 12px',fontSize:12}} disabled={saving} onClick={() => openModal('payment',{...item,status:'Paid',paidAt:today()})}>{language === 'es' ? 'Confirmar pago' : 'Confirm payment'}</button>}
-                      <div className="row-actions">{item.status !== 'Paid' && <button disabled={saving || mode !== 'account'} onClick={() => void shareSessionPayment(item)}>{language === 'es' ? 'Enviar enlace de pago' : 'Send payment link'}</button>}<button onClick={() => openModal('payment',item)}>{language === 'es' ? 'Editar' : 'Edit'}</button><button onClick={() => void remove('payment',item.id)} aria-label="Delete payment"><Trash2 size={17}/></button></div>
+                      <div className="row-actions">{item.status !== 'Paid' && <><button disabled={saving || mode !== 'account'} onClick={() => void shareSessionPayment(item,'generate')}>{language === 'es' ? 'Generar enlace' : 'Generate link'}</button><button disabled={saving || mode !== 'account'} onClick={() => void shareSessionPayment(item,'verify')}>{language === 'es' ? 'Verificar pago' : 'Verify payment'}</button>{sessionLinks[item.id]?.amount===item.amount && sessionLinks[item.id]?.clientId===item.clientId && <><button disabled={saving} onClick={() => void shareSessionPayment(item,'copy')}>{language==='es'?'Copiar enlace':'Copy link'}</button><button disabled={saving} onClick={() => void shareSessionPayment(item,'send')}>{language==='es'?'Enviar enlace':'Send link'}</button></>}</>}<button onClick={() => openModal('payment',item)}>{language === 'es' ? 'Editar' : 'Edit'}</button><button onClick={() => void remove('payment',item.id)} aria-label="Delete payment"><Trash2 size={17}/></button></div>
                     </div>) : <div className="empty-large">{language === 'es' ? 'Todavía no hay pagos registrados.' : 'No payments recorded yet.'}</div>}
                   </section>
                 </>
