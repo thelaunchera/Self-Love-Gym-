@@ -50,15 +50,17 @@
   <link rel="stylesheet" href="./style.css?v=7">
   <link rel="stylesheet" href="./presentation.css?v=10">
   <script defer src="../vendor/supabase.js?v=2.117.2"></script>
-  <script defer src="../shared/slg-free-app-auth.js?v=13" data-app-id="self-love-gym-free" data-app-name="Self Love Gym"></script>
+  <script defer src="../shared/slg-free-app-auth.js?v=14" data-app-id="self-love-gym-free" data-app-name="Self Love Gym"></script>
   <script defer src="./app.js?v=16"></script>
 <link rel="icon" type="image/jpeg" href="/self-love-gym/photos/workout-icon-2026.jpeg?v=2">
 <link rel="apple-touch-icon" href="/self-love-gym/photos/workout-icon-2026.jpeg?v=2">
 <script defer src="/self-love-gym/analytics.js?v=20261203-standalone" ></script>
 <script defer src="../shared/slg-free-notifications.js?v=2"></script>
 <script defer src="../shared/slg-push-register.js?v=1"></script>
+<style id="slg-startup-style">#slg-startup{position:fixed;inset:0;z-index:2147483500;display:grid;place-items:center;background:#fcf5fa;color:#503c4c;text-align:center;font:15px system-ui,sans-serif}#slg-startup>div{padding:24px}#slg-startup img{display:block;width:68px;height:68px;margin:0 auto 22px;animation:slgPulse 1.6s ease-in-out infinite}#slg-startup p{margin:12px 0;color:#806d7d}#slg-startup .slg-progress{width:140px;height:4px;margin:18px auto;background:#eedce8;border-radius:8px;overflow:hidden}#slg-startup .slg-progress:after{content:"";display:block;width:42%;height:100%;background:#d979a7;animation:slgProgress 1.4s infinite}#slg-startup button{border:0;padding:12px 18px;border-radius:12px;background:#efdbe8;color:#503c4c} @keyframes slgPulse{50%{transform:scale(1.08)}}@keyframes slgProgress{from{transform:translateX(-110%)}to{transform:translateX(350%)}}@media(prefers-reduced-motion:reduce){#slg-startup img,#slg-startup .slg-progress:after{animation:none}}</style>
 </head>
 <body>
+<div id="slg-startup" role="status" aria-live="polite"><div><img src="/self-love-gym/favicon-heart.svg?v=3" alt=""><strong>SELF LOVE GYM</strong><p data-slg-loading>Loading…</p><div class="slg-progress" aria-hidden="true"></div><button hidden type="button" onclick="location.reload()">Try again / Reintentar</button></div></div><script>try{if(document.documentElement.lang==="es"||localStorage.getItem("better-eating-lang")==="es")document.querySelector("[data-slg-loading]").textContent="Cargando…"}catch(e){};setTimeout(function(){var x=document.getElementById("slg-startup");if(x){x.querySelector("button").hidden=false}},15000)</script>
   <main id="app" aria-label="Self Love Gym fitness app">
     <noscript>
       <section lang="en">
