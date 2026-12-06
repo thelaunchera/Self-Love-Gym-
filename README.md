@@ -1,6 +1,6 @@
 # Self Love Gym
 
-Standalone source repository for the complete Self Love Gym product. This repository is independent from Pop & Peel Studio and the Cleaning App.
+Standalone source repository for the complete Self Love Gym product. This repository is independent from Pop & Peel Studio and the Cleaning App. Repository visibility is intentionally public by owner decision; do not put secrets, private customer data, or private storage contents in source control.
 
 ## Published routes
 
@@ -9,6 +9,7 @@ Standalone source repository for the complete Self Love Gym product. This reposi
 - `/workout/` — free beginner/intermediate/expert Workout PWA (15 guided routines, English/Spanish, local progress and offline assets)
 - `/eating/` — free Better Eating meal planner
 - `/apps/self-love-gym/` — paid Coach Desk workspace
+- `/demos/self-love-gym-coach-desk/` — Coach Desk demo with sample data
 - `/self-love-gym/studio/` — owner-only private product Studio
 - `/email-preferences/` — free-app email preference and unsubscribe page
 
@@ -24,15 +25,13 @@ Standalone source repository for the complete Self Love Gym product. This reposi
 
 ## Supabase production source
 
-The `supabase/functions/` folder contains all 20 active Self Love Gym Edge Functions. On 2026-12-03, all 20 source files were reconciled against the deployed functions in project `atrkarecooxkzmpkxrdu`. Several stale source files were updated to match production. The `slg-app-auth-link` function was redeployed as version 12 with Self Love Gym branding and app-specific Workout/Better Eating visuals. `coach-stripe-connect` was deployed as version 9 with its onboarding return URL moved to the standalone Gym domain. The remaining source-only reconciliations were not redeployed. Do not rotate secrets just to complete the repository move.
+The `supabase/functions/` folder contains the Self Love Gym Edge Function sources. Production secrets, Stripe keys, webhook signing secrets, Resend credentials and Make webhook URLs remain in their existing secure providers. Never commit secret values here.
 
-Production secrets, Stripe keys, webhook signing secrets, Resend credentials and Make webhook URLs remain in their existing secure providers. Never commit secret values here.
-
-The live database currently has 45 applied migrations. This repository contains 13 matching migration source files; 32 applied migration SQL files are missing from this repository and the inspected legacy website repository. The live database is preserved and must not be reset. See `docs/MIGRATION-READINESS.md`; recover the original SQL or create a separately reviewed baseline before using this repository to recreate a fresh Supabase project.
+The live database has an independently managed migration history. See `docs/MIGRATION-READINESS.md` before any database reconstruction or migration replay. Never reset or recreate the production project from an incomplete local migration history.
 
 ## Email automations
 
-The following Make scenarios were verified active, with the Resend connection healthy and no incomplete executions at the time of migration:
+The following Gym Make scenarios are separate from Pop & Peel delivery:
 
 - Self Love Gym — Free App Welcome & Follow-ups (`7278191`)
 - Self Love Gym — Coach Desk Email (`7277339`)
@@ -40,7 +39,7 @@ The following Make scenarios were verified active, with the Resend connection he
 - Self Love Gym — Coach Desk Reply (`7277371`)
 - Self Love Gym — Coach Desk Inbox (`7277368`)
 
-The inactive combined inquiry scenario was not activated or changed.
+The free-app welcome/follow-up scenario is active. Its Resend connection is healthy; current execution history includes successful deliveries and one historical filter-evaluation error. Inspect current scenario configuration and execution history before changing it. The inactive combined inquiry scenario is not to be activated as part of this migration.
 
 ## Local development and QA
 
@@ -50,8 +49,10 @@ npm run dev
 npm run build
 ```
 
-The standalone CI covers the landing page, Workout PWA, Better Eating, Coach Desk, Stripe regression, free-app email authentication, private Studio routes and responsive browser smoke tests.
+The standalone CI covers the landing page, Workout PWA, Better Eating, Coach Desk, Stripe regression, free-app email authentication, private Studio routes and responsive browser smoke tests. Run the focused scripts required by `AGENTS.md` for changes, and use CI for browser smoke tests.
 
 ## Deployment
 
-`.github/workflows/pages.yml` contains the independent GitHub Pages deployment workflow. It is manually triggered while the independent custom domain and Pages configuration are being finalized. Keep this repository private; do not publish it or expose backend credentials as a shortcut.
+`.github/workflows/pages.yml` builds and publishes the standalone site after successful CI on `main`, and supports manual dispatch. The latest verified CI and Pages deployment runs are linked in the migration audit. Do not claim a custom-domain route is live solely from a successful build; verify the Pages deployment and public route response separately.
+
+The repository is intentionally public. Keep secrets, private customer data, private storage contents, tokens and environment files out of source control.
