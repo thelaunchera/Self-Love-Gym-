@@ -31,7 +31,20 @@ if(lock.operation_state!=="uncertain"||lock.stripe_account_id!==conn.stripe_acco
 const remote=await stripe(apiKey,"/v1/payment_links/"+encodeURIComponent(lock.stripe_payment_link_id));
 if(remote.id!==lock.stripe_payment_link_id||remote.metadata?.coach_id!==user.id||remote.metadata?.payment_id!==paymentId)return json(req,{error:"Payment link ownership could not be verified.",state:"retained"},409);
 const sessions=await stripe(apiKey,"/v1/checkout/sessions?payment_link="+encodeURIComponent(remote.id)+"&limit=100");
-if(!Array.isArray(sessions.data)||sessions.has_more||sessions.data.some((x:any)=>x.status==="complete"||x.payment_status==="paid"||x.status==="open")||remote.active!==true)return json(req,{error:"Payment requires checkout reconciliation.",state:"retained"},409);
+if(!Array.isArray(sessions.data)||sessions.has_more)return json(req,{error:"Payment requires checkout reconciliation.",state:"retained"},409);
+const paid=sessions.data.filter((x:any)=>x.payment_status==="paid");
+if(paid.length===1&&!sessions.data.some((x:any)=>x.status==="open"||(x.status==="complete"&&x.payment_status!=="paid"))){
+const session=paid[0];const ws=await db("coach_workspaces?user_id=eq."+encodeURIComponent(user.id)+"&select=workspace&limit=1");const payment=ws?.[0]?.workspace?.payments?.find((p:any)=>String(p.id)===paymentId);
+const local=await db("coach_owned_payment_links?"+scope+"&stripe_payment_link_id=eq."+encodeURIComponent(remote.id)+"&select=*&limit=2");
+if(!payment||!payment.clientId||remote.metadata?.client_id!==payment.clientId||remote.metadata?.membership_id||local?.length!==1||local[0].client_id!==payment.clientId||local[0].billing_interval!=="one_time"||local[0].currency!=="usd"||local[0].amount_cents!==session.amount_total||session.amount_total!==Math.round(Number(payment.amount)*100)||session.currency!=="usd"||session.mode!=="payment"||session.status!=="complete"||session.payment_link!==remote.id||!session.id)return json(req,{error:"Paid checkout details require manual verification.",state:"retained"},409);
+const recorded=await db("coach_owned_payments?on_conflict=coach_id,stripe_checkout_session_id",{method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({coach_id:user.id,payment_link_id:local[0].id,client_id:payment.clientId,membership_id:null,stripe_event_id:"reconcile_"+session.id,stripe_checkout_session_id:session.id,stripe_payment_intent_id:typeof session.payment_intent==="string"?session.payment_intent:null,amount_cents:session.amount_total,currency:"usd",status:"paid",description:local[0].name,paid_at:new Date().toISOString()})});
+const confirmed=await db("coach_owned_payments?coach_id=eq."+encodeURIComponent(user.id)+"&stripe_checkout_session_id=eq."+encodeURIComponent(session.id)+"&select=payment_link_id,client_id,amount_cents,currency,status&limit=2");
+if(confirmed?.length!==1||confirmed[0].payment_link_id!==local[0].id||confirmed[0].client_id!==payment.clientId||confirmed[0].amount_cents!==session.amount_total||confirmed[0].currency!=="usd"||confirmed[0].status!=="paid")return json(req,{error:"Payment record requires verification.",state:"retained"},409);
+const reconciled=await db("rpc/slg_reconcile_manual_stripe_payment",{method:"POST",body:JSON.stringify({p_coach:user.id,p_payment:paymentId,p_client:payment.clientId,p_cents:session.amount_total,p_paid_at:new Date().toISOString()})});
+if(reconciled!==true)return json(req,{error:"Payment workspace requires reconciliation.",state:"retained"},409);
+return json(req,{ok:true,state:"paid_reconciled",lockRetained:true});
+}
+if(paid.length||sessions.data.some((x:any)=>x.status==="complete"||x.status==="open")||remote.active!==true)return json(req,{error:"Payment requires checkout reconciliation.",state:"retained"},409);
 const rows=await db("coach_owned_payment_links?"+scope+"&stripe_payment_link_id=eq."+encodeURIComponent(remote.id)+"&active=eq.true&select=*&limit=2");
 if(!Array.isArray(rows)||rows.length>1)return json(req,{error:"Payment link records require reconciliation.",state:"retained"},409);
 if(rows.length===0){
