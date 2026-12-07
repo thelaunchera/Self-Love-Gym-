@@ -23,6 +23,37 @@ async function validateSession(req,env){
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id||"")||d.session?.userId!==id||!(Date.parse(d.session.expiresAt)>Date.now())||d.user.emailVerified!==true)return null;
  return id;
 }
+
+// Staging only: explicit issuer, audience and signing algorithm; never trust token URLs.
+let jwtKeys;
+async function validateJwt(req,env){
+ const auth=req.headers.get("Authorization")||"";
+ const m=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(auth);
+ if(!m||m[1].length>8192||!env.NEON_JWT_ISSUER||!env.NEON_JWT_AUDIENCE||!env.NEON_AUTH_URL)return null;
+ const base=new URL(env.NEON_AUTH_URL);
+ if(base.protocol!=="https:"||!base.hostname.endsWith(".neon.tech")||base.username||base.password||base.search||base.hash)return null;
+ const decode=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
+ const [h,p,s]=m[1].split(".");let header,claims,signature;
+ try{header=JSON.parse(new TextDecoder().decode(decode(h)));claims=JSON.parse(new TextDecoder().decode(decode(p)));signature=decode(s)}catch{return null}
+ if(!header||!claims||header.alg!=="EdDSA"||typeof header.kid!=="string"||header.crit!==undefined)return null;
+ const now=Date.now()/1000;
+ if(claims.iss!==env.NEON_JWT_ISSUER||!(claims.aud===env.NEON_JWT_AUDIENCE||Array.isArray(claims.aud)&&claims.aud.includes(env.NEON_JWT_AUDIENCE))||!Number.isFinite(claims.exp)||claims.exp<=now||claims.nbf!==undefined&&(!Number.isFinite(claims.nbf)||claims.nbf>now)||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(claims.sub||""))return null;
+ const url=base.href.replace(/\/$/,"")+"/jwks";
+ if(!jwtKeys||jwtKeys.url!==url||jwtKeys.until<Date.now()){
+  const r=await fetch(url,{redirect:"error",signal:AbortSignal.timeout(5000)});
+  if(!r.ok)throw Error("JWKS unavailable");
+  const d=await r.json();if(!Array.isArray(d.keys))throw Error("Invalid JWKS");
+  jwtKeys={url,keys:d.keys,until:Date.now()+60000};
+ }
+ const key=jwtKeys.keys.find(k=>k.kid===header.kid&&k.kty==="OKP"&&k.crv==="Ed25519"&&(!k.alg||k.alg==="EdDSA")&&(!k.use||k.use==="sig"));
+ if(!key)return null;
+ const imported=await crypto.subtle.importKey("jwk",key,{name:"Ed25519"},false,["verify"]);
+ if(!await crypto.subtle.verify("Ed25519",imported,signature,new TextEncoder().encode(h+"."+p)))return null;
+ // Confirm current verified identity in the existing database; no client-supplied owner.
+ const rows=await sql(env,'SELECT id FROM neon_auth."user" WHERE id=$1 AND "emailVerified"=true',[claims.sub]);
+ return rows.length===1&&rows[0].id===claims.sub?claims.sub:null;
+}
+
 export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
  const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"content-type, apikey, authorization","Cache-Control":"no-store","Vary":"Origin"};
@@ -33,7 +64,7 @@ export default {async fetch(req,env){
   const h={...headers,"Access-Control-Allow-Credentials":"true"};
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers:h});
   if(req.method!=="POST")return Response.json({error:"Method not allowed"},{status:405,headers:h});
-  try{const id=await validateSession(req,env);return Response.json(id?{authenticated:true}:{authenticated:false},{status:id?200:401,headers:h});}catch{return Response.json({error:"Session unavailable"},{status:503,headers:h});}
+  try{const id=req.headers.has("Authorization")?await validateJwt(req,env):await validateSession(req,env);return Response.json(id?{authenticated:true}:{authenticated:false},{status:id?200:401,headers:h});}catch{return Response.json({error:"Session unavailable"},{status:503,headers:h});}
  }
  if(path!=="/freebies")return json({error:"Not found"},404);
  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
