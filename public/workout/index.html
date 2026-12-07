@@ -65,10 +65,10 @@
 #slg-auth-overlay #slg-auth-card button:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 @media(max-width:600px){#slg-auth-overlay #slg-auth-card{border-radius:20px;max-height:calc(100dvh - 40px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}}
 </style>
-</head>
+<style>.slg-interior-back{max-width:1100px;margin:auto;padding:0 20px}.slg-interior-back a{display:inline-flex;align-items:center;min-height:44px;color:inherit;font:500 13px system-ui,sans-serif;text-decoration:none;background:none;border:0;box-shadow:none}.slg-interior-back a:focus-visible{outline:2px solid currentColor;outline-offset:2px}</style></head>
 <body>
 <div id="slg-startup" role="status" aria-live="polite"><div><img src="/self-love-gym/favicon-heart.svg?v=3" alt=""><strong>SELF LOVE GYM</strong><p data-slg-loading>Loading…</p><div class="slg-progress" aria-hidden="true"></div><button hidden type="button" onclick="location.reload()">Try again / Reintentar</button></div></div><script>try{if(document.documentElement.lang==="es"||localStorage.getItem("better-eating-lang")==="es")document.querySelector("[data-slg-loading]").textContent="Cargando…"}catch(e){};setTimeout(function(){var x=document.getElementById("slg-startup");if(x){x.querySelector("button").hidden=false}},15000)</script>
-  <main id="app" aria-label="Self Love Gym fitness app">
+  <div class="slg-interior-back"><a id="slgInteriorBack" href="/self-love-gym/">← Back</a></div><main id="app" aria-label="Self Love Gym fitness app">
     <noscript>
       <section lang="en">
         <h1>Self Love Gym — Free Workouts for Beginners at Home</h1>
@@ -82,5 +82,5 @@
       </section>
     </noscript>
   </main>
-</body>
+<script>(()=>{const a=document.getElementById('slgInteriorBack');const sync=()=>{const es=document.documentElement.lang.startsWith('es');a.textContent=es?'← Atrás':'← Back';a.href='/self-love-gym/?lang='+(es?'es':'en')};sync();new MutationObserver(sync).observe(document.documentElement,{attributes:true,attributeFilter:['lang']})})()</script></body>
 </html>
