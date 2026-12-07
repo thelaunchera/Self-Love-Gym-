@@ -16,7 +16,7 @@ Deno.serve(async(req:Request)=>{
  if(!approved.ok||await approved.json()!==true)return reply(req,{error:"Coach access required"},403);
  const adminHeaders={apikey:KEY,Authorization:"Bearer "+KEY,"Content-Type":"application/json"};
  const queue=PROJECT+"/rest/v1/slg_coach_media_requests";
- const max=25*1024*1024;
+ const max=3*1024*1024-4096;
  const maxBody=Math.ceil(max/3)*4+4096;
  const reader=req.body?.getReader();
  if(!reader)return reply(req,{error:"Missing body"},400);
@@ -28,7 +28,7 @@ Deno.serve(async(req:Request)=>{
  if(Object.keys(data).some(k=>!["action","kind","file_name","mime_type","content_base64"].includes(k)))return reply(req,{error:"Unsupported field"},400);
  const {kind,file_name,mime_type,content_base64}=data;
  const allowed:Record<string,string[]>={logo:["image/png","image/jpeg","image/webp"],photo:["image/png","image/jpeg","image/webp"],video:["video/mp4","video/quicktime","video/webm"],document:["application/pdf"]};
- const fileMax=kind==="video"?25*1024*1024:15*1024*1024;
+ const fileMax=max;
  if(typeof kind!=="string"||!Object.hasOwn(allowed,kind)||!allowed[kind].includes(mime_type)||typeof file_name!=="string"||!file_name.trim()||file_name.length>140||/[\\/\x00-\x1f]/.test(file_name)||typeof content_base64!=="string"||content_base64.length>Math.ceil(fileMax/3)*4)return reply(req,{error:"Invalid file"},400);
  // Decode bounded blocks into one preallocated buffer; avoid Uint8Array.from(string),
  // which materializes millions of temporary array entries for large uploads.
@@ -61,7 +61,7 @@ Deno.serve(async(req:Request)=>{
  const existing=await lookup();if(existing)return reply(req,{request_id:existing.id,status:existing.status,duplicate:true},200);
  const id=crypto.randomUUID();
  // Direct transport is opt-in until gateway and size/isolation QA are complete.
- if(Deno.env.get("SLG_DIRECT_MAKE_UPLOAD_ENABLED")==="true" && content_base64.length < 3*1024*1024){
+ if(Deno.env.get("SLG_DIRECT_MAKE_UPLOAD_ENABLED")==="true"){
  const key=Deno.env.get("SLG_MAKE_UPLOAD_WEBHOOK_KEY");
  const url=Deno.env.get("SLG_MAKE_UPLOAD_WEBHOOK_URL");
  if(!key||!url)return reply(req,{code:"MAKE_CONFIGURATION"},503);
@@ -91,10 +91,7 @@ Deno.serve(async(req:Request)=>{
  return reply(req,{request_id:id,status:"processing",code:"DIRECT_UPLOAD_RECONCILIATION_REQUIRED"},202);
  }
  }
- const inserted=await fetch(queue,{method:"POST",headers:adminHeaders,body:JSON.stringify({id,coach_id:user.id,action:"upload",kind,file_name:file_name.trim(),mime_type,size_bytes:bytes.length,sha256,content_base64})});
- if(inserted.status===409){const duplicate=await lookup();if(duplicate)return reply(req,{request_id:duplicate.id,status:duplicate.status,duplicate:true});return reply(req,{error:"Another upload is pending"},409);}
- if(!inserted.ok)return reply(req,{code:"QUEUE_WRITE_FAILED"},503);
- return reply(req,{request_id:id,status:"pending",upload_enabled:true},202);
+ return reply(req,{error:"Private direct upload unavailable. Use a workout video link or a smaller file.",code:"DIRECT_UPLOAD_REQUIRED"},503);
  }
  if(data?.action==="upload_status"){
  if(Object.keys(data).some(k=>!["action","request_id"].includes(k))||typeof data.request_id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.request_id))return reply(req,{error:"Invalid request"},400);
