@@ -838,7 +838,7 @@ freebieForm.addEventListener("submit",async e=>{
  freebieFeedback.textContent=lang==="es"?"Enviando tu acceso…":"Sending your access link…";
  const data=new FormData(freebieForm);
  try{
-  const response=await fetch("https://atrkarecooxkzmpkxrdu.supabase.co/functions/v1/slg-freebie-delivery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:String(data.get("name")||"").trim(),email:String(data.get("email")||"").trim(),consent:data.get("consent")==="on",website:String(data.get("website")||""),locale:lang})});
+  const response=await fetch("https://slg-api.thelaunchera.workers.dev/freebies",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:String(data.get("name")||"").trim(),email:String(data.get("email")||"").trim(),consent:data.get("consent")==="on",website:String(data.get("website")||""),locale:lang,freebie_key:"free_workout_app"})});
   const out=await response.json().catch(()=>null);
   if(!response.ok||!out?.ok)throw new Error(out?.error||"delivery_failed");
   freebieForm.reset();freebieFeedback.textContent="";showConfirmation(lang==="es"?"SOLICITUD RECIBIDA":"REQUEST RECEIVED",lang==="es"?"Revisa tu correo.":"Check your inbox.",lang==="es"?"Tu enlace de acceso a Free Workout App está en camino. Revisa también la carpeta de spam.":"Your Free Workout App access link is on its way. Please check your inbox and spam folder.");
@@ -853,7 +853,7 @@ pinkStickersForm?.addEventListener("submit",async e=>{
  pinkStickersFeedback.textContent=lang==="es"?"Enviando tus stickers…":"Sending your stickers…";
  const data=new FormData(pinkStickersForm);
  try{
-  const response=await fetch("https://atrkarecooxkzmpkxrdu.supabase.co/functions/v1/slg-freebie-delivery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:String(data.get("name")||"").trim(),email:String(data.get("email")||"").trim(),consent:data.get("consent")==="on",website:String(data.get("website")||""),locale:lang,freebie_key:"pink_sticker_collection"})});
+  const response=await fetch("https://slg-api.thelaunchera.workers.dev/freebies",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:String(data.get("name")||"").trim(),email:String(data.get("email")||"").trim(),consent:data.get("consent")==="on",website:String(data.get("website")||""),locale:lang,freebie_key:"pink_sticker_collection"})});
   const out=await response.json().catch(()=>null);
   if(!response.ok||!out?.ok)throw new Error(out?.error||"delivery_failed");
   pinkStickersForm.reset();pinkStickersFeedback.textContent="";
@@ -869,7 +869,7 @@ mealForm?.addEventListener("submit",async e=>{
  mealFeedback.textContent=lang==="es"?"Enviando tu acceso…":"Sending your access link…";
  const data=new FormData(mealForm);
  try{
-  const response=await fetch("https://atrkarecooxkzmpkxrdu.supabase.co/functions/v1/slg-freebie-delivery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:String(data.get("name")||"").trim(),email:String(data.get("email")||"").trim(),consent:data.get("consent")==="on",website:String(data.get("website")||""),locale:lang,freebie_key:"better_eating"})});
+  const response=await fetch("https://slg-api.thelaunchera.workers.dev/freebies",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:String(data.get("name")||"").trim(),email:String(data.get("email")||"").trim(),consent:data.get("consent")==="on",website:String(data.get("website")||""),locale:lang,freebie_key:"better_eating"})});
   const out=await response.json().catch(()=>null);
   if(!response.ok||!out?.ok)throw new Error(out?.error||"delivery_failed");
   mealForm.reset();mealFeedback.textContent="";showConfirmation(lang==="es"?"SOLICITUD RECIBIDA":"REQUEST RECEIVED",lang==="es"?"Revisa tu correo.":"Check your inbox.",lang==="es"?"Tu enlace de acceso a Better Eating está en camino. Revisa también la carpeta de spam.":"Your Better Eating access link is on its way. Please check your inbox and spam folder.");
