@@ -6,6 +6,8 @@ on:
     paths:
       - 'workers/neon-auth-staging/**'
       - 'cloudflare/slg-api/**'
+      - 'public/auth-staging/**'
+      - 'qa/qa-neon-auth-staging-page.mjs'
       - '.github/workflows/neon-auth-staging.yml'
 permissions:
   contents: read
@@ -20,7 +22,7 @@ jobs:
         with:
           node-version: 22
       - run: node --test workers/neon-auth-staging/session-adapter.test.mjs
-
+      - run: node qa/qa-neon-auth-staging-page.mjs
       - run: node --input-type=module --check < cloudflare/slg-api/worker.js
       - run: node --test cloudflare/slg-api/worker.test.mjs
       - run: node qa/qa-neon-coachdesk-boundaries.mjs
