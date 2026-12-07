@@ -1,0 +1,38 @@
+name: Bundle Coach Auth Bridge
+on:
+  pull_request:
+    paths:
+      - 'neon/functions/coach-auth-bridge/**'
+      - '.github/workflows/coach-auth-bundle.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: neon/functions/coach-auth-bridge
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - run: npm run bundle
+      - name: Verify standalone bundle without installed dependencies
+        run: |
+          mkdir -p "$RUNNER_TEMP/coach-auth-bundle"
+          cp dist/index.js "$RUNNER_TEMP/coach-auth-bundle/index.mjs"
+          cd "$RUNNER_TEMP/coach-auth-bundle"
+          node --input-type=module -e 'const m=await import("./index.mjs"); const r=await m.default.fetch(new Request("https://test.invalid/")); if(r.status!==405) throw Error("unexpected response"); console.log("Standalone bundle loads and rejects GET")'
+          mv index.mjs index.js
+          printf '{"type":"module","private":true}\n' > package.json
+          zip -q coachauthbridge.zip index.js package.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coachauthbridge-staging-bundle
+          path: ${{ runner.temp }}/coach-auth-bundle/coachauthbridge.zip
+          retention-days: 3
