@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Self Love Gym · Auth staging test</title>
+<style>
+:root{color-scheme:light;--ink:#29232c;--muted:#766d79;--pink:#f6e7ef;--lilac:#eee9f7;--line:#e8dfe8}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:linear-gradient(145deg,#fffafc,#f8f5fb);font:16px/1.5 system-ui,-apple-system,sans-serif;color:var(--ink);display:grid;place-items:center;padding:24px}
+main{width:min(100%,480px);background:#fff;border:1px solid var(--line);border-radius:24px;padding:28px;box-shadow:0 16px 50px #34243a12}
+h1{font-size:25px;line-height:1.2;margin:0 0 8px}.sub{color:var(--muted);margin:0 0 22px}.tag{display:inline-block;background:var(--lilac);padding:5px 10px;border-radius:99px;font-size:12px;font-weight:700;margin-bottom:16px}
+label{display:block;font-size:13px;font-weight:650;margin:16px 0 6px}input{width:100%;padding:14px;border:1px solid var(--line);border-radius:12px;font:inherit;min-height:48px}button{width:100%;border:0;border-radius:12px;background:#dcaec8;color:#29232c;font:650 15px system-ui;padding:14px;margin-top:14px;min-height:48px}button:disabled{opacity:.55}
+#codeStep[hidden]{display:none}.status{margin-top:16px;padding:12px 14px;border-radius:12px;background:#f7f3f8;color:var(--muted);font-size:14px;overflow-wrap:anywhere}.status.error{background:#fff0f0;color:#8a3030}.status.ok{background:#eff8f1;color:#245b36}
+small{display:block;color:var(--muted);margin-top:18px}a{color:inherit}
+</style></head>
+<body><main>
+<span class="tag">STAGING ONLY · NEON AUTH</span>
+<h1>Self Love Gym sign-in test</h1>
+<p class="sub">This isolated page uses the migration-rehearsal Neon Auth branch. It does not sign in to Coach Desk or change production accounts.</p>
+<form id="emailForm">
+<label for="email">Email address</label>
+<input id="email" type="email" autocomplete="email" value="dailinsegura17@gmail.com" required maxlength="254">
+<button id="send" type="submit">Send one-time code</button>
+</form>
+<form id="codeStep" hidden>
+<label for="otp">Verification code</label>
+<input id="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,8}" minlength="6" maxlength="8" required>
+<button id="verify" type="submit">Verify and inspect session</button>
+</form>
+<div id="status" class="status" role="status" aria-live="polite">Ready. No email has been sent yet.</div>
+<small>Test page only. Do not share verification codes, session cookies, or tokens. <a href="/self-love-gym/">Return to Self Love Gym</a>.</small>
+</main>
+<script type="module">
+const AUTH='https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth';
+const emailForm=document.querySelector('#emailForm'),codeStep=document.querySelector('#codeStep');
+const email=document.querySelector('#email'),otp=document.querySelector('#otp'),status=document.querySelector('#status');
+const send=document.querySelector('#send'),verify=document.querySelector('#verify');
+let pendingEmail='';
+function message(text,kind=''){status.textContent=text;status.className='status '+kind}
+async function request(path,body){
+ const response=await fetch(AUTH+path,{method:body?'POST':'GET',credentials:'include',cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
+ let data={};try{data=await response.json()}catch{}
+ if(!response.ok)throw new Error(data.message||data.error||('Authentication request failed ('+response.status+').'));
+ return {data,response};
+}
+emailForm.addEventListener('submit',async e=>{
+ e.preventDefault();pendingEmail=email.value.trim().toLowerCase();send.disabled=true;
+ try{await request('/email-otp/send-verification-otp',{email:pendingEmail,type:'sign-in'});codeStep.hidden=false;emailForm.hidden=true;message('Code request accepted by Neon Auth. Check the inbox and spam folder for the one-time code.','ok');otp.focus()}
+ catch(err){message(err.message,'error')}
+ finally{send.disabled=false}
+});
+codeStep.addEventListener('submit',async e=>{
+ e.preventDefault();const code=otp.value.trim();if(!/^\d{6,8}$/.test(code)){message('Enter the 6–8 digit code.','error');return}
+ verify.disabled=true;
+ try{
+  await request('/sign-in/email-otp',{email:pendingEmail,otp:code});
+  const {data,response}=await request('/get-session');
+  if(!data?.user?.id||!data?.session?.expiresAt)throw new Error('Neon Auth did not return a complete active session.');
+  const jwt=response.headers.get('set-auth-jwt');
+  message('REAL NEON AUTH SESSION VERIFIED. User ID: '+data.user.id+'. Email verified: '+String(data.user.emailVerified===true)+'. Session expires: '+data.session.expiresAt+'. JWKS-verifiable JWT header: '+(jwt?'present':'not exposed by this Auth response')+'. Token value was not displayed or stored.','ok');
+ }catch(err){message(err.message,'error')}
+ finally{verify.disabled=false}
+});
+</script></body></html>
