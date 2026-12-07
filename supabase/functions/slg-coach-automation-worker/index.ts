@@ -134,6 +134,30 @@ async function generateJobs(account:Account,prefs:any,workspace:any,coachUserEma
   const welcomeBody=tpl.body.includes(plannerUrl)?tpl.body:tpl.body+"\n\n"+(locale==="es"?"Un regalo gratuito de Pop & Peel Studio para organizar tu día y tus hábitos:":"A free gift from Pop & Peel Studio to organize your day and build little habits:")+"\n"+plannerUrl;
   if(await enqueue(account.coach_id,"new_client:"+c.id,"new_client",email,tpl.subject,welcomeBody,locale,createdAt))created++;
  }
+ const sessionKeys=new Set<string>();
+ if(prefs.session_reminders){
+  const candidates=sessions.filter((s:any)=>{
+   if(["completed","cancelled","canceled"].includes(s.status)||!s.date)return false;
+   const start=zonedDateTime(String(s.date),String(s.time||"09:00"),tz);
+   return start>now&&start.getTime()-now.getTime()<=86400000&&Boolean(byId.get(String(s.client_id))?.email);
+  }).map((s:any)=>"session_reminder:"+s.id);
+  const keys=[...new Set<string>(candidates)];
+  for(let i=0;i<keys.length;i+=20){
+   const chunk=keys.slice(i,i+20);
+   // Only use safe identifiers in PostgREST in-list syntax; otherwise fall back to exact lookups.
+   const safe=chunk.filter(k=>/^[a-zA-Z0-9:_-]+$/.test(k));if(!safe.length)continue;
+   const filter="coach_id=eq."+encodeURIComponent(account.coach_id)+"&event_key=in.("+safe.map(encodeURIComponent).join(",")+")&select=event_key";
+   for(const table of ["coach_email_queue","coach_email_log"]){
+    let offset=0;
+    while(true){
+     const rows=await db(table+"?"+filter+"&order=id.asc&limit=100&offset="+offset);
+     for(const row of rows??[])sessionKeys.add(String(row.event_key));
+     if(!rows?.length||rows.length<100)break;
+     offset+=rows.length;
+    }
+   }
+  }
+ }
  if(prefs.session_reminders)for(const s of sessions) {
   if(["completed","cancelled","canceled"].includes(s.status)||!s.date)continue;
   const start=zonedDateTime(String(s.date),String(s.time||"09:00"),tz),due=new Date(start.getTime()-86400000);
@@ -142,10 +166,14 @@ async function generateJobs(account:Account,prefs:any,workspace:any,coachUserEma
   const email=String(c.email).trim().toLowerCase();if(email===account.email.toLowerCase()||email===coachUserEmail)continue;
   const locale=c.locale==="es"?"es":"en",dateLabel=new Intl.DateTimeFormat(locale==="es"?"es-US":"en-US",{timeZone:tz,weekday:"long",month:"long",day:"numeric",hour:"numeric",minute:"2-digit"}).format(start);
   const eventKey="session_reminder:"+s.id;
+  if(sessionKeys.has(eventKey))continue;
+  // Preserve exact checks for identifiers not safe for batched filters.
+  if(!/^[a-zA-Z0-9:_-]+$/.test(eventKey)){
   const queued=await db("coach_email_queue?coach_id=eq."+encodeURIComponent(account.coach_id)+"&event_key=eq."+encodeURIComponent(eventKey)+"&select=id&limit=1");
   if(queued?.length)continue;
   const existingLog=await db("coach_email_log?coach_id=eq."+encodeURIComponent(account.coach_id)+"&event_key=eq."+encodeURIComponent(eventKey)+"&select=id&limit=1");
   if(existingLog?.length)continue;
+  }
   const rsvpUrl=await db("rpc/issue_coach_visit_link",{method:"POST",body:JSON.stringify({p_session_id:String(s.id)})});
   if(typeof rsvpUrl!=="string"||!rsvpUrl.startsWith("https://gym.thelaunchera.com/apps/self-love-gym/?visit="))continue;
   const tpl=renderTemplate(template(workspace,"session_reminder",locale),{client_name:c.name,coach_name:workspace.coachBrand,session_date:dateLabel,rsvp_url:rsvpUrl});
@@ -245,17 +273,13 @@ async function hasActiveMembership(email:string) {
  return (subscriptions??[]).some((sub:any)=>(prices??[]).some((price:any)=>price.stripe_price_id===sub.price_id));
 }
 async function processQueue() {
- const preferences=await db("coach_email_preferences?select=coach_id");
- const rawAccounts=[];
- for(const pref of preferences??[]){
-  const profile=await coachProfile(String(pref.coach_id));
-  if(!profile.confirmed||!(await hasActiveMembership(profile.email)))continue;
-  rawAccounts.push({coach_id:String(pref.coach_id),email:profile.email});
- }
+ const preferences=await db("coach_email_preferences?select=*");
  const accounts=new Map<string,{account:Account,prefs:any,coachUserEmail:string,workspace:any}>();let generated=0;
- for(const raw of rawAccounts??[]) {
-  const account=raw as Account,prefRows=await db("coach_email_preferences?coach_id=eq."+encodeURIComponent(account.coach_id)+"&select=*"),prefs=prefRows?.[0]??{};
-  const profile=await coachProfile(account.coach_id);if(!profile.brand||!profile.email)continue;const userEmail=profile.email,workspaces=await db("coach_workspaces?user_id=eq."+encodeURIComponent(account.coach_id)+"&select=workspace&limit=1"),workspace={...(workspaces?.[0]?.workspace??{}),coachBrand:profile.brand,emailTemplates:profile.templates};
+ for(const prefs of preferences??[]) {
+  const profile=await coachProfile(String(prefs.coach_id));
+  if(!profile.confirmed||!profile.brand||!profile.email||!(await hasActiveMembership(profile.email)))continue;
+  const account={coach_id:String(prefs.coach_id),email:profile.email} as Account;
+  const userEmail=profile.email,workspaces=await db("coach_workspaces?user_id=eq."+encodeURIComponent(account.coach_id)+"&select=workspace&limit=1"),workspace={...(workspaces?.[0]?.workspace??{}),coachBrand:profile.brand,emailTemplates:profile.templates};
   accounts.set(String(account.coach_id),{account,prefs,coachUserEmail:userEmail,workspace});
   generated+=await generateJobs(account,prefs,workspace,userEmail);
  }
