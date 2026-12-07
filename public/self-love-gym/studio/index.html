@@ -857,6 +857,24 @@ function renderList(){
  $("metric-closed").textContent=rows.filter(r=>r.status==="resolved").length;
 }
 const studioEmailAttempts=new Map();
+const studioEmailAttemptKey=(id)=>"slg-studio-email-attempt:"+activeUser?.id+":"+id;
+async function studioEmailSignature(mode,subject,message){
+ const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([mode,subject,message])));
+ return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+}
+function recoverStudioEmailAttempt(id){
+ const key=studioEmailAttemptKey(id);
+ if(studioEmailAttempts.has(key))return studioEmailAttempts.get(key);
+ try{const saved=JSON.parse(localStorage.getItem(key)||"null");if(saved?.id&&saved?.signature){const attempt={...saved,busy:false};studioEmailAttempts.set(key,attempt);return attempt}}catch{}
+ return null;
+}
+function persistStudioEmailAttempt(id,attempt){
+ const key=studioEmailAttemptKey(id);
+ localStorage.setItem(key,JSON.stringify({id:attempt.id,signature:attempt.signature}));
+ studioEmailAttempts.set(key,attempt);
+}
+function clearStudioEmailAttempt(id){const key=studioEmailAttemptKey(id);localStorage.removeItem(key);studioEmailAttempts.delete(key)}
+
 function renderDetail(){
  for(const target of [$("overview-detail"),$("inquiry-detail")]){
  target.replaceChildren();
@@ -894,16 +912,18 @@ function renderDetail(){
  const sendEmail=async(mode)=>{
    const text=replyText.value.trim(),subject=replySubject.value;
    if(!text){notice.textContent=studioLang==="es"?"Escribe tu mensaje antes de enviarlo.":"Write your email before sending.";return}
-   let attempt=studioEmailAttempts.get(row.id);
+   const key=studioEmailAttemptKey(row.id);
+   if(studioEmailAttempts.get(key)?.busy)return;
+   const signature=await studioEmailSignature(mode,subject,text);
+   let attempt=recoverStudioEmailAttempt(row.id);
    if(attempt?.busy)return;
-   const signature=JSON.stringify([mode,subject,text]);
    if(attempt&&attempt.signature!==signature&&!confirm(studioLang==="es"?"El envío anterior no fue confirmado. ¿Iniciar un envío diferente?":"The previous send was not confirmed. Start a different send?"))return;
-   if(!attempt||attempt.signature!==signature){attempt={signature,id:crypto.randomUUID(),busy:false};studioEmailAttempts.set(row.id,attempt)}
+   if(!attempt||attempt.signature!==signature){attempt={signature,id:crypto.randomUUID(),busy:false};try{persistStudioEmailAttempt(row.id,attempt)}catch{notice.textContent=studioLang==="es"?"No se puede guardar el identificador de envío. Habilita el almacenamiento del navegador.":"Cannot save the send identifier. Enable browser storage.";return}}
    attempt.busy=true;sendReply.disabled=sendFollowUp.disabled=true;notice.textContent=studioLang==="es"?"Enviando…":"Sending…";
    try{
      const {data,error}=await client.functions.invoke("slg-studio-email",{body:{inquiry_id:row.id,mode,subject,message:text,request_id:attempt.id}});
      if(error)throw error;if(!data?.ok||!data?.email_id)throw new Error("Email acceptance was not confirmed.");
-     studioEmailAttempts.delete(row.id);
+     clearStudioEmailAttempt(row.id);
      replyText.value="";
      const accepted=studioLang==="es"?"Correo aceptado por Resend. La entrega aún no está confirmada.":"Email accepted by Resend. Delivery is not yet confirmed.";
      notice.textContent=accepted;
