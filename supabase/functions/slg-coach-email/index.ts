@@ -292,10 +292,8 @@ Deno.serve(async(req:Request)=>{
           const key=Deno.env.get("SLG_MAKE_UPLOAD_WEBHOOK_KEY");
           if(key && url.protocol==="https:" && url.hostname==="hook.us2.make.com" && !url.username && !url.password && !url.port && !url.search && !url.hash && /^\/[a-zA-Z0-9_-]+$/.test(url.pathname)) {
             const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json","x-make-apikey":key},body:JSON.stringify({test_only:false,request_id:user.id,folder_id:"EMAIL_DISPATCH_ONLY",filename:workoutId,base64:"EMAIL_DISPATCH_ONLY"}),signal:AbortSignal.timeout(25000)});
-            if(response.ok){
-              const receipt=await response.json();
-              if(receipt.status==="sent" && typeof receipt.resend_id==="string" && receipt.resend_id.length>0 && typeof receipt.request_id==="string" && /^[0-9a-f-]{36}$/i.test(receipt.request_id)) sent=Math.min(count,sent+1);
-            }
+            // HTTP success is gateway acceptance only; the durable receipt below is authoritative.
+            if(!response.ok) throw new Error("Email gateway did not accept request");
           }
         } catch { /* Leave the durable queue for recovery; never resend blindly. */ }
         // Read durable, owner-scoped receipts after Make dispatch; webhook response is not proof of acceptance.
