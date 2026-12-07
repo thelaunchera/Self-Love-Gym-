@@ -280,6 +280,11 @@ Deno.serve(async(req:Request)=>{
             }
           }
         } catch { /* Leave the durable queue for recovery; never resend blindly. */ }
+        // Read durable, owner-scoped receipts after Make dispatch; webhook response is not proof of acceptance.
+        try {
+          const verified=await coachRpc((req.headers.get("authorization")??"").replace(/^Bearer\s+/i,""),"slg_prepare_coach_email_delivery",{p_workout_id:workoutId});
+          sent=Number(verified?.sent??0);
+        } catch { sent=0; }
         return json(req,{ok:true,status:sent>0&&sent===count?"sent":"pending",queued:count,attachments:queued?.attachments??0,sent},sent>0&&sent===count?200:202);
       }
       const key=Deno.env.get("RESEND_API_KEY");
