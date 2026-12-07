@@ -23,7 +23,7 @@ Deno.serve(async(req:Request)=>{
   const subject=typeof body.subject==="string"?body.subject.trim().slice(0,180):"";
   const message=typeof body.message==="string"?body.message.trim():"";
   if(!/^[0-9a-f-]{36}$/i.test(inquiryId)||!message||message.length>5000)return response({error:"Add a message before sending."},422,origin);
-  const rows=await rest("slg_inquiries?select=id,email,full_name,locale&id=eq."+encodeURIComponent(inquiryId)+"&limit=1");
+  const rows=await rest("slg_inquiries?select=id,email,full_name,locale,subject&id=eq."+encodeURIComponent(inquiryId)+"&limit=1");
   if(!Array.isArray(rows)||!rows.length)return response({error:"Inquiry not found."},404,origin);
   const row=rows[0],to=String(row.email||"").trim().toLowerCase();
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))return response({error:"Inquiry has no valid email address."},422,origin);
@@ -39,11 +39,17 @@ Deno.serve(async(req:Request)=>{
   const html=`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0;padding:24px 12px;background:#faf9f7;font-family:Arial,Helvetica,sans-serif;color:#191919"><tr><td align="center"><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #e9e1e3;border-radius:14px;overflow:hidden"><tr><td align="center" style="padding:20px 24px 14px"><img src="https://gym.thelaunchera.com/self-love-gym/photos/self-love-gym-logo.png?v=20261204" width="180" height="165" alt="Self Love Gym" style="display:block;width:180px;max-width:100%;height:auto;margin:0 auto;border:0"></td></tr><tr><td><img src="https://gym.thelaunchera.com/self-love-gym/photos/${image}" width="600" alt="${imageAlt}" style="display:block;width:100%;max-width:600px;height:auto;border:0"></td></tr><tr><td style="padding:26px 24px 30px"><p style="margin:0 0 12px;color:#9a6178;font-size:11px;font-weight:bold;letter-spacing:2px">SELF LOVE GYM</p><p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:#51494d">${greeting} ${safeName},</p><div style="font-size:15px;line-height:1.75;color:#51494d;overflow-wrap:anywhere">${safeMessage}</div><p style="margin:22px 0 0;color:#51494d;font-size:14px;line-height:1.7">${signoff}<br><strong style="color:#191919">Self Love Gym</strong></p><div style="height:1px;background:#eee4e8;margin:24px 0 15px"></div><p style="margin:0;font-size:11px;line-height:1.6;color:#8b7d84"><a href="https://gym.thelaunchera.com/self-love-gym/" style="color:#8c526b;text-decoration:underline">${visit}</a> · Move at your own pace.</p></td></tr></table></td></tr></table>`;
   const makeUrl=await rest("rpc/slg_make_freebie_webhook_url",{method:"POST",body:"{}"});
   if(typeof makeUrl!=="string"||!makeUrl.startsWith("https://hook.us2.make.com/"))throw new Error("Make email route is not configured");
-  const sent=await fetch(makeUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:mode==="follow_up"?"studio_inquiry_follow_up":"studio_inquiry_reply",customer_email:to,customer_name:displayName,business_name:"Self Love Gym",reply_to:"hello@thelaunchera.com",email_subject:emailSubject,email_html:html,email_text:message+"\n\nSelf Love Gym",inquiry_id:inquiryId,source:"slg_inquiries"}),signal:AbortSignal.timeout(15000)});
-  if(!sent.ok)throw new Error("Make did not accept the email request.");
+  // Stable across retries of the same message; explicit request IDs allow intentional repeats.
+  const requestId=typeof body.request_id==="string"?body.request_id:"";
+  if(requestId&&!/^[a-f0-9-]{36}$/i.test(requestId))return response({error:"Invalid request ID."},422,origin);
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([inquiryId,mode,to,emailSubject,message,requestId])));
+  const eventKey="slg-studio-"+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+  const sent=await fetch(makeUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:mode==="follow_up"?"studio_inquiry_follow_up":"studio_inquiry_reply",customer_email:to,customer_name:displayName,business_name:"Self Love Gym",reply_to:"hello@thelaunchera.com",email_subject:emailSubject,email_html:html,email_text:message+"\n\nSelf Love Gym",inquiry_id:inquiryId,source:"slg_inquiries",event_key:eventKey,idempotency_key:eventKey}),signal:AbortSignal.timeout(15000)});
+  const confirmation=await sent.json().catch(()=>null);
+  if(!sent.ok||confirmation?.ok!==true||typeof confirmation.email_id!=="string"||!confirmation.email_id.trim())throw new Error("Email acceptance could not be confirmed. Retry the same message.");
   const now=new Date().toISOString();
   const changes=mode==="follow_up"?{follow_up_at:now,status:"in_progress",updated_at:now}:{last_response_at:now,status:"contacted",updated_at:now};
   await rest("slg_inquiries?id=eq."+encodeURIComponent(inquiryId),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify(changes)});
-  return response({ok:true,queued:true},200,origin);
+  return response({ok:true,queued:true,email_id:confirmation.email_id},200,origin);
  }catch(e){console.error("Self Love Gym Studio email error",e instanceof Error?e.message:"unknown");return response({error:e instanceof Error?e.message:"Could not send email."},502,origin)}
 });
