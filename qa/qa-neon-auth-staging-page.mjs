@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import {readFileSync,existsSync} from "node:fs";
 const page=readFileSync("public/auth-staging/index.html","utf8");
+const landing=readFileSync("public/self-love-gym/index.html","utf8");
+assert(landing.includes('params.get("auth-staging")!=="1"'),"Staging entry point must only appear behind an explicit query flag");
+assert(landing.includes('link.href="/auth-staging/"'),"Landing must link to the isolated staging test route");
+
 assert(existsSync("public/auth-staging/index.html"));
 assert(page.includes("migration-rehearsal")===false,"Do not expose internal branch labels in the public test UI");
 assert(page.includes("https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth"),"Page must target the dedicated Neon staging Auth endpoint");
