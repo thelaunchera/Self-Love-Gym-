@@ -21,6 +21,7 @@ small{display:block;color:var(--muted);margin-top:18px}a{color:inherit}
 <input id="email" type="email" autocomplete="email" required maxlength="254">
 <button id="send" type="submit">Send one-time code</button>
 </form>
+<button id="existing" type="button" style="background:#eee9f7">Verify my existing session · No email</button>
 <form id="codeStep" hidden>
 <label for="otp">Verification code</label>
 <input id="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,8}" minlength="6" maxlength="8" required>
@@ -34,7 +35,7 @@ import {checkJwtLocally} from './jwt-verifier.js';
 const AUTH='https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth';
 const emailForm=document.querySelector('#emailForm'),codeStep=document.querySelector('#codeStep');
 const email=document.querySelector('#email'),otp=document.querySelector('#otp'),status=document.querySelector('#status');
-const send=document.querySelector('#send'),verify=document.querySelector('#verify');
+const send=document.querySelector('#send'),verify=document.querySelector('#verify'),existing=document.querySelector('#existing');
 let pendingEmail='';
 function message(text,kind=''){status.textContent=text;status.className='status '+kind}
 async function request(path,body){
@@ -50,26 +51,36 @@ emailForm.addEventListener('submit',async e=>{
  finally{send.disabled=false}
 });
 
+async function inspectSession(){
+ const {data,response}=await request('/get-session');
+ if(!data?.user?.id||!data?.session?.expiresAt)throw new Error('Neon Auth did not return a complete active session.');
+ const jwt=response.headers.get('set-auth-jwt');
+ if(!jwt){
+  message('REAL NEON AUTH SESSION VERIFIED. Email verified: '+String(data.user.emailVerified===true)+'. JWT header not exposed; signature not verified. No token was displayed or stored.','ok');
+  return;
+ }
+ let verdict='';
+ try {
+  const checked=await checkJwtLocally(jwt,data.user.id,AUTH);
+  verdict='JWT SIGNATURE VERIFIED against Neon staging JWKS. Issuer, subject, issued-at and expiry valid. Token audience: '+checked.audience+'. JWT expiry: '+checked.expires+'. Worker audience authorization is a separate outstanding check.';
+ } catch(jwtError) {
+  verdict='JWT NOT CERTIFIED: '+(jwtError instanceof Error?jwtError.message:'verification failed')+'.';
+ }
+ message('REAL NEON AUTH SESSION VERIFIED. Email verified: '+String(data.user.emailVerified===true)+'. '+verdict+' Token value was never displayed or stored.','ok');
+
+}
+existing.addEventListener('click',async()=>{
+ existing.disabled=true;
+ try{await inspectSession()}catch(err){message('No active Neon Auth session: '+(err instanceof Error?err.message:'not authenticated')+'. Sign in with OTP only if needed.','error')}
+ finally{existing.disabled=false}
+});
+
 codeStep.addEventListener('submit',async e=>{
  e.preventDefault();const code=otp.value.trim();if(!/^\d{6,8}$/.test(code)){message('Enter the 6–8 digit code.','error');return}
  verify.disabled=true;
  try{
   await request('/sign-in/email-otp',{email:pendingEmail,otp:code});
-  const {data,response}=await request('/get-session');
-  if(!data?.user?.id||!data?.session?.expiresAt)throw new Error('Neon Auth did not return a complete active session.');
-  const jwt=response.headers.get('set-auth-jwt');
-  if(!jwt){
-   message('REAL NEON AUTH SESSION VERIFIED. Email verified: '+String(data.user.emailVerified===true)+'. JWT header not exposed; signature not verified. No token was displayed or stored.','ok');
-   return;
-  }
-  let verdict='';
-  try {
-   const checked=await checkJwtLocally(jwt,data.user.id,AUTH);
-   verdict='JWT SIGNATURE VERIFIED against Neon staging JWKS. Issuer, subject, issued-at and expiry valid. Token audience: '+checked.audience+'. JWT expiry: '+checked.expires+'. Worker audience authorization is a separate outstanding check.';
-  } catch(jwtError) {
-   verdict='JWT NOT CERTIFIED: '+(jwtError instanceof Error?jwtError.message:'verification failed')+'.';
-  }
-  message('REAL NEON AUTH SESSION VERIFIED. Email verified: '+String(data.user.emailVerified===true)+'. '+verdict+' Token value was never displayed or stored.','ok');
+  await inspectSession();
  }catch(err){message(err.message,'error')}
  finally{verify.disabled=false}
 });
