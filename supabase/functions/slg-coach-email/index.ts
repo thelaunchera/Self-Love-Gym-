@@ -326,9 +326,7 @@ Deno.serve(async(req:Request)=>{
       return json(req,{ok:true,sent,attachments:attachments.length});
     }
     if(action==="automation-status") {
-      const rows=await db("coach_email_queue?coach_id=eq."+encodeURIComponent(user.id)+"&select=status");
-      const counts:Record<string,number>={pending:0,sending:0,sent:0,failed:0,needs_review:0,cancelled:0};
-      for(const row of rows??[]) counts[String(row.status)]=(counts[String(row.status)]??0)+1;
+      const counts=await db("rpc/slg_coach_queue_counts",{method:"POST",body:JSON.stringify({p_coach_id:user.id})});
       return json(req,{ok:true,counts,interval_minutes:2});
     }
     if(action==="status") {
