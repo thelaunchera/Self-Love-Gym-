@@ -374,7 +374,9 @@ async function coachMediaRequest(body: Record<string, unknown>): Promise<CoachMe
   return data as CoachMediaReceipt;
 }
 export async function uploadCoachWorkoutMedia(file: File, kind: 'photo' | 'video' | 'document') {
-  if (!file.size || file.size > 3 * 1024 * 1024 - 4096) throw new Error('Maximum file size: 2.9 MB.');
+  const maxBytes = kind === 'video' ? 25 * 1024 * 1024 : 15 * 1024 * 1024;
+  if (!file.size || file.size > maxBytes) throw new Error(kind === 'video' ? 'Videos must be 25 MB or smaller.' : 'Photos and PDFs must be 15 MB or smaller.');
+  if (kind === 'video') { const url = URL.createObjectURL(file); try { const duration = await new Promise<number>((resolve, reject) => { const video = document.createElement('video'); video.preload = 'metadata'; video.onloadedmetadata = () => resolve(video.duration); video.onerror = () => reject(new Error('Could not read video duration.')); video.src = url; }); if (!Number.isFinite(duration) || duration <= 0 || duration > 120) throw new Error('Videos must be 2 minutes or shorter.'); } finally { URL.revokeObjectURL(url); } }
   const allowed = kind === 'photo' ? ['image/png','image/jpeg','image/webp'] : kind === 'document' ? ['application/pdf'] : ['video/mp4','video/quicktime','video/webm'];
   if (!allowed.includes(file.type)) throw new Error('Unsupported file format.');
   const content_base64 = await new Promise<string>((resolve,reject) => {
