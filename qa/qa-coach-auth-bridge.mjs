@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const fn=readFileSync('neon/functions/coach-auth-bridge/index.js','utf8');
+const doc=readFileSync('neon/functions/coach-auth-bridge/README.md','utf8');
+assert(fn.includes('createRemoteJWKSet') && fn.includes('jwtVerify'), 'JWT signature must be verified against Neon Auth JWKS');
+assert(fn.includes("algorithms:['EdDSA']") && fn.includes('issuer'), 'JWT algorithm and issuer must be pinned');
+assert(fn.includes('maxTokenAge') && fn.includes('payload.sub'), 'JWT age and subject must be validated');
+assert(fn.includes('mapping_status') && fn.includes("!== 'verified'"), 'Unverified identity mappings must be denied');
+assert(fn.includes('emailVerified') && fn.includes('app_admins') && fn.includes('coach_subscriptions') && fn.includes('slg_billing_prices'), 'Existing Coach Desk admin and paid entitlement checks must be enforced');
+assert(fn.includes('checkout_verified') && fn.includes('current_period_end'), 'Only verified and unexpired subscriptions may access Coach Desk');
+assert(fn.includes('Cache-Control\':\'no-store\'') && fn.includes('ALLOWED_ORIGINS'), 'Response caching and CORS must be restricted');
+assert(!fn.includes('console.log') && !fn.includes('console.error'), 'Do not log PII or bearer tokens');
+assert(doc.includes('not a drop-in Supabase PostgREST/RLS replacement'), 'Rollout limitation must be explicit');
+console.log('Coach Auth bridge security contract QA passed (static; no network, email, or database calls).');
