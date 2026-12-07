@@ -58,6 +58,13 @@
 <script defer src="../shared/slg-free-notifications.js?v=2"></script>
 <script defer src="../shared/slg-push-register.js?v=1"></script>
 <style id="slg-startup-style">#slg-startup{position:fixed;inset:0;z-index:2147483500;display:grid;place-items:center;background:#fcf5fa;color:#503c4c;text-align:center;font:15px system-ui,sans-serif}#slg-startup>div{padding:24px}#slg-startup img{display:block;width:68px;height:68px;margin:0 auto 22px;animation:slgPulse 1.6s ease-in-out infinite}#slg-startup p{margin:12px 0;color:#806d7d}#slg-startup .slg-progress{width:140px;height:4px;margin:18px auto;background:#eedce8;border-radius:8px;overflow:hidden}#slg-startup .slg-progress:after{content:"";display:block;width:42%;height:100%;background:#d979a7;animation:slgProgress 1.4s infinite}#slg-startup button{border:0;padding:12px 18px;border-radius:12px;background:#efdbe8;color:#503c4c} @keyframes slgPulse{50%{transform:scale(1.08)}}@keyframes slgProgress{from{transform:translateX(-110%)}to{transform:translateX(350%)}}@media(prefers-reduced-motion:reduce){#slg-startup img,#slg-startup .slg-progress:after{animation:none}}</style>
+<style id="slg-free-editorial-20261207"> .exercise-card,.alternative-card,.completion-card{border-radius:18px} .card-start{min-height:44px} #slg-startup img{border-radius:16px;object-fit:contain} 
+#slg-auth-overlay #slg-auth-card{box-shadow:0 12px 36px rgba(30,20,30,.14)}
+#slg-auth-overlay #slg-auth-card button{min-height:44px}
+#slg-auth-overlay #slg-auth-card input:not([type=checkbox]):not([type=radio]){font-size:16px;min-height:44px}
+#slg-auth-overlay #slg-auth-card button:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+@media(max-width:600px){#slg-auth-overlay #slg-auth-card{border-radius:20px;max-height:calc(100dvh - 40px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}}
+</style>
 </head>
 <body>
 <div id="slg-startup" role="status" aria-live="polite"><div><img src="/self-love-gym/favicon-heart.svg?v=3" alt=""><strong>SELF LOVE GYM</strong><p data-slg-loading>Loading…</p><div class="slg-progress" aria-hidden="true"></div><button hidden type="button" onclick="location.reload()">Try again / Reintentar</button></div></div><script>try{if(document.documentElement.lang==="es"||localStorage.getItem("better-eating-lang")==="es")document.querySelector("[data-slg-loading]").textContent="Cargando…"}catch(e){};setTimeout(function(){var x=document.getElementById("slg-startup");if(x){x.querySelector("button").hidden=false}},15000)</script>
