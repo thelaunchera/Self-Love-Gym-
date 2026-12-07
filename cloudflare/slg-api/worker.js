@@ -10,11 +10,73 @@ async function sql(env,query,params=[]){
  if(!r.ok) throw Error("database "+r.status);
  return (await r.json()).rows;
 }
+async function stagingSql(env,query,params=[]){
+ const u=new URL(env.STAGING_DATABASE_URL);
+ if(!["postgres:","postgresql:"].includes(u.protocol)||u.hostname.replace("-pooler.",".")!=="ep-sweet-dream-be6npets.c-9.us-east-2.aws.neon.tech"||!u.username||!u.password)throw Error("Staging database unavailable");
+ const r=await fetch("https://"+u.hostname.replace("-pooler.",".")+"/sql",{method:"POST",headers:{"Content-Type":"application/json","Neon-Connection-String":env.STAGING_DATABASE_URL,"Neon-Raw-Text-Output":"false","Neon-Array-Mode":"false"},body:JSON.stringify({query,params})});
+ if(!r.ok)throw Error("Staging database unavailable");
+ return (await r.json()).rows;
+}
+async function validateSession(req,env){
+ if(req.headers.get("Origin")!==origin||!env.NEON_AUTH_URL)return null;
+ const cookie=req.headers.get("Cookie");
+ if(!cookie)return null;
+ // Only forward the explicitly configured Neon session cookie.
+ const name=env.NEON_SESSION_COOKIE_NAME;
+ if(!name||!/^[a-zA-Z0-9_.-]+$/.test(name))return null;
+ const selected=cookie.split(";").map(x=>x.trim()).filter(x=>x.startsWith(name+"="));
+ if(selected.length!==1)return null;
+ const base=new URL(env.NEON_AUTH_URL);
+ if(base.protocol!=="https:"||!base.hostname.endsWith(".neon.tech")||base.username||base.password||base.search||base.hash)return null;
+ const r=await fetch(base.href.replace(/\/$/,"")+"/get-session",{headers:{Cookie:selected[0],Origin:origin},redirect:"error",cache:"no-store"});
+ if(!r.ok)return null;
+ const d=await r.json();const id=d?.user?.id;
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id||"")||d.session?.userId!==id||!(Date.parse(d.session.expiresAt)>Date.now())||d.user.emailVerified!==true)return null;
+ return id;
+}
+
+// Staging only: explicit issuer, audience and signing algorithm; never trust token URLs.
+let jwtKeys;
+async function validateJwt(req,env){
+ const auth=req.headers.get("Authorization")||"";
+ const m=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(auth);
+ if(!m||m[1].length>8192||!env.NEON_JWT_ISSUER||!env.NEON_JWT_AUDIENCE||!env.NEON_AUTH_URL)return null;
+ const base=new URL(env.NEON_AUTH_URL);
+ if(base.protocol!=="https:"||!base.hostname.endsWith(".neon.tech")||base.username||base.password||base.search||base.hash)return null;
+ const decode=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
+ const [h,p,s]=m[1].split(".");let header,claims,signature;
+ try{header=JSON.parse(new TextDecoder().decode(decode(h)));claims=JSON.parse(new TextDecoder().decode(decode(p)));signature=decode(s)}catch{return null}
+ if(!header||!claims||header.alg!=="EdDSA"||typeof header.kid!=="string"||header.crit!==undefined)return null;
+ const now=Date.now()/1000;
+ if(claims.iss!==env.NEON_JWT_ISSUER||!(claims.aud===env.NEON_JWT_AUDIENCE||Array.isArray(claims.aud)&&claims.aud.includes(env.NEON_JWT_AUDIENCE))||!Number.isFinite(claims.exp)||claims.exp<=now||claims.nbf!==undefined&&(!Number.isFinite(claims.nbf)||claims.nbf>now)||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(claims.sub||""))return null;
+ const url=base.href.replace(/\/$/,"")+"/.well-known/jwks.json";
+ if(!jwtKeys||jwtKeys.url!==url||jwtKeys.until<Date.now()){
+  const r=await fetch(url,{redirect:"error",signal:AbortSignal.timeout(5000)});
+  if(!r.ok)throw Error("JWKS unavailable");
+  const d=await r.json();if(!Array.isArray(d.keys))throw Error("Invalid JWKS");
+  jwtKeys={url,keys:d.keys,until:Date.now()+60000};
+ }
+ const key=jwtKeys.keys.find(k=>k.kid===header.kid&&k.kty==="OKP"&&k.crv==="Ed25519"&&(!k.alg||k.alg==="EdDSA"||k.alg==="Ed25519")&&(!k.use||k.use==="sig"));
+ if(!key)return null;
+ const imported=await crypto.subtle.importKey("jwk",key,{name:"Ed25519"},false,["verify"]);
+ if(!await crypto.subtle.verify("Ed25519",imported,signature,new TextEncoder().encode(h+"."+p)))return null;
+ // Confirm current verified identity in the existing database; no client-supplied owner.
+ const rows=await stagingSql(env,'SELECT id FROM neon_auth."user" WHERE id=$1 AND "emailVerified"=true',[claims.sub]);
+ return rows.length===1&&rows[0].id===claims.sub?claims.sub:null;
+}
+
 export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
  const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"content-type, apikey, authorization","Cache-Control":"no-store","Vary":"Origin"};
  const json=(body,status=200)=>Response.json(body,{status,headers});
  if(path==="/"&&req.method==="GET")return json({service:"Self Love Gym API",version:"1.1.1"});
+ if(path==="/session"&&env.ENABLE_STAGING_SESSION==="true"){
+  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
+  const h={...headers,"Access-Control-Allow-Credentials":"true"};
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:h});
+  if(req.method!=="POST")return Response.json({error:"Method not allowed"},{status:405,headers:h});
+  try{const id=req.headers.has("Authorization")?await validateJwt(req,env):await validateSession(req,env);return Response.json(id?{authenticated:true}:{authenticated:false},{status:id?200:401,headers:h});}catch{return Response.json({error:"Session unavailable"},{status:503,headers:h});}
+ }
  if(path!=="/freebies")return json({error:"Not found"},404);
  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
