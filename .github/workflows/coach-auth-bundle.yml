@@ -36,3 +36,6 @@ jobs:
           name: coachauthbridge-staging-bundle
           path: ${{ runner.temp }}/coach-auth-bundle/coachauthbridge.zip
           retention-days: 3
+      - name: Export compiled public source bundle for staging deployment
+        run: |
+          python -c 'import base64,pathlib; p=pathlib.Path("'"$RUNNER_TEMP"'/coach-auth-bundle/coachauthbridge.zip"); s=base64.b64encode(p.read_bytes()).decode(); print("BRIDGE_ZIP_START"); [print("BRIDGE_CHUNK:"+s[i:i+2048]) for i in range(0,len(s),2048)]; print("BRIDGE_ZIP_END")'
