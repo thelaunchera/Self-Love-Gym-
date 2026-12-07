@@ -11,7 +11,18 @@ export async function resolveCoachIdentity(principal:VerifiedNeonPrincipal|null,
  if(!principal||!uuid.test(principal.sub)||principal.issuer!==expectedIssuer||
  !(Array.isArray(principal.audience)?principal.audience.includes(expectedAudience):principal.audience===expectedAudience))return null;
  const {rows}=await db.query(
-  'select historical_coach_id::text from public.slg_coach_identity_map where neon_user_id=$1::uuid limit 2',
+   `select m.legacy_user_id::text as historical_coach_id
+ from slg_private.auth_identity_map m
+ join neon_auth."user" u on u.id=m.neon_auth_user_id
+ join auth.users a on a.id=m.legacy_user_id
+ where m.neon_auth_user_id=$1::uuid and m.mapping_status='verified' and m.verified_at is not null
+ and u."emailVerified" is true and coalesce(u.banned,false)=false
+ and lower(btrim(a.email))=lower(btrim(u.email))
+ and (exists(select 1 from public.app_admins x where x.user_id=m.legacy_user_id)
+ or (a.email_confirmed_at is not null and exists(
+ select 1 from public.coach_subscriptions s join public.slg_billing_prices p on p.stripe_price_id=s.price_id
+ where s.email=lower(btrim(a.email)) and s.status in ('active','trialing') and s.checkout_verified=true
+ and s.current_period_end>now() and p.status in ('active','legacy')))) limit 2`,
   [principal.sub.toLowerCase()]);
  if(rows.length!==1||!uuid.test(rows[0].historical_coach_id))return null;
  return {coachId:rows[0].historical_coach_id.toLowerCase(),neonUserId:principal.sub.toLowerCase(),approved:true};
