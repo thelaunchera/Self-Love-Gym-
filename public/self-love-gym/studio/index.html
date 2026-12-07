@@ -856,6 +856,7 @@ function renderList(){
  $("metric-progress").textContent=rows.filter(r=>r.status==="in_progress").length;
  $("metric-closed").textContent=rows.filter(r=>r.status==="resolved").length;
 }
+const studioEmailAttempts=new Map();
 function renderDetail(){
  for(const target of [$("overview-detail"),$("inquiry-detail")]){
  target.replaceChildren();
@@ -891,14 +892,24 @@ function renderDetail(){
    }catch(e){notice.textContent=e.message||"Save unavailable";}finally{save.disabled=false}
  });
  const sendEmail=async(mode)=>{
-   const text=replyText.value.trim();if(!text){notice.textContent="Write your email before sending.";return}
-   const buttonEl=mode==="follow_up"?sendFollowUp:sendReply;buttonEl.disabled=true;notice.textContent="Sending through Make…";
+   const text=replyText.value.trim(),subject=replySubject.value;
+   if(!text){notice.textContent=studioLang==="es"?"Escribe tu mensaje antes de enviarlo.":"Write your email before sending.";return}
+   let attempt=studioEmailAttempts.get(row.id);
+   if(attempt?.busy)return;
+   const signature=JSON.stringify([mode,subject,text]);
+   if(attempt&&attempt.signature!==signature&&!confirm(studioLang==="es"?"El envío anterior no fue confirmado. ¿Iniciar un envío diferente?":"The previous send was not confirmed. Start a different send?"))return;
+   if(!attempt||attempt.signature!==signature){attempt={signature,id:crypto.randomUUID(),busy:false};studioEmailAttempts.set(row.id,attempt)}
+   attempt.busy=true;sendReply.disabled=sendFollowUp.disabled=true;notice.textContent=studioLang==="es"?"Enviando…":"Sending…";
    try{
-     const {data,error}=await client.functions.invoke("slg-studio-email",{body:{inquiry_id:row.id,mode,subject:replySubject.value,message:text}});
-     if(error)throw error;if(!data?.ok)throw new Error(data?.error||"Email was not accepted.");
-     notice.textContent=mode==="follow_up"?"Follow-up accepted by Make for delivery.":"Reply accepted by Make for delivery.";
+     const {data,error}=await client.functions.invoke("slg-studio-email",{body:{inquiry_id:row.id,mode,subject,message:text,request_id:attempt.id}});
+     if(error)throw error;if(!data?.ok||!data?.email_id)throw new Error("Email acceptance was not confirmed.");
+     studioEmailAttempts.delete(row.id);
+     replyText.value="";
+     const accepted=studioLang==="es"?"Correo aceptado por Resend. La entrega aún no está confirmada.":"Email accepted by Resend. Delivery is not yet confirmed.";
+     notice.textContent=accepted;
      await refresh();
-   }catch(e){notice.textContent=e.message||"Could not send the email."}finally{buttonEl.disabled=false}
+     setError("workspace-alert",accepted);
+   }catch(e){notice.textContent=studioLang==="es"?"Envío sin confirmar. Reintenta el mismo mensaje para evitar duplicados.":"Send not confirmed. Retry the same message to avoid duplicates."}finally{attempt.busy=false;sendReply.disabled=sendFollowUp.disabled=false}
  };
  const sendReply=make("button","btn pink","Send reply");sendReply.type="button";sendReply.addEventListener("click",()=>sendEmail("reply"));
  const sendFollowUp=make("button","btn ghost","Send follow-up");sendFollowUp.type="button";sendFollowUp.addEventListener("click",()=>sendEmail("follow_up"));
