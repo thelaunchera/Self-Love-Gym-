@@ -65,7 +65,7 @@ export default {
     if (request.method === 'OPTIONS') {
       const origin = request.headers.get('origin') || '';
       if (!ALLOWED_ORIGINS.has(origin)) return new Response(null,{status:403});
-      return response(request,204,{});
+      return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'authorization, content-type','Access-Control-Allow-Methods':'POST, OPTIONS','Vary':'Origin'}});
     }
     if (request.method !== 'POST') return response(request,405,{ok:false,error:'method_not_allowed'});
     if (request.headers.get('origin') && !ALLOWED_ORIGINS.has(request.headers.get('origin'))) {
