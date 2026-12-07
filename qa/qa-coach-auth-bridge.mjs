@@ -9,6 +9,11 @@ assert(fn.includes('mapping_status') && fn.includes("!== 'verified'"), 'Unverifi
 assert(fn.includes('emailVerified') && fn.includes('app_admins') && fn.includes('coach_subscriptions') && fn.includes('slg_billing_prices'), 'Existing Coach Desk admin and paid entitlement checks must be enforced');
 assert(fn.includes('checkout_verified') && fn.includes('current_period_end'), 'Only verified and unexpired subscriptions may access Coach Desk');
 assert(fn.includes('Cache-Control\':\'no-store\'') && fn.includes('ALLOWED_ORIGINS'), 'Response caching and CORS must be restricted');
+assert(fn.includes("permittedSupabaseOrigin = 'https://atrkarecooxkzmpkxrdu.supabase.co'"), 'Bridge must pin only the Gym source project');
+assert(fn.includes("and lower(btrim(a.email)) = lower(btrim(u.email))"), 'Verified Better Auth user must match its historic email');
+assert(fn.includes("identity.legacy_email_confirmed_at !== null"), 'Paid coaches must satisfy legacy email-confirmation gate');
+assert(fn.includes("join auth.users a on a.id = m.legacy_user_id"), 'Missing historical auth parent must fail closed');
+assert(fn.includes("const bearer = /^Bearer"), 'Bearer must use strict syntax');
 assert(!fn.includes('console.log') && !fn.includes('console.error'), 'Do not log PII or bearer tokens');
 assert(doc.includes('not a drop-in Supabase PostgREST/RLS replacement'), 'Rollout limitation must be explicit');
 console.log('Coach Auth bridge security contract QA passed (static; no network, email, or database calls).');
