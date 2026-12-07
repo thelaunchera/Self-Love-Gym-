@@ -73,13 +73,18 @@ export default {
     const auth = request.headers.get('authorization') || '';
     const bearer = /^Bearer ([^\s]+)$/i.exec(auth);
     if (!bearer) return response(request,401,{ok:false,error:'unauthorized'});
+    let payload;
     try {
-      const { payload } = await jwtVerify(bearer[1], jwks, {
+      ({ payload } = await jwtVerify(bearer[1], jwks, {
         issuer,
         algorithms:['EdDSA'],
         clockTolerance:5,
         maxTokenAge:'16m',
-      });
+      }));
+    } catch {
+      return response(request,401,{ok:false,error:'unauthorized'});
+    }
+    try {
       const subject = payload.sub;
       if (typeof subject !== 'string' || !UUID.test(subject)) {
         return response(request,401,{ok:false,error:'invalid_subject'});
@@ -113,7 +118,6 @@ export default {
       // Fail closed on invalid JWTs, unavailable database, or unexpected failures.
       // Never log bearer tokens, identity details, SQL, or upstream response bodies.
       return response(request,503,{ok:false,error:'auth_bridge_verification_unavailable'});
-
     }
   },
 };
