@@ -245,17 +245,13 @@ async function hasActiveMembership(email:string) {
  return (subscriptions??[]).some((sub:any)=>(prices??[]).some((price:any)=>price.stripe_price_id===sub.price_id));
 }
 async function processQueue() {
- const preferences=await db("coach_email_preferences?select=coach_id");
- const rawAccounts=[];
- for(const pref of preferences??[]){
-  const profile=await coachProfile(String(pref.coach_id));
-  if(!profile.confirmed||!(await hasActiveMembership(profile.email)))continue;
-  rawAccounts.push({coach_id:String(pref.coach_id),email:profile.email});
- }
+ const preferences=await db("coach_email_preferences?select=*");
  const accounts=new Map<string,{account:Account,prefs:any,coachUserEmail:string,workspace:any}>();let generated=0;
- for(const raw of rawAccounts??[]) {
-  const account=raw as Account,prefRows=await db("coach_email_preferences?coach_id=eq."+encodeURIComponent(account.coach_id)+"&select=*"),prefs=prefRows?.[0]??{};
-  const profile=await coachProfile(account.coach_id);if(!profile.brand||!profile.email)continue;const userEmail=profile.email,workspaces=await db("coach_workspaces?user_id=eq."+encodeURIComponent(account.coach_id)+"&select=workspace&limit=1"),workspace={...(workspaces?.[0]?.workspace??{}),coachBrand:profile.brand,emailTemplates:profile.templates};
+ for(const prefs of preferences??[]) {
+  const profile=await coachProfile(String(prefs.coach_id));
+  if(!profile.confirmed||!profile.brand||!profile.email||!(await hasActiveMembership(profile.email)))continue;
+  const account={coach_id:String(prefs.coach_id),email:profile.email} as Account;
+  const userEmail=profile.email,workspaces=await db("coach_workspaces?user_id=eq."+encodeURIComponent(account.coach_id)+"&select=workspace&limit=1"),workspace={...(workspaces?.[0]?.workspace??{}),coachBrand:profile.brand,emailTemplates:profile.templates};
   accounts.set(String(account.coach_id),{account,prefs,coachUserEmail:userEmail,workspace});
   generated+=await generateJobs(account,prefs,workspace,userEmail);
  }
