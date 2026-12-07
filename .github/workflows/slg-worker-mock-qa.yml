@@ -1,0 +1,32 @@
+name: Self Love Gym Worker synthetic no-send QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'qa/qa-cloudflare-worker-mocked.mjs'
+      - 'cloudflare/slg-api/worker.js'
+      - '.github/workflows/slg-worker-mock-qa.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'qa/qa-cloudflare-worker-mocked.mjs'
+      - 'cloudflare/slg-api/worker.js'
+      - '.github/workflows/slg-worker-mock-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Assert simulated freebie access, consent and outbound idempotency without network
+        run: node qa/qa-cloudflare-worker-mocked.mjs
+      - name: Scope
+        run: |
+          echo "Mocks intercept every fetch: no live Neon write, no Resend email and no Stripe charge." >> "$GITHUB_STEP_SUMMARY"
+          echo "This does not establish deployed Worker configuration, JWT validation or full production checkout." >> "$GITHUB_STEP_SUMMARY"
