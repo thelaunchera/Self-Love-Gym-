@@ -10,6 +10,11 @@ assert(page.includes("/sign-in/email-otp"),"Page must verify the real OTP throug
 assert(page.includes("credentials:'include'"),"Browser must retain the Neon Auth session cookie");
 assert(page.includes("/get-session"),"Page must inspect the real session after OTP verification");
 assert(page.includes("set-auth-jwt"),"Page must detect the JWKS-verifiable JWT response header without displaying it");
+assert(page.includes("import {checkJwtLocally} from './jwt-verifier.js'"),"Browser must validate JWT cryptographically");
+const verifier=readFileSync("public/auth-staging/jwt-verifier.js","utf8");
+assert(verifier.includes("crypto.subtle.verify")&&verifier.includes("Ed25519"),"Browser verifier must validate Ed25519 signatures");
+assert(verifier.includes("/.well-known/jwks.json")&&verifier.includes("payload?.sub!==sessionUserId"),"Browser verifier must pin staging JWKS and session subject");
+
 assert(page.includes("noindex,nofollow"),"Test page must be excluded from search indexing");
 assert(!page.includes("atrkarecooxkzmpkxrdu.supabase.co"),"Staging page must not call production Supabase");
 assert(!page.includes("ep-soft-rice-beei6dq0"),"Staging page must not reference the production Neon database");
