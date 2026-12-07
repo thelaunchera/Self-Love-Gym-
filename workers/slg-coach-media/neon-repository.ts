@@ -13,7 +13,7 @@ export function createNeonRepository(url:string):Repository & {query:(sql:string
  const normalize=(r:Record<string,unknown>):Receipt=>({
   id:String(r.id),coachId:String(r.coach_id),kind:String(r.kind),file_name:String(r.file_name),
   mime_type:String(r.mime_type),size_bytes:Number(r.size_bytes),sha256:String(r.sha256),
-  status:r.status==="completed"?"completed":"pending",
+  status:r.status==="completed"?"completed":r.status==="pending"?"pending":(()=>{throw Error("Inactive upload reservation")})(),
   verified:r.status==="completed"&&r.storage_provider==="r2"&&r.storage_verified_at!=null
  });
  const select="select id,coach_id,kind,file_name,mime_type,size_bytes,sha256,status,storage_provider,storage_verified_at from public.slg_coach_media_requests";
@@ -25,12 +25,12 @@ export function createNeonRepository(url:string):Repository & {query:(sql:string
     on conflict (coach_id,sha256) where action='upload' and status<>'failed'
     do nothing returning id,coach_id,kind,file_name,mime_type,size_bytes,sha256,status,storage_provider,storage_verified_at`,
     [coachId,m.kind,m.file_name,m.mime_type,m.size_bytes,m.sha256]);
-   const rows=result.rows.length?result.rows:(await sql.query(`${select} where coach_id=$1::uuid and sha256=$2 and action='upload' and status<>'failed' limit 2`,[coachId,m.sha256])).rows;
+   const rows=result.rows.length?result.rows:(await sql.query(`${select} where coach_id=$1::uuid and sha256=$2 and action='upload' and transfer_mode='direct_r2' and status in ('pending','completed') limit 2`,[coachId,m.sha256])).rows;
    if(rows.length!==1)throw Error("Unique upload reservation unavailable");
    return normalize(rows[0] as Record<string,unknown>);
   },
   async findOwned(coachId:string,id:string){
-   const result=await sql.query(`${select} where coach_id=$1::uuid and id=$2::uuid limit 2`,[coachId,id]);
+   const result=await sql.query(`${select} where coach_id=$1::uuid and id=$2::uuid and transfer_mode='direct_r2' and status in ('pending','completed') limit 2`,[coachId,id]);
    return result.rows.length===1?normalize(result.rows[0] as Record<string,unknown>):null;
   },
   async completeOwned(coachId:string,id:string,key:string){
