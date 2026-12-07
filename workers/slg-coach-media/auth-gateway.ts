@@ -24,7 +24,7 @@ export function createCoachAuth(config:AuthConfig,lookup:IdentityLookup){
   try{
    const {payload}=await jwtVerify(match[1],keyset!,{
     issuer:config.issuer,audience:config.audience,clockTolerance:5,
-    algorithms:["RS256","ES256","EdDSA"]
+    algorithms:["EdDSA"],requiredClaims:["iss","aud","sub","iat","exp"],maxTokenAge:"16m"
    });
    if(typeof payload.sub!=="string"||!uuid.test(payload.sub)||typeof payload.exp!=="number"||
     typeof payload.iat!=="number"||payload.iat>Date.now()/1000+5)return null;
