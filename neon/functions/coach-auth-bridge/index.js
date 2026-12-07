@@ -7,6 +7,11 @@ const missing = required.filter((key) => !env(key));
 const sql = env('DATABASE_URL') ? neon(env('DATABASE_URL')) : null;
 const jwks = env('NEON_AUTH_JWKS_URL') ? createRemoteJWKSet(new URL(env('NEON_AUTH_JWKS_URL'))) : null;
 const issuer = env('NEON_AUTH_BASE_URL') ? new URL(env('NEON_AUTH_BASE_URL')).origin : '';
+const permittedSupabaseOrigin = 'https://atrkarecooxkzmpkxrdu.supabase.co';
+const supabaseConfiguredForGym = (() => {
+  try { const u = new URL(env('SLG_SUPABASE_URL')); return u.origin === permittedSupabaseOrigin && (u.pathname === '/' || u.pathname === ''); }
+  catch { return false; }
+})();
 
 const ALLOWED_ORIGINS = new Set(['https://gym.thelaunchera.com']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -36,11 +41,12 @@ async function supabaseRows(path) {
   return await res.json();
 }
 
-async function getCoachPermissions(legacyId, email) {
+async function getCoachPermissions(legacyId, email, legacyEmailConfirmed) {
   const admins = await supabaseRows('app_admins?user_id=eq.' + encodeURIComponent(legacyId) + '&select=user_id&limit=2');
   if (admins.length > 1) throw new Error('ambiguous_admin_record');
   if (admins.length === 1) return { role:'admin', isAdmin:true, canAccessCoachDesk:true };
 
+  if (!legacyEmailConfirmed) return { role:'none', isAdmin:false, canAccessCoachDesk:false };
   const subscriptions = await supabaseRows(
     'coach_subscriptions?email=eq.' + encodeURIComponent(email.toLowerCase()) +
     '&select=status,price_id,checkout_verified,current_period_end&limit=10'
@@ -71,13 +77,14 @@ export default {
     if (request.headers.get('origin') && !ALLOWED_ORIGINS.has(request.headers.get('origin'))) {
       return response(request,403,{ok:false,error:'origin_not_allowed'});
     }
-    if (missing.length || !sql || !jwks || !issuer) {
+    if (missing.length || !sql || !jwks || !issuer || !supabaseConfiguredForGym) {
       return response(request,503,{ok:false,error:'auth_bridge_not_configured'});
     }
     const auth = request.headers.get('authorization') || '';
-    if (!/^Bearer\s+\S+$/i.test(auth)) return response(request,401,{ok:false,error:'unauthorized'});
+    const bearer = /^Bearer ([^\s]+)$/i.exec(auth);
+    if (!bearer) return response(request,401,{ok:false,error:'unauthorized'});
     try {
-      const { payload } = await jwtVerify(auth.slice(7), jwks, {
+      const { payload } = await jwtVerify(bearer[1], jwks, {
         issuer,
         algorithms:['EdDSA'],
         clockTolerance:5,
@@ -88,10 +95,14 @@ export default {
         return response(request,401,{ok:false,error:'invalid_subject'});
       }
       const mapped = await sql`
-        select m.legacy_user_id, m.mapping_status, u.email, u."emailVerified"
+        select m.legacy_user_id, m.mapping_status,
+               u.email, u."emailVerified", a.email as legacy_email,
+               a.email_confirmed_at as legacy_email_confirmed_at
         from slg_private.auth_identity_map m
         join neon_auth."user" u on u.id = m.neon_auth_user_id
+        join auth.users a on a.id = m.legacy_user_id
         where m.neon_auth_user_id = ${subject}::uuid
+          and lower(btrim(a.email)) = lower(btrim(u.email))
         limit 2
       `;
       if (mapped.length !== 1) return response(request,403,{ok:false,error:'identity_mapping_not_found'});
@@ -102,7 +113,10 @@ export default {
       if (!UUID.test(identity.legacy_user_id) || typeof identity.email !== 'string') {
         return response(request,403,{ok:false,error:'identity_mapping_invalid'});
       }
-      const permissions = await getCoachPermissions(identity.legacy_user_id, identity.email);
+      // Preserve the source coach_is_approved() paid-subscription email verification gate.
+      const permissions = await getCoachPermissions(
+        identity.legacy_user_id, identity.email, identity.legacy_email_confirmed_at !== null
+      );
       if (!permissions.canAccessCoachDesk) return response(request,403,{ok:false,error:'coach_access_not_active'});
       return response(request,200,{ok:true,role:permissions.role,isAdmin:permissions.isAdmin,canAccessCoachDesk:true});
     } catch (error) {
