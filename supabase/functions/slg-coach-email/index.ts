@@ -247,6 +247,20 @@ Deno.serve(async(req:Request)=>{
       if(!receipt.id) return json(req,{error:"Email receipt unavailable."},502);
       return json(req,{ok:true,status:"accepted",id:receipt.id});
     }
+    if(action==="workout-delivery-status") {
+      const workoutId=String(body.workoutId??"");
+      if(!workoutId || workoutId.length>128) return json(req,{error:"Invalid workout."},400);
+      // Read only: this endpoint must never prepare, claim or send an email.
+      const workspaces=await db("coach_workspaces?user_id=eq."+encodeURIComponent(user.id)+"&select=workspace&limit=1");
+      const workspace=workspaces?.[0]?.workspace;
+      const item=workspace?.workouts?.find((w:any)=>w.id===workoutId);
+      if(!item) return json(req,{error:"Workout not found."},404);
+      if(!Array.isArray(item.media)||!item.media.length) return json(req,{ok:true,status:"unknown"});
+      const emails=[...new Set<string>((workspace.clients??[]).filter((c:any)=>c.status==="Active"&&(item.target==="group"||c.id===item.target)).map((c:any)=>String(c.email??"").trim().toLowerCase()).filter(validEmail))];
+      if(!emails.length||emails.length>100) return json(req,{ok:true,status:"unknown"});
+      const result=await db("rpc/slg_coach_workout_delivery_status",{method:"POST",body:JSON.stringify({p_coach_id:user.id,p_workout_id:workoutId,p_recipients:emails})});
+      return json(req,{ok:true,status:result?.status??"unknown"});
+    }
     if(action==="send-workout") {
       const workoutId=String(body.workoutId??"");
       const rows=await db("coach_workspaces?user_id=eq."+encodeURIComponent(user.id)+"&select=workspace&limit=1");

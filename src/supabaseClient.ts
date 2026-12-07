@@ -362,6 +362,12 @@ export async function sendCoachWorkout(workoutId: string, locale: 'en' | 'es') {
   return { sent: Number(data.sent ?? 0), confirmed: data.status === 'sent', queued: Number(data.queued ?? 0) };
 }
 
+export async function getCoachWorkoutDeliveryStatus(workoutId: string) {
+  const { data, error } = await supabase.functions.invoke('slg-coach-email', { body: { action: 'workout-delivery-status', workoutId } });
+  if (error || !data?.ok || !['sent','pending','failed','unknown'].includes(data.status)) throw new Error('Could not read delivery status.');
+  return data.status as 'sent' | 'pending' | 'failed' | 'unknown';
+}
+
 export type CoachMediaReceipt = { request_id: string; status: 'pending' | 'processing' | 'completed' | 'failed'; duplicate?: boolean };
 async function coachMediaRequest(body: Record<string, unknown>): Promise<CoachMediaReceipt> {
   const { data, error } = await supabase.functions.invoke('slg-coach-media', { body });
