@@ -17,7 +17,7 @@ Deno.serve(async(req:Request)=>{
  try{
   const body=await req.json().catch(()=>({}));const action=String(body.action??"config");
   const {settings,price}=await getConfig();
-  const checkoutReady=STRIPE_KEY.startsWith("sk_live_")&&price.status==="active"&&price.billing_interval==="month";
+  const checkoutReady=STRIPE_KEY.startsWith("sk_live_")&&price.status==="active"&&price.billing_interval==="month"&&String(price.currency).toLowerCase()===String(settings.currency).toLowerCase()&&Number.isFinite(Number(price.amount))&&Number(price.amount)>0;
   if(action==="config")return json(req,{ok:true,amount:price.amount,currency:price.currency,interval:price.billing_interval,trialPeriodDays:settings.trial_period_days,allowPromotionCodes:settings.allow_promotion_codes,checkoutReady});
   if(action!=="create")return json(req,{error:"Unknown checkout action."},400);
   if(!checkoutReady)throw new Error("Checkout is not configured.");
