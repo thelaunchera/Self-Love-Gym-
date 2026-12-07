@@ -1,0 +1,10 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const source=await readFile(new URL('./worker.js',import.meta.url),'utf8');
+const {default:worker}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+const origin='https://gym.thelaunchera.com',name='__Secure-neon-auth.session_token',id='11111111-1111-4111-8111-111111111111';
+const env={ENABLE_STAGING_SESSION:'true',NEON_SESSION_COOKIE_NAME:name,NEON_AUTH_URL:'https://example.neon.tech/neondb/auth'};
+const req=(cookie='',o=origin,method='POST')=>new Request('https://worker.example/session',{method,headers:{Origin:o,Cookie:cookie}});
+test('session route rejects missing, duplicate, foreign origin and disabled requests',async()=>{assert.equal((await worker.fetch(req(),env)).status,401);assert.equal((await worker.fetch(req(name+'=a; '+name+'=b'),env)).status,401);assert.equal((await worker.fetch(req(name+'=a','https://evil.example'),env)).status,403);assert.equal((await worker.fetch(req(),{})).status,404);assert.equal((await worker.fetch(req('',origin,'OPTIONS'),env)).status,204)});
+test('only session cookie forwarded; verified identity required; outage fails closed',async()=>{const original=globalThis.fetch;try{let data={user:{id,emailVerified:true},session:{userId:id,expiresAt:new Date(Date.now()+60000).toISOString()}};globalThis.fetch=async(url,opts)=>{assert.equal(url,env.NEON_AUTH_URL+'/get-session');assert.equal(opts.headers.Cookie,name+'=fixture');return Response.json(data)};assert.equal((await worker.fetch(req('unrelated=secret; '+name+'=fixture'),env)).status,200);data.user.emailVerified=false;assert.equal((await worker.fetch(req(name+'=fixture'),env)).status,401);globalThis.fetch=async()=>{throw Error('offline')};assert.equal((await worker.fetch(req(name+'=fixture'),env)).status,503)}finally{globalThis.fetch=original}});
