@@ -8,6 +8,7 @@ on:
       - "coach-desk.html"
       - "index.html"
       - "public/self-love-gym/**"
+      - "public/auth-staging/**"
       - "public/apps/self-love-gym/**"
       - "public/workout/**"
       - "public/eating/**"
@@ -27,6 +28,7 @@ on:
       - "coach-desk.html"
       - "index.html"
       - "public/self-love-gym/**"
+      - "public/auth-staging/**"
       - "public/apps/self-love-gym/**"
       - "public/workout/**"
       - "public/eating/**"
@@ -61,6 +63,7 @@ jobs:
         run: |
           test -s dist/index.html
           test -s dist/self-love-gym/index.html
+          test -s dist/auth-staging/index.html
           test -s dist/apps/self-love-gym/index.html
           test -d dist/apps/self-love-gym/assets
           test -s dist/workout/index.html
@@ -82,6 +85,7 @@ jobs:
           node qa/qa-workout-progress-import.mjs
           node qa/qa-legacy-workout-auth-host.mjs
           node qa/qa-free-app-auth.mjs
+          node qa/qa-neon-auth-staging-page.mjs
           node qa/qa-better-eating.mjs
           node qa/billing-regression.mjs
           node qa/qa-coach-email.mjs
