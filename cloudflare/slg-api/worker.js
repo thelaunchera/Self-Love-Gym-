@@ -45,7 +45,7 @@ async function validateJwt(req,env){
   const d=await r.json();if(!Array.isArray(d.keys))throw Error("Invalid JWKS");
   jwtKeys={url,keys:d.keys,until:Date.now()+60000};
  }
- const key=jwtKeys.keys.find(k=>k.kid===header.kid&&k.kty==="OKP"&&k.crv==="Ed25519"&&(!k.alg||k.alg==="EdDSA")&&(!k.use||k.use==="sig"));
+ const key=jwtKeys.keys.find(k=>k.kid===header.kid&&k.kty==="OKP"&&k.crv==="Ed25519"&&(!k.alg||k.alg==="EdDSA"||k.alg==="Ed25519")&&(!k.use||k.use==="sig"));
  if(!key)return null;
  const imported=await crypto.subtle.importKey("jwk",key,{name:"Ed25519"},false,["verify"]);
  if(!await crypto.subtle.verify("Ed25519",imported,signature,new TextEncoder().encode(h+"."+p)))return null;
