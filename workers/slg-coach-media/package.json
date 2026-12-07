@@ -1,0 +1,1 @@
+{"name":"slg-private-media-worker","private":true,"type":"module","dependencies":{"@neondatabase/serverless":"^1.0.0","jose":"^6.0.0"},"devDependencies":{"typescript":"^5.7.3","wrangler":"^4.0.0"}}
