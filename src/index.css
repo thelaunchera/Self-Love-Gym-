@@ -1880,3 +1880,23 @@ body{background:#fff7fb;color:var(--slg-ink)}
     font-size: 16px !important;
   }
 }
+
+/* Coach Desk editorial refinement: preserve navigation geometry and application behavior. */
+.shell .panel,.shell .soft-panel,.shell .coach-extra-card,.shell .email-connect-card,.shell .email-preferences-card,.shell .stripe-connection-panel{border-color:#e9dce6;box-shadow:none;border-radius:18px}
+.shell .panel-heading,.shell .page-heading,.shell .email-preferences-heading{gap:12px}
+.shell .nav-item.active{background:#f4e2ef;color:#51324e;box-shadow:none}
+.shell .nav-item{min-height:44px}
+.shell .primary-button,.shell .secondary-button{border-radius:11px;min-height:44px;letter-spacing:0}
+.shell .secondary-button{border-color:#e1d2df}
+.shell .row-actions{gap:8px;flex-wrap:wrap}
+.shell .row-actions button{min-height:44px;min-width:44px}
+.shell .client-row,.shell .record-row,.shell .list-row,.shell .email-draft-row,.shell .workout-media-row{border-color:#eee3eb}
+.shell .email-preferences-card,.shell .email-connect-card{background:#fff}
+.shell .email-preferences-grid{gap:14px}
+.shell .slg-notification-panel{border-color:#e6d7e4;border-radius:16px}
+.shell .slg-notification-row{min-height:44px}
+.shell .sidebar-foot strong,.shell .topbar-label{color:#51324e}
+.shell .sidebar-foot span:not(.avatar),.shell .today-tag{color:#72566f}
+.shell button:focus-visible,.shell a:focus-visible{outline:2px solid #89527d;outline-offset:3px}
+@media(max-width:800px){.shell .row-actions{gap:6px}.shell .panel-heading,.shell .list-toolbar{flex-wrap:wrap}.shell .email-preferences-grid>*{min-width:0}.shell .email-draft-row{overflow-wrap:anywhere}}
+@media(prefers-reduced-motion:reduce){.shell .nav-item,.shell .primary-button,.shell .secondary-button{transition:none}}
