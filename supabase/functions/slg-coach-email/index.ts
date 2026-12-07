@@ -111,7 +111,7 @@ async function isAdmin(userId:string) {
 }
 function mimeHeader(value:string) { return "=?UTF-8?B?"+btoa(unescape(encodeURIComponent(value)))+"?="; }
 function htmlEscape(value:string) { return String(value??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]!)); }
-function renderYoutubeLinks(body:string,locale:string) {
+function renderYoutubeLinks(body:string,locale:string,workout=false) {
   const urls=body.match(/https:\/\/[^\s<>"']+/g)??[];
   const videos=new Map<string,string>();
   for(const raw of urls){
@@ -124,7 +124,8 @@ function renderYoutubeLinks(body:string,locale:string) {
       if(videos.size>=5)break;
     }catch{/* ignore invalid URLs */}
   }
-  const label=locale==="es"?"Ver video en YouTube":"Watch video on YouTube";
+  const label=workout?(locale==="es"?"Ver entrenamiento completo":"Watch full workout"):(locale==="es"?"Ver video en YouTube":"Watch video on YouTube");
+  if(workout)return [...videos].map(([,url])=>'<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4effa;border-radius:12px;margin:20px 0"><tr><td style="padding:18px"><p style="font-weight:bold;color:#392a38;margin:0 0 14px">'+(locale==="es"?"Tu entrenamiento completo":"Your full workout")+'</p><a href="'+url+'" style="display:inline-block;background:#eabbd4;color:#392a38;padding:14px 20px;border-radius:10px;text-decoration:none;font-weight:bold">&#9654; '+label+'</a></td></tr></table>').join("");
   return [...videos].map(([id,url])=>'<div style="margin:20px 0"><a href="'+url+'"><img src="https://i.ytimg.com/vi/'+id+'/hqdefault.jpg" alt="'+label+'" width="480" style="display:block;width:100%;max-width:480px;height:auto;border:0;border-radius:10px"></a><p><a href="'+url+'" style="color:#315b9b;font-weight:bold">&#9654; '+label+'</a><br><a href="'+url+'" style="color:#315b9b;word-break:break-all">'+url+'</a></p></div>').join("");
 }
 function renderEmailHtml(subject:string,body:string,locale:string) {
@@ -295,7 +296,8 @@ Deno.serve(async(req:Request)=>{
       const attachments:any[]=[];
       const escape=(value:string)=>value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
       const color=/^#[0-9a-f]{6}$/i.test(profile.brandColor??"")?profile.brandColor:"#222222";
-      const html='<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto"><h2 style="color:'+escape(color)+'">'+escape(brand)+'</h2><h3>'+escape(subject)+'</h3><p style="white-space:pre-wrap">'+escape(deliveryMessage)+'</p>'+renderYoutubeLinks(deliveryMessage,es?"es":"en")+'<p style="white-space:pre-wrap">'+escape(signature)+'</p></div>';
+      const workoutVideoCards=renderYoutubeLinks(deliveryMessage,es?"es":"en",true);
+      const html='<!doctype html><html><body style="margin:0;background:#f9edf3;padding:24px 10px;font-family:Arial,sans-serif;color:#392a38"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#fff;border-radius:18px;overflow:hidden"><tr><td align="center" style="background:#faedf4;padding:24px"><img src="https://gym.thelaunchera.com/self-love-gym/photos/self-love-gym-logo.png?v=20261204" alt="Self Love Gym" width="140" style="display:block;width:140px;max-width:100%;height:auto;border:0"><p style="font-weight:bold;color:'+escape(color)+'">'+escape(brand)+'</p></td></tr><tr><td style="padding:28px 24px"><h1 style="font-size:24px;line-height:1.3;margin:0 0 20px">'+escape(subject)+'</h1><p style="white-space:pre-wrap;line-height:1.7;color:#675863">'+escape(deliveryMessage).replace(/\n/g,"<br>")+'</p>'+workoutVideoCards+(signature?'<p style="white-space:pre-wrap;line-height:1.6;color:#675863">'+escape(signature).replace(/\n/g,"<br>")+'</p>':'')+'<p style="border-top:1px solid #eee7e9;padding-top:18px;text-align:center;font-size:13px;color:#817780">'+(es?"Pequeños pasos. Progreso real.":"Small steps. Real progress.")+'</p></td></tr></table></td></tr></table></body></html>';
       let sent=0;
       for(const email of emails){
         const idem=await digest("workout:"+user.id+":"+workoutId+":"+email);
