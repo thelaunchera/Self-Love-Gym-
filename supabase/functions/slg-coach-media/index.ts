@@ -78,7 +78,9 @@ Deno.serve(async(req:Request)=>{
  const sent=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json","x-make-apikey":key},body:payload,redirect:"error",signal:AbortSignal.timeout(40000)});
  if(!sent.ok)throw Error("Gateway response");
  const result=await sent.json();
- if(result.ok!==true||result.shared!==false||typeof result.file_id!=="string"||! /^[A-Za-z0-9_-]{10,200}$/.test(result.file_id))throw Error("Invalid upload receipt");
+ if(result.ok!==true||typeof result.file_id!=="string"||! /^[A-Za-z0-9_-]{10,200}$/.test(result.file_id)||!Array.isArray(result.parents)||result.parents.length!==1||result.parents[0]!==folders[0].folder_id||!Array.isArray(result.permissions))throw Error("Invalid upload receipt");
+ const privacy=await fetch(PROJECT+"/rest/v1/rpc/slg_validate_drive_permissions",{method:"POST",headers:adminHeaders,body:JSON.stringify({p_permissions:result.permissions})});
+ if(!privacy.ok||await privacy.json()!==true)throw Error("Privacy validation failed");
  const completed=await fetch(PROJECT+"/rest/v1/rpc/slg_complete_coach_media_upload",{method:"POST",headers:adminHeaders,body:JSON.stringify({p_request_id:id,p_drive_file_id:result.file_id})});
  if(!completed.ok)throw Error("Completion failed");
  return reply(req,{request_id:id,status:"completed",upload_enabled:true},200);
