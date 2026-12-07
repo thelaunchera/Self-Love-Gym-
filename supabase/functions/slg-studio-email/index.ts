@@ -23,13 +23,13 @@ Deno.serve(async(req:Request)=>{
   const subject=typeof body.subject==="string"?body.subject.trim().slice(0,180):"";
   const message=typeof body.message==="string"?body.message.trim():"";
   if(!/^[0-9a-f-]{36}$/i.test(inquiryId)||!message||message.length>5000)return response({error:"Add a message before sending."},422,origin);
-  const rows=await rest("slg_inquiries?select=id,email,full_name,locale,subject&id=eq."+encodeURIComponent(inquiryId)+"&limit=1");
+  const rows=await rest("slg_inquiries?select=id,email,full_name,locale,topic&id=eq."+encodeURIComponent(inquiryId)+"&limit=1");
   if(!Array.isArray(rows)||!rows.length)return response({error:"Inquiry not found."},404,origin);
   const row=rows[0],to=String(row.email||"").trim().toLowerCase();
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))return response({error:"Inquiry has no valid email address."},422,origin);
   const displayName=String(row.full_name||"there").split(/\s+/)[0];
   const safeName=esc(displayName),safeMessage=esc(message).replaceAll("\n","<br>");
-  const emailSubject=subject||(mode==="follow_up"?"Following up — Self Love Gym":"Re: "+String(row.subject||"Self Love Gym inquiry"));
+  const emailSubject=subject||(mode==="follow_up"?"Following up — Self Love Gym":"Re: "+String(row.topic||"Self Love Gym inquiry"));
   const locale=String(row.locale||"en")==="es"?"es":"en";
   const image=mode==="follow_up"?"workouts.png":"contact.png";
   const imageAlt=locale==="es"?(mode==="follow_up"?"Entrenamientos de Self Love Gym":"Bienvenida a Self Love Gym"):(mode==="follow_up"?"Self Love Gym workouts":"Welcome to Self Love Gym");
