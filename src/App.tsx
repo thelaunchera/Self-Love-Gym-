@@ -645,7 +645,10 @@ function App() {
     if (root) translateUi(root, language);
   }, [language, section, workspace, modal, formError, errorMessage, moreOpen, ready]);
 
-  function navigate(next: Section) {
+  const sectionTrail = useRef<Section[]>([]);
+  useEffect(() => { sectionTrail.current = []; }, [account?.userId]);
+  function navigate(next: Section, back = false) {
+    if (!back && next !== section) { sectionTrail.current.push(section); if (sectionTrail.current.length > 40) sectionTrail.current.shift(); }
     setNotificationsOpen(false);
     setSection(next);
     if (next !== 'Clients') setSelectedClientId(null);
@@ -1579,6 +1582,7 @@ function App() {
             )}
 
             <div className="content">
+              {section !== 'Overview' && !(section === 'Clients' && selectedClient) && <button type="button" onClick={() => navigate(sectionTrail.current.pop() || 'Overview', true)} style={{display:'inline-flex',alignItems:'center',minHeight:44,padding:'0 4px',marginBottom:4,border:0,background:'transparent',boxShadow:'none',color:'inherit',fontSize:13,fontWeight:500,cursor:'pointer'}}>{language === 'es' ? '← Atrás' : '← Back'}</button>}
               <div className={section === 'Overview' ? 'page-heading overview-heading' : (section === 'Clients' && selectedClient ? 'page-heading coach-profile-page-title' : 'page-heading')}>
                 <div>
                   <div className="eyebrow">
@@ -1778,7 +1782,7 @@ function App() {
                         </div>
                         <button
                           className="arrow-button"
-                          onClick={() => setSection('Check-ins')}
+                          onClick={() => navigate('Check-ins')}
                         >
                           View all <ArrowRight size={16} />
                         </button>
