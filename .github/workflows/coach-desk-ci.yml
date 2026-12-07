@@ -66,6 +66,7 @@ jobs:
           test -s dist/index.html
           test -s dist/self-love-gym/index.html
           test -s dist/auth-staging/index.html
+          test -s dist/auth-staging/jwt-verifier.js
           test -s dist/apps/self-love-gym/index.html
           test -d dist/apps/self-love-gym/assets
           test -s dist/workout/index.html
@@ -90,6 +91,7 @@ jobs:
           node qa/qa-auth-identity-bridge.mjs
           node qa/qa-coach-auth-bridge.mjs
           node qa/qa-neon-auth-staging-page.mjs
+          node --test qa/qa-neon-jwt-verifier.test.mjs
           node qa/qa-better-eating.mjs
           node qa/billing-regression.mjs
           node qa/qa-coach-email.mjs
