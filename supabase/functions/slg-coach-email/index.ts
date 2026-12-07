@@ -261,6 +261,9 @@ Deno.serve(async(req:Request)=>{
       const signature=String(profile.signature??"").slice(0,1000);
       const subject=String(item.title??"").replace(/[\\r\\n]/g," ").slice(0,120);
       const message=String(item.details??"").slice(0,20000);
+      const videoLink=String(item.videoLink??"").trim();
+      if(videoLink){let parsed:URL;try{parsed=new URL(videoLink);}catch{return json(req,{error:"Workout video link is invalid."},400);}if(parsed.protocol!=="https:"||parsed.username||parsed.password||parsed.port||!["youtube.com","www.youtube.com","m.youtube.com","youtu.be"].includes(parsed.hostname.toLowerCase()))return json(req,{error:"Use a valid HTTPS YouTube link for the full workout."},400);}
+      const deliveryMessage=videoLink?message+"\\n\\nFull workout video: "+videoLink:message;
       if(!subject||!message) return json(req,{error:"Workout is empty."},400);
       const media=Array.isArray(item.media)?item.media:[];
       if(media.length) {
@@ -292,11 +295,11 @@ Deno.serve(async(req:Request)=>{
       const attachments:any[]=[];
       const escape=(value:string)=>value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
       const color=/^#[0-9a-f]{6}$/i.test(profile.brandColor??"")?profile.brandColor:"#222222";
-      const html='<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto"><h2 style="color:'+escape(color)+'">'+escape(brand)+'</h2><h3>'+escape(subject)+'</h3><p style="white-space:pre-wrap">'+escape(message)+'</p>'+renderYoutubeLinks(message,es?"es":"en")+'<p style="white-space:pre-wrap">'+escape(signature)+'</p></div>';
+      const html='<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto"><h2 style="color:'+escape(color)+'">'+escape(brand)+'</h2><h3>'+escape(subject)+'</h3><p style="white-space:pre-wrap">'+escape(deliveryMessage)+'</p>'+renderYoutubeLinks(message,es?"es":"en")+'<p style="white-space:pre-wrap">'+escape(signature)+'</p></div>';
       let sent=0;
       for(const email of emails){
         const idem=await digest("workout:"+user.id+":"+workoutId+":"+email);
-        const payload:any={from:brand+" <hello@thelaunchera.com>",to:[email],subject,text:message+"\\n\\n"+signature,html,...(user.email_confirmed_at&&validEmail(String(user.email??""))?{reply_to:user.email}:{})};
+        const payload:any={from:brand+" <hello@thelaunchera.com>",to:[email],subject,text:deliveryMessage+"\\n\\n"+signature,html,...(user.email_confirmed_at&&validEmail(String(user.email??""))?{reply_to:user.email}:{})};
         if(attachments.length) payload.attachments=attachments;
         const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":idem},body:JSON.stringify(payload)});
         if(!response.ok) {
