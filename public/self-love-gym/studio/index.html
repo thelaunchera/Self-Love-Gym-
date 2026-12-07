@@ -583,7 +583,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <main class="workspace">
 <div class="topbar"><button type="button" class="menu-toggle" id="menu-toggle" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">☰</button><div><div class="eyebrow" style="color:#a05b76">SELF LOVE GYM / ADMIN</div><h1 id="page-title">Your <em>overview.</em></h1></div>
 <div class="top-actions"><span class="date" id="current-date"></span><div class="studio-language" role="group" aria-label="Language"><button type="button" data-studio-language="en" aria-pressed="true">EN</button><button type="button" data-studio-language="es" aria-pressed="false">ES</button></div><button type="button" class="btn small ghost" id="refresh" aria-label="Refresh Studio data"><span aria-hidden="true">↻</span> Refresh</button><button type="button" class="btn small ghost" id="mobile-logout" style="display:none">Exit</button></div></div>
-<div id="workspace-alert" class="status" role="alert"></div><div id="push-diagnostic" hidden><h3 class="studio-push-title">Push Notifications</h3><div class="studio-push-actions"><button type="button" class="btn pink" id="push-diagnostic-button">Check connection</button><button type="button" class="btn pink" id="push-enable" aria-label="Enable push notifications" title="Enable push notifications"><span>Enable Push Notifications</span></button> <button type="button" class="btn" id="push-test">Send Test Notification</button> <button type="button" class="btn" id="push-disable">Disable Push Notifications</button></div><p id="push-diagnostic-status" role="status"></p></div>
+<div style="padding:8px 0"><button type="button" class="btn small ghost" id="studio-back" style="min-height:44px" disabled>← Back</button></div><div id="workspace-alert" class="status" role="alert"></div><div id="push-diagnostic" hidden><h3 class="studio-push-title">Push Notifications</h3><div class="studio-push-actions"><button type="button" class="btn pink" id="push-diagnostic-button">Check connection</button><button type="button" class="btn pink" id="push-enable" aria-label="Enable push notifications" title="Enable push notifications"><span>Enable Push Notifications</span></button> <button type="button" class="btn" id="push-test">Send Test Notification</button> <button type="button" class="btn" id="push-disable">Disable Push Notifications</button></div><p id="push-diagnostic-status" role="status"></p></div>
 <section id="page-overview">
 <div class="metrics">
 <div class="metric"><strong id="metric-new">—</strong><span>NEW INQUIRIES</span></div>
@@ -800,7 +800,7 @@ function applyStudioLanguage(root=document.body){
 function setStudioLanguage(language){
  studioLang=language==="es"?"es":"en";
  try{localStorage.setItem("slg-studio-language",studioLang)}catch{}
- applyStudioLanguage();renderList();renderDetail();
+ applyStudioLanguage();syncStudioBack();renderList();renderDetail();
  if(currentPage==="payments")loadCoachPayments();
  if(currentPage==="analytics")loadAnalytics();
  if(currentPage==="freebies")loadFreebies();
@@ -816,7 +816,10 @@ function rememberStudioPage(){const k=studioResumeKey();if(k)try{localStorage.se
 function recoverStudioPage(){try{const v=JSON.parse(localStorage.getItem(studioResumeKey())||'null');return v&&Date.now()-v.at>=0&&Date.now()-v.at<900000&&['overview','inquiries','products','analytics','freebies','notifications','editorial'].includes(v.page)?v.page:'overview'}catch{return 'overview'}}
 window.addEventListener('pagehide',rememberStudioPage);
 document.addEventListener('visibilitychange',()=>{if(!ownerReady)return;if(document.hidden)rememberStudioPage();else{const p=recoverStudioPage();if(p!==currentPage)setPage(p)}});
-function setPage(page){if(page==="payments")page="overview";currentPage=page;rememberStudioPage();for(const p of ["overview","inquiries","products","payments","analytics","freebies","notifications","editorial"])$("page-"+p).hidden=p!==page;
+let studioTrail=[];
+function syncStudioBack(){const b=$("studio-back");b.textContent=studioLang==="es"?"← Atrás":"← Back";b.disabled=!studioTrail.length&&currentPage==="overview";}
+$("studio-back").addEventListener("click",()=>{if(ownerReady)setPage(studioTrail.pop()||"overview",true)});
+function setPage(page,back=false){if(page==="payments")page="overview";if(!["overview","inquiries","products","analytics","freebies","notifications","editorial"].includes(page))return;if(!back&&page!==currentPage)studioTrail.push(currentPage);currentPage=page;syncStudioBack();rememberStudioPage();for(const p of ["overview","inquiries","products","payments","analytics","freebies","notifications","editorial"])$("page-"+p).hidden=p!==page;
  document.querySelectorAll("[data-page]").forEach(b=>b.setAttribute("aria-current",b.dataset.page===page?"page":"false"));
  const headings=studioLang==="es"?{editorial:"Tu <em>calendario.</em>",overview:"Tu <em>resumen.</em>",inquiries:"Tus <em>consultas.</em>",products:"Productos <em>y enlaces.</em>",payments:"Pagos de <em>coaches.</em>",analytics:"Tus <em>estadísticas.</em>",freebies:"Solicitudes <em>gratuitas.</em>",notifications:"Tus <em>notificaciones.</em>"}:{editorial:"Your <em>calendar.</em>",overview:"Your <em>overview.</em>",inquiries:"Your <em>inquiries.</em>",products:"Products <em>& links.</em>",analytics:"Your <em>analytics.</em>",freebies:"Freebie <em>orders.</em>",payments:"Coach <em>payments.</em>",notifications:"Your <em>notifications.</em>"};
  $("page-title").innerHTML=headings[page];if(page==="inquiries")renderList();if(page==="payments")loadCoachPayments();if(page==="editorial")loadEditorial();if(page==="analytics")loadAnalytics();if(page==="freebies")loadFreebies();if(page==="notifications")loadNotifications();
@@ -994,7 +997,7 @@ async function verifyOwner(){
  activeUser=who.user;ownerReady=true;try{localStorage.setItem("slgAnalyticsOptOut","1")}catch{} $("push-diagnostic").hidden=who.user.id!=="0892001d-f30b-4a6c-977c-53491e45eda5"; $("push-diagnostic-status").textContent="";
  $("signin").hidden=true;$("app").hidden=false;
  $("admin-email").textContent=who.user.email||"";$("current-date").textContent=new Intl.DateTimeFormat("en-US",{month:"long",day:"numeric",timeZone:"America/New_York"}).format(new Date());
- setPage(recoverStudioPage());await refresh();return true;
+ studioTrail=[];setPage(recoverStudioPage(),true);await refresh();return true;
 }
 $("login-form").addEventListener("submit",async e=>{
  e.preventDefault();setError("login-error","");$("login-submit").disabled=true;
@@ -1007,7 +1010,7 @@ $("login-form").addEventListener("submit",async e=>{
  }catch(err){setError("login-error",err.message||"Sign-in unavailable.")}
  finally{$("login-submit").disabled=false;$("login-password").value=""}
 });
-async function signOut(){try{localStorage.removeItem(studioResumeKey())}catch{}await client.auth.signOut();ownerReady=false;editorialCache=null;editorialAt=0;editorialRun++;$("editorial-list").replaceChildren();rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
+async function signOut(){try{localStorage.removeItem(studioResumeKey())}catch{}await client.auth.signOut();ownerReady=false;studioTrail=[];editorialCache=null;editorialAt=0;editorialRun++;$("editorial-list").replaceChildren();rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
 $("signout").addEventListener("click",signOut);$("mobile-logout").addEventListener("click",signOut);
 $("refresh").addEventListener("click",refresh);$("view-all").addEventListener("click",()=>setPage("inquiries"));
 $("filter-search").addEventListener("input",renderList);$("filter-status").addEventListener("change",renderList);

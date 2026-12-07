@@ -554,7 +554,8 @@ body{background:var(--canvas);color:var(--ink)}
 .faq-section summary{min-height:44px;cursor:pointer}.contact-dialog input,.contact-dialog textarea{font-size:16px}.demo-controls button{min-width:44px;min-height:44px}
 @media(max-width:760px){.hero .actions .btn{font-size:12px;min-height:48px}.header .lang button{padding-inline:8px}.header .logo{white-space:normal;line-height:1.1}.header .logo span{min-width:0}.app-heading{margin-top:28px}.feature-content .summary{line-height:1.65}.demo-controls button{min-width:44px;min-height:44px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn{transition:none}}
-</style></head>
+</style><style>.landing-back-row{max-width:1440px;margin:0 auto;padding:0 clamp(16px,4vw,48px);display:flex;align-items:center}.landing-back-row .landing-back{display:inline-flex;align-items:center;min-height:44px;padding:0 4px;border:0;border-radius:0;background:transparent;color:#454545;font:inherit;font-size:13px;font-weight:500;text-decoration:none;box-shadow:none;letter-spacing:.02em}.landing-back-row .landing-back:hover{text-decoration:underline}.landing-back-row .landing-back:focus-visible{outline:2px solid currentColor;outline-offset:2px}</style>
+</head>
 <body>
 <a class="skip" href="#main" data-en="Skip to content" data-es="Ir al contenido">Skip to content</a>
 <header class="header"><div class="shell header-inner">
@@ -568,6 +569,8 @@ body{background:var(--canvas);color:var(--ink)}
 <button class="cart-trigger" id="cart-open" type="button" aria-label="Open shopping cart"><span data-en="CART" data-es="CARRITO">CART</span><span id="cart-count">0</span></button>
 <div class="lang" aria-label="Language"><button type="button" data-language="en" aria-pressed="true">EN</button><button type="button" data-language="es" aria-pressed="false">ES</button></div>
 </nav></div></header>
+<div class="landing-back-row"><a class="landing-back" id="landing-back" href="#top" data-en="← Back" data-es="← Atrás">← Back</a></div>
+<script>(()=>{const link=document.getElementById('landing-back');link.addEventListener('click',e=>{e.preventDefault();let same=false;try{const ref=new URL(document.referrer);same=ref.origin===location.origin&&ref.pathname.startsWith('/self-love-gym/')&&ref.pathname!==location.pathname}catch{}if(same&&history.length>1){history.back();return}window.scrollTo({top:0,behavior:'instant'});});})()</script>
 <main id="main">
 <section class="hero" id="top">
 <div class="hero-image"><img src="/self-love-gym/photos/hero-2026.jpeg" alt="Women training together in a fitness studio" loading="eager" fetchpriority="high" decoding="async"></div>
