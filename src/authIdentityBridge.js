@@ -34,6 +34,6 @@ export function resolveLegacyUserId(neonAuthUserId, mappings) {
 export function verifyOtpFixture(fixture, candidate, now) {
   if (fixture.consumed) return 'already_used';
   if (!Number.isFinite(now) || now < fixture.issuedAt || now >= fixture.expiresAt) return 'expired';
-  if (!/^\\d{6,8}$/.test(fixture.code) || !/^\\d{6,8}$/.test(candidate)) return 'invalid';
+  if (!/^\d{6,8}$/.test(fixture.code) || !/^\d{6,8}$/.test(candidate)) return 'invalid';
   return candidate === fixture.code ? 'verified' : 'invalid';
 }
