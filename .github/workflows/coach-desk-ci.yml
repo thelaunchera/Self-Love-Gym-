@@ -16,6 +16,7 @@ on:
       - "qa/**"
       - "scripts/**"
       - "supabase/**"
+      - "neon/**"
       - "package.json"
       - "vite.config.ts"
       - ".github/workflows/coach-desk-ci.yml"
@@ -82,6 +83,8 @@ jobs:
           node qa/qa-workout-progress-import.mjs
           node qa/qa-legacy-workout-auth-host.mjs
           node qa/qa-free-app-auth.mjs
+          node qa/qa-auth-identity-bridge.mjs
+          node qa/qa-coach-auth-bridge.mjs
           node qa/qa-better-eating.mjs
           node qa/billing-regression.mjs
           node qa/qa-coach-email.mjs
