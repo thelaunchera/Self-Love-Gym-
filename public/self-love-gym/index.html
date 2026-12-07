@@ -909,5 +909,8 @@ contactForm.addEventListener("submit",async e=>{
 
 })();
 </script>
+<script>
+(()=>{const params=new URLSearchParams(location.search);if(params.get("auth-staging")!=="1")return;const link=document.createElement("a");link.href="/auth-staging/";link.textContent="Open isolated Neon Auth staging test";link.style.cssText="position:fixed;z-index:99999;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));padding:12px 16px;border-radius:999px;background:#ead7e7;color:#29232c;text-decoration:none;font:600 14px system-ui;box-shadow:0 5px 24px #29232c22";link.setAttribute("aria-label","Open isolated Neon Auth staging test");document.body.append(link)})();
+</script>
 </body>
 </html>
