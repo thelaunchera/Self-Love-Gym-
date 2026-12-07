@@ -4,6 +4,8 @@ const fn=readFileSync('neon/functions/coach-auth-bridge/index.js','utf8');
 const doc=readFileSync('neon/functions/coach-auth-bridge/README.md','utf8');
 assert(fn.includes('createRemoteJWKSet') && fn.includes('jwtVerify'), 'JWT signature must be verified against Neon Auth JWKS');
 assert(fn.includes("algorithms:['EdDSA']") && fn.includes('issuer'), 'JWT algorithm and issuer must be pinned');
+assert(fn.includes('audience: STAGING_ISSUER') && fn.includes("requiredClaims: ['iss','aud','sub','iat','exp']"), 'Real staging audience and mandatory JWT claims must be pinned');
+assert(fn.includes('issuer !== STAGING_ISSUER'), 'Reject non-staging runtime issuer');
 assert(fn.includes('maxTokenAge') && fn.includes('payload.sub'), 'JWT age and subject must be validated');
 assert(fn.includes('mapping_status') && fn.includes("!== 'verified'"), 'Unverified identity mappings must be denied');
 assert(fn.includes('emailVerified') && fn.includes('app_admins') && fn.includes('coach_subscriptions') && fn.includes('slg_billing_prices'), 'Existing Coach Desk admin and paid entitlement checks must be enforced');
