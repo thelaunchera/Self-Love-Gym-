@@ -22,6 +22,7 @@ alter table public.slg_coach_media_requests add constraint slg_coach_media_reque
   )
  )
 );
+alter table public.slg_coach_media_requests drop constraint if exists slg_coach_media_r2_key_shape;
 alter table public.slg_coach_media_requests add constraint slg_coach_media_r2_key_shape
  check (r2_object_key is null or (storage_provider='r2' and r2_object_key ~ '^coaches/[0-9a-f-]{36}/media/[0-9a-f-]{36}/[0-9a-f]{64}$'));
 create unique index if not exists slg_coach_media_r2_object_key_uidx
