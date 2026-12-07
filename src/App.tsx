@@ -711,11 +711,23 @@ function App() {
 
   useEffect(() => {
     if (!account || mode !== 'account' || visitorToken) return;
-    const handle = window.setInterval(() => {
-      void visitConfirmation.list().then(setVisitStatuses).catch(() => {});
-    }, 30000);
-    return () => window.clearInterval(handle);
-  }, [account, mode, visitorToken]);
+    let stopped = false, inFlight = false;
+    const refresh = async () => {
+      if (stopped || inFlight || document.visibilityState !== 'visible') return;
+      inFlight = true;
+      try {
+        const statuses = await visitConfirmation.list();
+        if (!stopped) setVisitStatuses(statuses);
+      } catch { /* Retry while the relevant view is visible. */ }
+      finally { inFlight = false; }
+    };
+    if (!['Overview', 'Calendar', 'Clients'].includes(section)) return;
+    const visible = () => { if (document.visibilityState === 'visible') void refresh(); };
+    const handle = window.setInterval(() => void refresh(), 30000);
+    document.addEventListener('visibilitychange', visible);
+    void refresh();
+    return () => { stopped = true; window.clearInterval(handle); document.removeEventListener('visibilitychange', visible); };
+  }, [account?.userId, mode, visitorToken, section]);
 
   useEffect(() => {
     if (['Messages','Calendar'].includes(section) && account && mode === 'account') void loadCoachEmailQueue();
