@@ -5,5 +5,11 @@
   "dependencies": {
     "@neondatabase/serverless": "^1.0.2",
     "jose": "^6.1.0"
+  },
+  "scripts": {
+    "bundle": "esbuild index.js --bundle --platform=node --target=node24 --format=esm --outfile=dist/index.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
   }
 }
