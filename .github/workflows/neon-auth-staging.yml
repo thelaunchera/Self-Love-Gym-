@@ -23,3 +23,4 @@ jobs:
 
       - run: node --input-type=module --check < cloudflare/slg-api/worker.js
       - run: node --test cloudflare/slg-api/worker.test.mjs
+      - run: node qa/qa-neon-coachdesk-boundaries.mjs
