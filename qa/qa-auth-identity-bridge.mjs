@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { resolveLegacyUserId, verifyOtpFixture } from '../src/authIdentityBridge.ts';
+import { resolveLegacyUserId, verifyOtpFixture } from '../src/authIdentityBridge.js';
 
 const mappings = [
   { legacyUserId: 'f8e9a472-fcee-4505-9da3-88305499e034', neonAuthUserId: 'c5d6a1f2-2e8d-4e2c-9e67-3c3e1a8b1d10', status: 'verified' },
