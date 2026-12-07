@@ -63,13 +63,13 @@ body{font-size:15px}.top{position:sticky;top:0;z-index:10}.hero{padding:22px 0 1
 #slg-auth-overlay #slg-auth-card button:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 @media(max-width:600px){#slg-auth-overlay #slg-auth-card{border-radius:20px;max-height:calc(100dvh - 40px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}}
 </style>
-</head>
+<style>.slg-interior-back{max-width:1100px;margin:auto;padding:0 20px}.slg-interior-back a{display:inline-flex;align-items:center;min-height:44px;color:inherit;font:500 13px system-ui,sans-serif;text-decoration:none;background:none;border:0;box-shadow:none}.slg-interior-back a:focus-visible{outline:2px solid currentColor;outline-offset:2px}</style></head>
 <body>
 <div id="slg-startup" role="status" aria-live="polite"><div><img src="/self-love-gym/photos/eating-icon-2026.jpeg?v=2" alt="" style="border-radius:18px"><strong>BETTER EATING</strong><p data-slg-loading>Loading…</p><div class="slg-progress" aria-hidden="true"></div><button hidden type="button" onclick="location.reload()">Try again / Reintentar</button></div></div><script>try{if(document.documentElement.lang==="es"||localStorage.getItem("better-eating-lang")==="es")document.querySelector("[data-slg-loading]").textContent="Cargando…"}catch(e){};setTimeout(function(){var x=document.getElementById("slg-startup");if(x){x.querySelector("button").hidden=false}},15000)</script>
 <header class="top"><div class="wrap top-inner">
 <a class="brand" href="https://gym.thelaunchera.com/self-love-gym/" aria-label="Self Love Gym home"><span class="brand-name">SELF LOVE GYM<small>BETTER EATING</small></span></a>
 <div class="top-right"><span class="free-label" id="free-label" hidden>FREE TOOL</span><div class="lang"><button type="button" data-lang="en" aria-pressed="true">EN</button><button type="button" data-lang="es" aria-pressed="false">ES</button></div></div>
-</div></header>
+</div></header><div class="slg-interior-back"><a id="slgInteriorBack" href="/self-love-gym/">← Back</a></div>
 <main class="wrap">
 
 <section class="workspace" aria-label="Better Eating planner">
@@ -157,4 +157,4 @@ window.addEventListener("pagehide",rememberEating);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)rememberEating();else recoverEating()});
 })();
 </script>
-</body></html>
+<script>(()=>{const a=document.getElementById('slgInteriorBack');const sync=()=>{const es=document.documentElement.lang.startsWith('es');a.textContent=es?'← Atrás':'← Back';a.href='/self-love-gym/?lang='+(es?'es':'en')};sync();new MutationObserver(sync).observe(document.documentElement,{attributes:true,attributeFilter:['lang']})})()</script></body></html>
