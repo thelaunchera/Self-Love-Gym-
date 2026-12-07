@@ -7,6 +7,7 @@ const missing = required.filter((key) => !env(key));
 const sql = env('DATABASE_URL') ? neon(env('DATABASE_URL')) : null;
 const jwks = env('NEON_AUTH_JWKS_URL') ? createRemoteJWKSet(new URL(env('NEON_AUTH_JWKS_URL'))) : null;
 const issuer = env('NEON_AUTH_BASE_URL') ? new URL(env('NEON_AUTH_BASE_URL')).origin : '';
+const STAGING_ISSUER = 'https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech';
 const ALLOWED_ORIGINS = new Set(['https://gym.thelaunchera.com']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -67,7 +68,7 @@ export default {
     if (request.headers.get('origin') && !ALLOWED_ORIGINS.has(request.headers.get('origin'))) {
       return response(request,403,{ok:false,error:'origin_not_allowed'});
     }
-    if (missing.length || !sql || !jwks || !issuer) {
+    if (missing.length || !sql || !jwks || issuer !== STAGING_ISSUER) {
       return response(request,503,{ok:false,error:'auth_bridge_not_configured'});
     }
     const auth = request.headers.get('authorization') || '';
@@ -76,7 +77,9 @@ export default {
     let payload;
     try {
       ({ payload } = await jwtVerify(bearer[1], jwks, {
-        issuer,
+        issuer: STAGING_ISSUER,
+        audience: STAGING_ISSUER,
+        requiredClaims: ['iss','aud','sub','iat','exp'],
         algorithms:['EdDSA'],
         clockTolerance:5,
         maxTokenAge:'16m',
