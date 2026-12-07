@@ -16,18 +16,20 @@ Deno.serve(async(req:Request)=>{
  if(!approved.ok||await approved.json()!==true)return reply(req,{error:"Coach access required"},403);
  const adminHeaders={apikey:KEY,Authorization:"Bearer "+KEY,"Content-Type":"application/json"};
  const queue=PROJECT+"/rest/v1/slg_coach_media_requests";
- const max=15*1024*1024;
+ const max=3*1024*1024-4096;
+ const maxBody=Math.ceil(max/3)*4+4096;
  const reader=req.body?.getReader();
  if(!reader)return reply(req,{error:"Missing body"},400);
  const decoder=new TextDecoder(); let raw="",total=0;
- while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>Math.ceil(max/3)*4+4096){await reader.cancel();return reply(req,{error:"File too large"},413);}raw+=decoder.decode(value,{stream:true});}
+ while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>maxBody){await reader.cancel();return reply(req,{error:"File too large"},413);}raw+=decoder.decode(value,{stream:true});}
  raw+=decoder.decode();
  let data;try{data=JSON.parse(raw);}catch{return reply(req,{error:"Invalid JSON"},400);}finally{raw="";}
  if(data?.action==="upload"){
  if(Object.keys(data).some(k=>!["action","kind","file_name","mime_type","content_base64"].includes(k)))return reply(req,{error:"Unsupported field"},400);
  const {kind,file_name,mime_type,content_base64}=data;
  const allowed:Record<string,string[]>={logo:["image/png","image/jpeg","image/webp"],photo:["image/png","image/jpeg","image/webp"],video:["video/mp4","video/quicktime","video/webm"],document:["application/pdf"]};
- if(typeof kind!=="string"||!Object.hasOwn(allowed,kind)||!allowed[kind].includes(mime_type)||typeof file_name!=="string"||!file_name.trim()||file_name.length>140||/[\\/\x00-\x1f]/.test(file_name)||typeof content_base64!=="string"||content_base64.length>Math.ceil(max/3)*4)return reply(req,{error:"Invalid file"},400);
+ const fileMax=max;
+ if(typeof kind!=="string"||!Object.hasOwn(allowed,kind)||!allowed[kind].includes(mime_type)||typeof file_name!=="string"||!file_name.trim()||file_name.length>140||/[\\/\x00-\x1f]/.test(file_name)||typeof content_base64!=="string"||content_base64.length>Math.ceil(fileMax/3)*4)return reply(req,{error:"Invalid file"},400);
  // Decode bounded blocks into one preallocated buffer; avoid Uint8Array.from(string),
  // which materializes millions of temporary array entries for large uploads.
  let bytes:Uint8Array;try{
@@ -35,7 +37,7 @@ Deno.serve(async(req:Request)=>{
  if(!encodedLength||encodedLength%4!==0)throw Error("Invalid base64 length");
  const padding=content_base64.endsWith("==")?2:content_base64.endsWith("=")?1:0;
  const size=encodedLength/4*3-padding;
- if(size<1||size>max)return reply(req,{error:"File size invalid"},413);
+ if(size<1||size>fileMax)return reply(req,{error:"File size invalid"},413);
  bytes=new Uint8Array(size);
  const blockSize=65536;let offset=0;
  for(let start=0;start<encodedLength;start+=blockSize){
@@ -47,7 +49,7 @@ Deno.serve(async(req:Request)=>{
  }
  if(offset!==size)throw Error("Invalid decoded size");
  }catch{return reply(req,{error:"Invalid base64"},400);}
- if(!bytes.length||bytes.length>max)return reply(req,{error:"File size invalid"},413);
+ if(!bytes.length||bytes.length>fileMax)return reply(req,{error:"File size invalid"},413);
  const ascii=(a:number,b:number)=>String.fromCharCode(...bytes.slice(a,b));
  const valid=mime_type==="image/png"?bytes[0]===137&&ascii(1,4)==="PNG"&&bytes[4]===13&&bytes[5]===10&&bytes[6]===26&&bytes[7]===10:mime_type==="image/jpeg"?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:mime_type==="image/webp"?ascii(0,4)==="RIFF"&&ascii(8,12)==="WEBP":mime_type==="application/pdf"?ascii(0,5)==="%PDF-":mime_type==="video/webm"?bytes[0]===26&&bytes[1]===69&&bytes[2]===223&&bytes[3]===163:ascii(4,8)==="ftyp";
  if(!valid)return reply(req,{error:"File type mismatch"},400);
@@ -89,10 +91,7 @@ Deno.serve(async(req:Request)=>{
  return reply(req,{request_id:id,status:"processing",code:"DIRECT_UPLOAD_RECONCILIATION_REQUIRED"},202);
  }
  }
- const inserted=await fetch(queue,{method:"POST",headers:adminHeaders,body:JSON.stringify({id,coach_id:user.id,action:"upload",kind,file_name:file_name.trim(),mime_type,size_bytes:bytes.length,sha256,content_base64})});
- if(inserted.status===409){const duplicate=await lookup();if(duplicate)return reply(req,{request_id:duplicate.id,status:duplicate.status,duplicate:true});return reply(req,{error:"Another upload is pending"},409);}
- if(!inserted.ok)return reply(req,{code:"QUEUE_WRITE_FAILED"},503);
- return reply(req,{request_id:id,status:"pending",upload_enabled:true},202);
+ return reply(req,{error:"Private direct upload unavailable. Use a workout video link or a smaller file.",code:"DIRECT_UPLOAD_REQUIRED"},503);
  }
  if(data?.action==="upload_status"){
  if(Object.keys(data).some(k=>!["action","request_id"].includes(k))||typeof data.request_id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.request_id))return reply(req,{error:"Invalid request"},400);
