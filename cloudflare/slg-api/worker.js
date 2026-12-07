@@ -1,6 +1,11 @@
 const origin="https://gym.thelaunchera.com";
-async function sql(env,query,params=[]){
+function productionDatabase(env){
  const u=new URL(env.DATABASE_URL);
+ if(!["postgres:","postgresql:"].includes(u.protocol)||u.hostname.replace("-pooler.",".")!=="ep-soft-rice-beei6dq0.c-9.us-east-2.aws.neon.tech"||!u.username||!u.password)throw Error("Database environment unavailable");
+ return u;
+}
+async function sql(env,query,params=[]){
+ const u=productionDatabase(env);
  const r=await fetch("https://"+u.hostname.replace("-pooler.","." )+"/sql",{method:"POST",headers:{"Content-Type":"application/json","Neon-Connection-String":env.DATABASE_URL,"Neon-Raw-Text-Output":"false","Neon-Array-Mode":"false"},body:JSON.stringify({query,params})});
  if(!r.ok) throw Error("database "+r.status);
  return (await r.json()).rows;
@@ -9,12 +14,14 @@ export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
  const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"content-type, apikey, authorization","Cache-Control":"no-store","Vary":"Origin"};
  const json=(body,status=200)=>Response.json(body,{status,headers});
- if(path==="/"&&req.method==="GET")return json({service:"Self Love Gym API",version:"1.1.0"});
+ if(path==="/"&&req.method==="GET")return json({service:"Self Love Gym API",version:"1.1.1"});
  if(path!=="/freebies")return json({error:"Not found"},404);
  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
  if(req.method!=="POST")return json({error:"Method not allowed"},405);
  try{
+ productionDatabase(env);
+ if(!env.RESEND_API_KEY)return json({error:"Delivery unavailable"},503);
  const raw=await req.text();if(raw.length>4096)return json({error:"Request too large"},413);
  const body=JSON.parse(raw);
  if(body.website)return json({ok:true});
@@ -37,6 +44,7 @@ export default {async fetch(req,env){
   const html=sticker?'<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;background:#fff5f8;color:#20171d;border-radius:18px">'+brand+'<h1 style="color:#a04c70">'+(locale==="es"?"¡Tu Pink Sticker Collection está aquí!":"Your Pink Sticker Collection is here!")+'</h1><p>'+(locale==="es"?"Gracias por solicitarla. Abre tu colección para descargar tus 12 stickers PNG originales. Conservan su fondo transparente.":"Thanks for requesting the collection. Open your collection to download your 12 original PNG stickers. Their transparent backgrounds are preserved.")+'</p><div style="padding:12px;background:#fff;border-radius:12px">'+stickerLinks+'</div><p>'+(locale==="es"?"Guarda este correo para volver a descargar tus stickers cuando quieras.":"Save this email so you can download your stickers again whenever you like.")+'</p><p>With love,<br>Self Love Gym</p></div>':'<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;background:#fff9f7;color:#20171d;border-radius:18px">'+brand+photoBlock+(meal?'<h1>'+(locale==="es"?"Tu planificador gratuito":"Your free meal planner")+'</h1><p>'+(locale==="es"?"Organiza tus comidas a tu ritmo. Guarda este correo para volver cuando quieras.":"Plan meals at your own pace. Save this email to return anytime.")+'</p><a style="display:inline-block;background:#751d42;color:white;padding:14px 22px;border-radius:999px;text-decoration:none" href="'+appUrl+'">'+(locale==="es"?"ABRIR BETTER EATING":"OPEN BETTER EATING")+'</a>':(locale==="es"?'<h1>Tu próximo entrenamiento empieza aquí.</h1><p>Gracias por solicitar tu acceso gratuito. Ya puedes abrir la Free Workout App y comenzar a tu ritmo.</p><a style="display:inline-block;background:#751d42;color:white;padding:14px 22px;border-radius:999px;text-decoration:none" href="'+appUrl+'">ABRIR FREE WORKOUT APP</a><p>Guarda este correo para volver cuando quieras.</p><p>Con cariño,<br>Self Love Gym</p>':'<h1>Your next workout starts here.</h1><p>Thanks for requesting free access. You can now open the Free Workout App and get started at your own pace.</p><a style="display:inline-block;background:#751d42;color:white;padding:14px 22px;border-radius:999px;text-decoration:none" href="'+appUrl+'">OPEN FREE WORKOUT APP</a><p>Save this email so you can come back anytime.</p><p>With love,<br>Self Love Gym</p>'))+'</div>';
   const emailText=sticker?(locale==="es"?"Tu colección Pink Sticker Collection está lista: "+collectionUrl:"Your Pink Sticker Collection is ready: "+collectionUrl):meal?(locale==="es"?"Tu planificador Better Eating gratuito está listo: "+appUrl:"Your free Better Eating planner is ready: "+appUrl):(locale==="es"?"Tu acceso gratuito a Free Workout App está listo: "+appUrl:"Your free Workout App access is ready: "+appUrl);
 
+ productionDatabase(env);
  const sent=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json","Idempotency-Key":"slg-freebie-"+id},body:JSON.stringify({from:"Self Love Gym <hello@thelaunchera.com>",to:[email],reply_to:"hello@thelaunchera.com",subject,html,text:emailText})});
  if(!sent.ok)throw Error("resend "+sent.status);
  const receipt=await sent.json();if(!receipt.id)throw Error("Missing receipt");
