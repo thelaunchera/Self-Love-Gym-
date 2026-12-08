@@ -1,5 +1,12 @@
 name: Coach private media controlled deployment
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/coach-media-controlled-deploy.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/coach-media-controlled-deploy.yml'
   workflow_dispatch:
     inputs:
       deploy:
@@ -13,7 +20,6 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preflight:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -30,6 +36,7 @@ jobs:
       - run: npx --yes tsx --test transport.test.mjs
       - run: npx wrangler deploy --dry-run --outdir dist
       - name: Verify existing Cloudflare resources
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -40,12 +47,12 @@ jobs:
           npx wrangler r2 bucket info slg-coach-media >/dev/null
           npx wrangler deployments list --name slg-coach-media >/dev/null
       - name: Publish gated Worker without changing existing routes or secrets
-        if: inputs.deploy
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           grep -Fx 'SLG_MEDIA_ENABLED = "false"' wrangler.toml
-          npx wrangler deploy --keep-vars
+          npx wrangler deploy --keep-vars --var SLG_MEDIA_ENABLED:false
           npx wrangler deployments list --name slg-coach-media
