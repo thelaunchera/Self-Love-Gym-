@@ -680,7 +680,7 @@ function LegacyCoachApp() {
         setAccount(user);
         const owner = await ownerAccess.isOwner();
         setIsOwner(owner);
-        if (owner) setInvites(await ownerAccess.listInvites());
+        if (owner && !neonLoginEnabled) setInvites(await ownerAccess.listInvites());
         setWorkspace(withDefaults(result.data as Workspace));
         setMode('account');
         try { setVisitStatuses(await visitConfirmation.list()); } catch { setVisitStatuses([]); }
@@ -1467,15 +1467,15 @@ function LegacyCoachApp() {
           </div>
           <p style={{ fontWeight: 700, marginBottom: 8 }}>{creatingAccount ? (language === 'es' ? 'CREAR TU CUENTA' : 'CREATE YOUR ACCOUNT') : (language === 'es' ? 'ENTRAR A TU CUENTA' : 'SIGN IN')}</p>
           <form onSubmit={event => { event.preventDefault(); void signIn(); }} style={{ display: 'grid', gap: 12, textAlign: 'left' }}>
-            <label>{language === 'es' ? 'Correo electrónico' : 'Email'}<input type="email" autoComplete="email" required value={loginEmail} onChange={event => setLoginEmail(event.target.value)} style={{ width: '100%', padding: 12 }} /></label>
+            <label>{language === 'es' ? 'Correo electrónico' : 'Email'}<input type="email" autoComplete="email" required value={loginEmail} disabled={neonLoginEnabled && otpSent} onChange={event => setLoginEmail(event.target.value)} style={{ width: '100%', padding: 12 }} /></label>
             {neonLoginEnabled ? (otpSent && <label>{language==='es'?'Código de verificación':'Verification code'}<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,8}" required value={loginPassword} onChange={event=>setLoginPassword(event.target.value)}/></label>) : <label>{language === 'es' ? 'Contraseña' : 'Password'}<input type="password" autoComplete={creatingAccount ? 'new-password' : 'current-password'} minLength={6} required value={loginPassword} onChange={event => setLoginPassword(event.target.value)} style={{ width: '100%', padding: 12 }} /></label>}
           <button type="submit" className="primary-button" disabled={!ready} style={{ width: '100%', justifyContent: 'center', padding: 15 }}>
-            <LogIn size={18} /> {ready ? (creatingAccount ? (language === 'es' ? 'Crear cuenta' : 'Create account') : (language === 'es' ? 'Iniciar sesión' : 'Sign in')) : (language === 'es' ? 'Cargando…' : 'Loading…')}
+            <LogIn size={18} /> {neonLoginEnabled ? (otpSent ? (language==='es'?'Verificar código':'Verify code') : (language==='es'?'Enviar código':'Send one-time code')) : ready ? (creatingAccount ? (language === 'es' ? 'Crear cuenta' : 'Create account') : (language === 'es' ? 'Iniciar sesión' : 'Sign in')) : (language === 'es' ? 'Cargando…' : 'Loading…')}
           </button>
           </form>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, margin: '16px 0 24px' }}>
-            <button type="button" className="primary-button" onClick={() => { setCreatingAccount(true); setErrorMessage(''); setAuthNotice(''); }} style={{ width: '100%', justifyContent: 'center', padding: 14, background: creatingAccount ? undefined : '#f1ddf4', color: creatingAccount ? undefined : '#24172c' }}>{language === 'es' ? 'Crear una cuenta nueva' : 'Create account'}</button>
-            <button type="button" className="text-action" onClick={() => { setCreatingAccount(false); setErrorMessage(''); setAuthNotice(''); }} style={{ width: '100%', padding: 12 }}>{language === 'es' ? 'Ya tengo una cuenta · Iniciar sesión' : 'I already have an account · Sign in'}</button>
+            <button type="button" className="primary-button" onClick={() => { setCreatingAccount(true); setOtpSent(false); setLoginPassword(''); setErrorMessage(''); setAuthNotice(''); }} style={{ width: '100%', justifyContent: 'center', padding: 14, background: creatingAccount ? undefined : '#f1ddf4', color: creatingAccount ? undefined : '#24172c' }}>{language === 'es' ? 'Crear una cuenta nueva' : 'Create account'}</button>
+            <button type="button" className="text-action" onClick={() => { setCreatingAccount(false); setOtpSent(false); setLoginPassword(''); setErrorMessage(''); setAuthNotice(''); }} style={{ width: '100%', padding: 12 }}>{language === 'es' ? 'Ya tengo una cuenta · Iniciar sesión' : 'I already have an account · Sign in'}</button>
           </div>
           {!creatingAccount && <button type="button" className="text-action" onClick={async () => {
             setErrorMessage('');
