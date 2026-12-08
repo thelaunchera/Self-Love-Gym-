@@ -57,9 +57,16 @@ jobs:
           const d=process.env.STAGING_DATABASE_URL;
           const existing=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/settings.json')).result.bindings.some(b=>b.name==='STAGING_DATABASE_URL'&&b.type==='secret_text');
           if(d){
-            const u=new URL(d);
-            if(!['postgres:','postgresql:'].includes(u.protocol)||u.hostname.replace('-pooler.','.')!=='ep-sweet-dream-be6npets.c-9.us-east-2.aws.neon.tech'||!u.username||!u.password)throw Error('Staging database host mismatch');
-            bindings.push({name:'STAGING_DATABASE_URL',type:'secret_text',text:d});
+            const matches=d.trim().match(/postgres(?:ql)?:\/\/[^\s'"\x60]+/g)||[];
+            if(matches.length!==1)throw Error('Expected exactly one PostgreSQL connection URI in staging secret');
+            let u;
+            try{u=new URL(matches[0]);}catch{throw Error('Malformed staging connection URI');}
+            if(!['postgres:','postgresql:'].includes(u.protocol)||!u.username||!u.password||u.hash)throw Error('Invalid staging connection credentials or protocol');
+            if(u.hostname.replace('-pooler.','.')!=='ep-sweet-dream-be6npets.c-9.us-east-2.aws.neon.tech')throw Error('Staging database host mismatch after normalization; refusing deployment');
+            u.hostname=u.hostname.replace('-pooler.','.');
+            if(u.pathname!=='/neondb')throw Error('Unexpected staging database name');
+            console.log('Validated normalized rehearsal connection URI without revealing credentials');
+            bindings.push({name:'STAGING_DATABASE_URL',type:'secret_text',text:u.href});
           } else if(existing) bindings.push({name:'STAGING_DATABASE_URL',type:'inherit'});
           else throw Error('No existing staging database binding or repository staging secret');
           fs.writeFileSync(process.env.RUNNER_TEMP+'/metadata.json',JSON.stringify({main_module:'worker.mjs',compatibility_date:'2026-12-08',bindings}),{mode:0o600});
