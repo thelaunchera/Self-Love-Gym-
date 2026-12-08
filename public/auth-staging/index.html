@@ -33,6 +33,7 @@ small{display:block;color:var(--muted);margin-top:18px}a{color:inherit}
 <script type="module">
 import {checkJwtLocally} from './jwt-verifier.js';
 const AUTH='https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth';
+const BRIDGE='https://br-young-shape-betnktlh-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech/';
 const emailForm=document.querySelector('#emailForm'),codeStep=document.querySelector('#codeStep');
 const email=document.querySelector('#email'),otp=document.querySelector('#otp'),status=document.querySelector('#status');
 const send=document.querySelector('#send'),verify=document.querySelector('#verify'),existing=document.querySelector('#existing');
@@ -62,7 +63,15 @@ async function inspectSession(){
  let verdict='';
  try {
   const checked=await checkJwtLocally(jwt,data.user.id,AUTH);
-  verdict='JWT SIGNATURE VERIFIED against Neon staging JWKS. Issuer, subject, issued-at and expiry valid. Token audience: '+checked.audience+'. JWT expiry: '+checked.expires+'. Worker audience authorization is a separate outstanding check.';
+  verdict='JWT SIGNATURE VERIFIED against Neon staging JWKS. Issuer, subject, issued-at and expiry valid. Token audience: '+checked.audience+'. JWT expiry: '+checked.expires+'. ';
+  const result=await fetch(BRIDGE,{method:'POST',headers:{Authorization:'Bearer '+jwt},credentials:'omit',cache:'no-store',redirect:'error'});
+  const body=await result.json();
+  if(result.ok&&body.ok===true&&body.canAccessCoachDesk===true){
+   verdict+=' SERVER AUTHORIZATION PASSED. Role: '+(body.isAdmin===true?'admin':'coach')+'.';
+  }else{
+   const allowed=['identity_mapping_not_found','identity_mapping_not_verified','identity_mapping_invalid','coach_access_not_active','auth_bridge_not_configured','auth_bridge_verification_unavailable','unauthorized','invalid_subject'];
+   verdict+=' SERVER ACCESS NOT CERTIFIED ('+result.status+'): '+(allowed.includes(body.error)?body.error:'unexpected response')+'.';
+  }
  } catch(jwtError) {
   verdict='JWT NOT CERTIFIED: '+(jwtError instanceof Error?jwtError.message:'verification failed')+'.';
  }
