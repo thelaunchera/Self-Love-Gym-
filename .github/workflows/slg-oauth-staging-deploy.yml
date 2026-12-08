@@ -31,45 +31,44 @@ jobs:
           node --test cloudflare/slg-api/stripe-oauth-neon.test.mjs
           node qa/billing-regression.mjs
           node qa/qa-cloudflare-worker-mocked.mjs
-      - name: Validate and provision only the dedicated staging script
+      - name: Certify deployed staging Worker database connectivity
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           export CLOUDFLARE_ACCOUNT_ID="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
           [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]
           test -n "$CLOUDFLARE_API_TOKEN"
           test "$WORKER_NAME" = slg-api-oauth-staging
           base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers"
           auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
-          curl -fsS -H "$auth" "$base/scripts" > "$RUNNER_TEMP/scripts.json"
-          jq -e '.success and (.result|type=="array")' "$RUNNER_TEMP/scripts.json" >/dev/null
-          jq -e '.result|any(.id=="slg-api")' "$RUNNER_TEMP/scripts.json" >/dev/null
-          if jq -e --arg n "$WORKER_NAME" '.result|any(.id==$n)' "$RUNNER_TEMP/scripts.json" >/dev/null; then
-            echo "::error::Dedicated staging Worker already exists; inspect before any update."
-            exit 1
-          fi
+          curl -fsS -H "$auth" "$base/scripts/$WORKER_NAME/settings" > "$RUNNER_TEMP/settings.json"
+          jq -e '.success and (.result.bindings|type=="array") and (.result.bindings|all((.name=="STAGING_DATABASE_URL" and .type=="secret_text") or (.name=="STAGING_HEALTH_KEY" and .type=="secret_text") or ((.name=="ENABLE_STAGING_SESSION" or .name=="STRIPE_APPS_OAUTH_ENABLED" or .name=="STRIPE_APPS_LIVE_ENABLED") and .type=="plain_text" and .text=="false")))' "$RUNNER_TEMP/settings.json" >/dev/null
           curl -fsS -H "$auth" "$base/subdomain" > "$RUNNER_TEMP/subdomain.json"
           subdomain=$(jq -er '.result.subdomain|select(test("^[a-z0-9-]+$"))' "$RUNNER_TEMP/subdomain.json")
-          # No production bindings, no inheritance. Database secret optional at bootstrap.
+          url="https://$WORKER_NAME.$subdomain.workers.dev"
+          export STAGING_HEALTH_KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$STAGING_HEALTH_KEY"
+          trap 'rm -f "$RUNNER_TEMP/metadata.json" "$RUNNER_TEMP/settings.json"' EXIT
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           const bindings=['ENABLE_STAGING_SESSION','STRIPE_APPS_OAUTH_ENABLED','STRIPE_APPS_LIVE_ENABLED'].map(name=>({name,type:'plain_text',text:'false'}));
+          bindings.push({name:'STAGING_HEALTH_KEY',type:'secret_text',text:process.env.STAGING_HEALTH_KEY});
           const d=process.env.STAGING_DATABASE_URL;
+          const existing=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/settings.json')).result.bindings.some(b=>b.name==='STAGING_DATABASE_URL'&&b.type==='secret_text');
           if(d){
             const u=new URL(d);
             if(!['postgres:','postgresql:'].includes(u.protocol)||u.hostname.replace('-pooler.','.')!=='ep-sweet-dream-be6npets.c-9.us-east-2.aws.neon.tech'||!u.username||!u.password)throw Error('Staging database host mismatch');
             bindings.push({name:'STAGING_DATABASE_URL',type:'secret_text',text:d});
-          }
+          } else if(existing) bindings.push({name:'STAGING_DATABASE_URL',type:'inherit'});
+          else throw Error('No existing staging database binding or repository staging secret');
           fs.writeFileSync(process.env.RUNNER_TEMP+'/metadata.json',JSON.stringify({main_module:'worker.mjs',compatibility_date:'2026-12-08',bindings}),{mode:0o600});
           JS
-          trap 'rm -f "$RUNNER_TEMP/metadata.json"' EXIT
-          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --format=esm --platform=browser --outfile="$RUNNER_TEMP/worker.mjs"
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/staging-entry.mjs --bundle --format=esm --platform=browser --outfile="$RUNNER_TEMP/worker.mjs"
           curl -fsS -X PUT -H "$auth" -F "metadata=@$RUNNER_TEMP/metadata.json;type=application/json" -F "worker.mjs=@$RUNNER_TEMP/worker.mjs;type=application/javascript+module" "$base/scripts/$WORKER_NAME" | jq -e '.success' >/dev/null
-          curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d '{"enabled":true}' "$base/scripts/$WORKER_NAME/subdomain" | jq -e '.success' >/dev/null
-          url="https://$WORKER_NAME.$subdomain.workers.dev"
-          curl --retry 5 --retry-all-errors --retry-delay 3 -fsS "$url/" | jq -e '.service=="Self Love Gym API"' >/dev/null
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/stripe/oauth/callback")" = 503
-          echo "Staging Worker: $WORKER_NAME" >> "$GITHUB_STEP_SUMMARY"
-          echo "Staging URL: $url" >> "$GITHUB_STEP_SUMMARY"
-          echo "OAuth and live mode disabled. No production bindings inherited." >> "$GITHUB_STEP_SUMMARY"
-          if [[ -n "$STAGING_DATABASE_URL" ]]; then echo "Staging DB binding configured; connectivity not yet certified." >> "$GITHUB_STEP_SUMMARY"; else echo "Staging DB binding not configured; bootstrap only." >> "$GITHUB_STEP_SUMMARY"; fi
+          test "$(curl -sS -X POST -o /dev/null -w '%{http_code}' "$url/internal/staging-neon-health")" = 404
+          curl --retry 5 --retry-all-errors --retry-delay 3 -fsS -X POST -H "Authorization: Bearer $STAGING_HEALTH_KEY" "$url/internal/staging-neon-health" | jq -e '.ok==true' >/dev/null
+          echo "CERTIFIED: deployed staging Worker queried Neon staging and all three OAuth/identity tables." 
+          echo "CERTIFIED: deployed staging Worker queried Neon staging and all three OAuth/identity tables." >> "$GITHUB_STEP_SUMMARY"
+          echo "OAuth remains disabled; no Stripe requests or data mutations." >> "$GITHUB_STEP_SUMMARY"
