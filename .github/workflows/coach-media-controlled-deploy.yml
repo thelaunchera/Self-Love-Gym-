@@ -66,9 +66,19 @@ jobs:
             exit 1
           fi
           rm -f "$RUNNER_TEMP/cf-media-probe.json"
-          npx wrangler deployments list --name slg-coach-media >/dev/null
+          worker_status=$(curl -sS -o "$RUNNER_TEMP/cf-worker-probe.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/workers/scripts/slg-coach-media")
+          if [[ "$worker_status" == 200 ]] && jq -e '.success == true' "$RUNNER_TEMP/cf-worker-probe.json" >/dev/null; then
+            echo "Existing slg-coach-media Worker found; controlled update is possible."
+          elif [[ "$worker_status" == 404 ]]; then
+            echo "slg-coach-media Worker is not deployed yet; first deployment will create it."
+          else
+            jq -r '.errors[]? | "Cloudflare error code: \\(.code)"' "$RUNNER_TEMP/cf-worker-probe.json"
+            echo "::error::Cannot verify Worker deployment state (HTTP $worker_status)"
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/cf-media-probe.json" "$RUNNER_TEMP/cf-worker-probe.json"
       - name: Publish gated Worker without changing existing routes or secrets
-        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
