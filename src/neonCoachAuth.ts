@@ -1,0 +1,28 @@
+// Production-only OTP transport. Never persist bearer tokens in browser storage.
+const AUTH='https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth';
+const BRIDGE='https://br-round-fog-beqd3h4i-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech/';
+export async function neonAuthRequest(path:string,body?:Record<string,unknown>){
+ const response=await fetch(AUTH+path,{method:body?'POST':'GET',credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
+ if(!response.ok)throw Error('Authentication request failed ('+response.status+').');
+ return response;
+}
+export const neonCoachAuth={
+ async sendCode(email:string){await neonAuthRequest('/email-otp/send-verification-otp',{email:email.trim().toLowerCase(),type:'sign-in'});},
+ async verifyCode(email:string,otp:string){if(!/^\d{6,8}$/.test(otp))throw Error('Invalid verification code');await neonAuthRequest('/sign-in/email-otp',{email:email.trim().toLowerCase(),otp});return this.getUser();},
+ async getUser(){
+  const response=await neonAuthRequest('/get-session');const session=await response.json();
+  if(!session?.user||!session?.session)return null;
+  const token=response.headers.get('set-auth-jwt');
+  if(!token||session.user.emailVerified!==true)throw Error('Verified session required');
+  const result=await fetch(BRIDGE,{method:'POST',headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+  if(!result.ok)throw Error(result.status===403?'No authorized Coach Desk membership or identity.':'Coach Desk authorization unavailable');
+  const access=await result.json();
+  if(access.ok!==true||access.canAccessCoachDesk!==true||!['admin','coach'].includes(access.role))throw Error('Coach Desk access denied');
+  const workspace=await fetch(BRIDGE+'workspace',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action:'workspace-read'}),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+  if(!workspace.ok)throw Error('Workspace identity unavailable');
+  const owner=await workspace.json();
+  if(owner.ok!==true||! /^[0-9a-f-]{36}$/i.test(owner.ownerId))throw Error('Invalid workspace identity');
+  return {userId:owner.ownerId,email:session.user.email,name:session.user.name, isAdmin:access.isAdmin===true};
+ },
+ async signOut(){await neonAuthRequest('/sign-out',{});}
+};
