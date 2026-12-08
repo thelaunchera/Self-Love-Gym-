@@ -31,11 +31,19 @@ export function stripeOAuthRepository(sql, approveCanonicalCoach) {
     WHERE coach_id=$1::uuid AND mode=$2 AND refresh_claim=$3::uuid AND account_id=$4 RETURNING coach_id`,[coachId,mode,claim,record.accountId,JSON.stringify(record.access),JSON.stringify(record.refresh),record.expiresAt]);
    return rows.length===1;
   },
+  async markReauthorizationRequired(coachId, claim) {
+   const rows=await sql(`UPDATE slg_private.stripe_oauth_connections
+    SET refresh_claimed_at=now()-interval '2 minutes',expires_at=now()
+    WHERE coach_id=$1::uuid AND mode='test' AND refresh_claim=$2::uuid RETURNING coach_id`,[coachId,claim]);
+   return rows.length===1;
+  },
   async saveExclusive(record) {
    if(!await approveCanonicalCoach(record.coachId)) return false;
-   const rows=await sql(`INSERT INTO slg_private.stripe_oauth_connections(coach_id,mode,account_id,access_ciphertext,refresh_ciphertext,expires_at)
+   if(record.mode!=='test')return false;
+   let rows;
+   try{rows=await sql(`INSERT INTO slg_private.stripe_oauth_connections(coach_id,mode,account_id,access_ciphertext,refresh_ciphertext,expires_at)
    VALUES ($1::uuid,$2,$3,$4::jsonb,$5::jsonb,$6::timestamptz)
-   ON CONFLICT DO NOTHING RETURNING coach_id`,[record.coachId,record.mode,record.accountId,JSON.stringify(record.access),JSON.stringify(record.refresh),record.expiresAt]);
+   ON CONFLICT (coach_id,mode) DO UPDATE SET access_ciphertext=EXCLUDED.access_ciphertext,refresh_ciphertext=EXCLUDED.refresh_ciphertext,expires_at=EXCLUDED.expires_at,updated_at=now(),refresh_claim=NULL,refresh_claimed_at=NULL WHERE slg_private.stripe_oauth_connections.account_id=EXCLUDED.account_id AND slg_private.stripe_oauth_connections.mode='test' AND slg_private.stripe_oauth_connections.refresh_claim IS NOT NULL AND slg_private.stripe_oauth_connections.refresh_claimed_at < now()-interval '1 minute' RETURNING coach_id`,[record.coachId,record.mode,record.accountId,JSON.stringify(record.access),JSON.stringify(record.refresh),record.expiresAt]);}catch(e){if(e?.code==='23505')return false;throw e;}
    return rows.length===1;
   }
  };
