@@ -24,3 +24,7 @@ console.log("Neon Auth staging page QA passed.");
 assert(page.includes("const BRIDGE='https://br-young-shape-betnktlh-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech/'"),"Bridge must target staging only");
 assert(page.includes("Authorization:'Bearer '+jwt")&&page.includes("redirect:'error'")&&page.includes("credentials:'omit'"),"JWT must go only to explicit staging bridge");
 assert(page.includes("body.canAccessCoachDesk===true")&&page.includes("SERVER ACCESS NOT CERTIFIED"),"Do not report permission success when denied");
+
+assert(page.includes("action:'workspace-read'")&&page.includes("new URL('workspace',BRIDGE)"),"Read workspace via staging bridge");
+assert(!page.includes("action:'workspace-write'"),"Staging browser read test must not mutate data");
+assert(page.includes("NEON WORKSPACE READ PASSED")&&page.includes("w[k].length"),"Display counts only after valid response");
