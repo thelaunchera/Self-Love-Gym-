@@ -77,7 +77,8 @@ jobs:
           else throw Error('No existing staging database binding or repository staging secret');
           fs.writeFileSync(process.env.RUNNER_TEMP+'/metadata.json',JSON.stringify({main_module:'worker.mjs',compatibility_date:'2026-12-08',bindings}),{mode:0o600});
           JS
-          npx --yes esbuild@0.25.12 cloudflare/slg-api/staging-entry.mjs --bundle --format=esm --platform=browser --outfile="$RUNNER_TEMP/worker.mjs"
+          npm install --prefix "$RUNNER_TEMP/neon-build" --no-audit --no-fund --ignore-scripts @neondatabase/serverless@1.0.2 esbuild@0.25.12
+          NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/staging-entry.mjs --bundle --format=esm --platform=browser --outfile="$RUNNER_TEMP/worker.mjs"
           curl -fsS -X PUT -H "$auth" -F "metadata=@$RUNNER_TEMP/metadata.json;type=application/json" -F "worker.mjs=@$RUNNER_TEMP/worker.mjs;type=application/javascript+module" "$base/scripts/$WORKER_NAME" | jq -e '.success' >/dev/null
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/stripe/oauth/callback")" = 503
           test "$(curl -sS -X POST -o /dev/null -w '%{http_code}' "$url/internal/staging-neon-health")" = 404
@@ -85,7 +86,7 @@ jobs:
             status=$(curl -sS -X POST -H "Authorization: Bearer $STAGING_HEALTH_KEY" "$url/internal/staging-neon-health" -o "$RUNNER_TEMP/probe.json" -w '%{http_code}')
             if [[ "$status" == 200 ]] && jq -e '.ok==true' "$RUNNER_TEMP/probe.json" >/dev/null; then break; fi
             code=$(jq -r '.code // "not_available"' "$RUNNER_TEMP/probe.json" 2>/dev/null || echo not_available)
-            [[ "$code" =~ ^(isolation_guard|binding_missing|binding_invalid|unexpected_result|probe_exception|probe_(guard|parse|fetch|response)_(TypeError|AbortError|SyntaxError|RangeError|Error|Other)|neon_http_[0-9]{3}(_[0-9A-Z]{5})?|not_available)$ ]] || code=unknown
+            [[ "$code" =~ ^(isolation_guard|binding_missing|binding_invalid|unexpected_result|probe_exception|probe_(guard|parse|fetch|response)_(TypeError|AbortError|SyntaxError|RangeError|Error|Other)|neon_sql_[0-9A-Z]{5}|neon_http_[0-9]{3}(_[0-9A-Z]{5})?|not_available)$ ]] || code=unknown
             echo "Authenticated probe: HTTP $status, diagnostic $code"
             if [[ "$attempt" == 6 ]]; then exit 1; fi
             sleep 3
