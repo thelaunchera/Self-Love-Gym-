@@ -61,7 +61,7 @@ jobs:
           status=$(curl -sS -o "$RUNNER_TEMP/cf-media-probe.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_R2_READ_TOKEN" "$base/r2/buckets/slg-coach-media")
           echo "Cloudflare R2 bucket: HTTP $status"
           if [[ "$status" != 200 ]] || ! jq -e '.success == true' "$RUNNER_TEMP/cf-media-probe.json" >/dev/null; then
-            jq -r '.errors[]? | "Cloudflare error code: \\(.code)"' "$RUNNER_TEMP/cf-media-probe.json"
+            jq -r '.errors[]? | "Cloudflare error code: \(.code)"' "$RUNNER_TEMP/cf-media-probe.json"
             echo "::error::SLG_R2_READ_TOKEN needs Account R2 Storage Read on this account"
             exit 1
           fi
