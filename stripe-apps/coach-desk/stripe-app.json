@@ -1,0 +1,46 @@
+{
+  "id": "com.thelaunchera.selflovegym",
+  "version": "0.0.1",
+  "name": "Self Love Gym Coach Desk",
+  "icon": "./icon.png",
+  "distribution_type": "public",
+  "stripe_api_access_type": "oauth",
+  "allowed_redirect_uris": [
+    "https://slg-api-oauth-staging.thelaunchera.workers.dev/stripe/oauth/callback",
+    "https://slg-api.thelaunchera.workers.dev/stripe/oauth/callback"
+  ],
+  "permissions": [
+    {
+      "permission": "connected_account_read",
+      "purpose": "Identify your own Stripe account when you authorize Coach Desk."
+    },
+    {
+      "permission": "payment_links_write",
+      "purpose": "Create and manage payment links for your training services."
+    },
+    {
+      "permission": "product_write",
+      "purpose": "Create training service products for your payment links."
+    },
+    {
+      "permission": "plan_write",
+      "purpose": "Set one-time and recurring prices for your training services."
+    },
+    {
+      "permission": "checkout_session_read",
+      "purpose": "Confirm payments made through your Coach Desk payment links."
+    },
+    {
+      "permission": "invoice_read",
+      "purpose": "Track invoice payment status for your linked training memberships."
+    },
+    {
+      "permission": "subscription_read",
+      "purpose": "Track membership subscription status and cancellations."
+    },
+    {
+      "permission": "charge_read",
+      "purpose": "Recognize refunds of payments associated with your training services."
+    }
+  ]
+}
