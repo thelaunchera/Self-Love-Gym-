@@ -85,7 +85,7 @@ jobs:
             status=$(curl -sS -X POST -H "Authorization: Bearer $STAGING_HEALTH_KEY" "$url/internal/staging-neon-health" -o "$RUNNER_TEMP/probe.json" -w '%{http_code}')
             if [[ "$status" == 200 ]] && jq -e '.ok==true' "$RUNNER_TEMP/probe.json" >/dev/null; then break; fi
             code=$(jq -r '.code // "not_available"' "$RUNNER_TEMP/probe.json" 2>/dev/null || echo not_available)
-            [[ "$code" =~ ^(isolation_guard|binding_missing|binding_invalid|unexpected_result|probe_exception|neon_http_[0-9]{3}(_[0-9A-Z]{5})?|not_available)$ ]] || code=unknown
+            [[ "$code" =~ ^(isolation_guard|binding_missing|binding_invalid|unexpected_result|probe_exception|probe_(guard|parse|fetch|response)_(TypeError|AbortError|SyntaxError|RangeError|Error|Other)|neon_http_[0-9]{3}(_[0-9A-Z]{5})?|not_available)$ ]] || code=unknown
             echo "Authenticated probe: HTTP $status, diagnostic $code"
             if [[ "$attempt" == 6 ]]; then exit 1; fi
             sleep 3
