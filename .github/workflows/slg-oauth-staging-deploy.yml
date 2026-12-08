@@ -61,7 +61,13 @@ jobs:
             if(matches.length!==1)throw Error('Expected exactly one PostgreSQL connection URI in staging secret');
             let u;
             try{u=new URL(matches[0]);}catch{throw Error('Malformed staging connection URI');}
-            if(!['postgres:','postgresql:'].includes(u.protocol)||!u.username||!u.password||u.hash)throw Error('Invalid staging connection credentials or protocol');
+            if(!['postgres:','postgresql:'].includes(u.protocol))throw Error('STAGING_URI_PROTOCOL_INVALID');
+            if(u.hash)throw Error('STAGING_URI_UNENCODED_FRAGMENT');
+            if(u.hostname.replace('-pooler.','.')!=='ep-sweet-dream-be6npets.c-9.us-east-2.aws.neon.tech')throw Error('STAGING_URI_WRONG_BRANCH');
+            if(!u.username)throw Error('STAGING_URI_USERNAME_MISSING');
+            if(!u.password)throw Error('STAGING_URI_PASSWORD_MISSING: copy the connection string with password shown in Neon');
+            if(/^(?:\[?YOUR[_ -]?PASSWORD\]?|\*+|<password>)$/i.test(decodeURIComponent(u.password)))throw Error('STAGING_URI_PASSWORD_PLACEHOLDER');
+            console.log('Staging URI fields present; password not displayed');
             if(u.hostname.replace('-pooler.','.')!=='ep-sweet-dream-be6npets.c-9.us-east-2.aws.neon.tech')throw Error('Staging database host mismatch after normalization; refusing deployment');
             u.hostname=u.hostname.replace('-pooler.','.');
             if(u.pathname!=='/neondb')throw Error('Unexpected staging database name');
