@@ -91,9 +91,16 @@ jobs:
           rm -f "$RUNNER_TEMP/qa-db-url"
           NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/staging-entry.mjs --bundle --format=esm --platform=browser --outfile="$RUNNER_TEMP/worker.mjs"
           curl -fsS -X PUT -H "$auth" -F "metadata=@$RUNNER_TEMP/metadata.json;type=application/json" -F "worker.mjs=@$RUNNER_TEMP/worker.mjs;type=application/javascript+module" "$base/scripts/$WORKER_NAME" | jq -e '.success' >/dev/null
-          test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/stripe/oauth/callback")" = 503
-          test "$(curl -sS -X POST -o /dev/null -w '%{http_code}' "$url/stripe/oauth/refresh")" = 503
-          test "$(curl -sS -X POST -o /dev/null -w '%{http_code}' "$url/internal/staging-neon-health")" = 404
+          # Wait for the new version to reach the edge before checking its routes.
+          for attempt in $(seq 1 15); do
+            callback=$(curl -sS -o /dev/null -w '%{http_code}' "$url/stripe/oauth/callback")
+            refresh=$(curl -sS -X POST -o /dev/null -w '%{http_code}' "$url/stripe/oauth/refresh")
+            private=$(curl -sS -X POST -o /dev/null -w '%{http_code}' "$url/internal/staging-neon-health")
+            echo "Staging route guard: callback=$callback refresh=$refresh private=$private"
+            if [[ "$callback" == 503 && "$refresh" == 503 && "$private" == 404 ]]; then break; fi
+            if [[ "$attempt" == 15 ]]; then echo "::error::Staging route guard failed"; exit 1; fi
+            sleep 3
+          done
           for attempt in 1 2 3 4 5 6; do
             status=$(curl -sS -X POST -H "Authorization: Bearer $STAGING_HEALTH_KEY" "$url/internal/staging-neon-health" -o "$RUNNER_TEMP/probe.json" -w '%{http_code}')
             if [[ "$status" == 200 ]] && jq -e '.ok==true' "$RUNNER_TEMP/probe.json" >/dev/null; then break; fi
