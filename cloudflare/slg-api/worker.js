@@ -1,3 +1,4 @@
+import { refreshStripeOAuth } from './stripe-oauth-refresh.mjs';
 import { stripeOAuthCallback } from './stripe-oauth-callback.mjs';
 import { stripeOAuthRepository } from './stripe-oauth-neon.mjs';
 const origin="https://gym.thelaunchera.com";
@@ -77,7 +78,7 @@ export default {async fetch(req,env){
   if(req.method!=="POST")return Response.json({error:"Method not allowed"},{status:405,headers:h});
   try{const id=req.headers.has("Authorization")?await validateJwt(req,env):await validateSession(req,env);return Response.json(id?{authenticated:true}:{authenticated:false},{status:id?200:401,headers:h});}catch{return Response.json({error:"Session unavailable"},{status:503,headers:h});}
  }
- if(path==="/stripe/oauth/callback"){
+ if(path==="/stripe/oauth/callback"||path==="/stripe/oauth/refresh"){
   if(env.ENABLE_STAGING_SESSION!=="true"||env.STRIPE_APPS_OAUTH_ENABLED!=="true"||env.STRIPE_APPS_LIVE_ENABLED==="true")return json({error:"Connection unavailable"},503);
   const repository=stripeOAuthRepository((query,params)=>stagingSql(env,query,params),async coachId=>{
    const rows=await stagingSql(env,`SELECT EXISTS (
@@ -93,7 +94,22 @@ export default {async fetch(req,env){
    ) AS approved`,[coachId]);
    return rows.length===1&&rows[0].approved===true;
   });
-  return stripeOAuthCallback(req,env,repository);
+  if(path==="/stripe/oauth/callback")return stripeOAuthCallback(req,env,repository);
+  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+  if(req.method!=="POST")return json({error:"Method not allowed"},405);
+  try{
+   const id=await validateJwt(req,env);
+   if(!id)return json({error:"Unauthorized"},401);
+   const rows=await stagingSql(env,`SELECT m.legacy_user_id AS "coachId" FROM slg_private.auth_identity_map m
+    JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id
+    JOIN auth.users a ON a.id=m.legacy_user_id
+    WHERE m.neon_auth_user_id=$1 AND m.mapping_status='verified' AND u."emailVerified"=true
+    AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
+   if(rows.length!==1||!await repository.isCoachApproved(rows[0].coachId))return json({error:"Forbidden"},403);
+   const result=await refreshStripeOAuth({coachId:rows[0].coachId,env,repository});
+   return json(result,result.status==="refreshed"?200:result.status==="not_claimed"?409:result.status==="reauthorize"?409:503);
+  }catch{return json({error:"Connection unavailable"},503);}
  }
  if(path!=="/freebies")return json({error:"Not found"},404);
  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
