@@ -1,0 +1,57 @@
+name: SLG OAuth staging deployment
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: slg-oauth-staging-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    environment: slg-oauth-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WORKER_NAME: ${{ vars.SLG_STAGING_WORKER_NAME }}
+      EXPECTED_STAGING_URL: ${{ vars.SLG_STAGING_WORKER_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run no-send regression checks
+        run: |
+          node --test cloudflare/slg-api/stripe-oauth-neon.test.mjs
+          node qa/billing-regression.mjs
+          node qa/qa-cloudflare-worker-mocked.mjs
+      - name: Verify existing isolated Worker and required bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]
+          [[ "$WORKER_NAME" =~ ^slg-[a-z0-9-]*(staging|preview|rehearsal)[a-z0-9-]*$ ]]
+          [[ "$EXPECTED_STAGING_URL" =~ ^https://[a-z0-9.-]+\.workers\.dev/?$ ]]
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$WORKER_NAME"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/settings" > "$RUNNER_TEMP/settings.json"
+          jq -e '.success and (.result.bindings | any(.name=="STAGING_DATABASE_URL" and .type=="secret_text")) and (.result.bindings | all(.name!="DATABASE_URL" and .name!="RESEND_API_KEY" and .name!="STRIPE_APPS_LIVE_KEY" and .type!="r2_bucket"))' "$RUNNER_TEMP/settings.json" >/dev/null
+          jq -e '.result.bindings | all(.name!="STRIPE_APPS_LIVE_ENABLED" or .text=="false")' "$RUNNER_TEMP/settings.json" >/dev/null
+          jq -e '.result.bindings | all(.name!="STRIPE_APPS_OAUTH_ENABLED" or .text=="false")' "$RUNNER_TEMP/settings.json" >/dev/null
+          curl -fsS "${EXPECTED_STAGING_URL%/}/" | jq -e '.service=="Self Love Gym API"' >/dev/null
+      - name: Bundle and deploy with existing bindings preserved
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --format=esm --platform=browser --outfile="$RUNNER_TEMP/worker.mjs"
+          jq -n '{main_module:"worker.mjs",keep_bindings:["secret_text","plain_text"],compatibility_date:"2026-12-08"}' > "$RUNNER_TEMP/metadata.json"
+          curl -fsS -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -F "metadata=@$RUNNER_TEMP/metadata.json;type=application/json" -F "worker.mjs=@$RUNNER_TEMP/worker.mjs;type=application/javascript+module" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$WORKER_NAME" | jq -e '.success' >/dev/null
+      - name: Verify callback remains disabled
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=$(curl -sS -o /dev/null -w '%{http_code}' "${EXPECTED_STAGING_URL%/}/stripe/oauth/callback")
+          test "$status" = 503
+          echo "Staging callback deployed but disabled; no Stripe exchange attempted." >> "$GITHUB_STEP_SUMMARY"
