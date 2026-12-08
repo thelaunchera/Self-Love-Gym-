@@ -2,7 +2,18 @@ import { neon } from '@neondatabase/serverless';
 import worker from './worker.js';
 const reply=(ok,status,code)=>Response.json({ok,...(code?{code}:{})},{status,headers:{'Cache-Control':'no-store'}});
 export default {async fetch(req,env,ctx){
- if(new URL(req.url).pathname!=='/internal/staging-neon-health')return worker.fetch(req,env,ctx);
+ if(new URL(req.url).pathname!=='/internal/staging-neon-health'){
+  const guardedEnv=Object.create(env);
+  guardedEnv.STAGING_SQL_DRIVER=async(query,params)=>{
+   if(env.DATABASE_URL||env.RESEND_API_KEY||env.STRIPE_APPS_LIVE_KEY||env.STRIPE_APPS_LIVE_ENABLED!=='false')throw Error('Staging isolation guard');
+   const u=new URL(env.STAGING_DATABASE_URL);
+   if(!['postgres:','postgresql:'].includes(u.protocol)||u.hostname.replace('-pooler.','.')!=='ep-sweet-dream-be6npets.c-9.us-east-2.aws.neon.tech'||u.pathname!=='/neondb'||!u.username||!u.password)throw Error('Staging database unavailable');
+   const controller=new AbortController();
+   const timer=setTimeout(()=>controller.abort(),15000);
+   try{return await neon(env.STAGING_DATABASE_URL).query(query,params,{fetchOptions:{signal:controller.signal}});}finally{clearTimeout(timer);}
+  };
+  return worker.fetch(req,guardedEnv,ctx);
+ }
  if(req.method!=='POST'||!env.STAGING_HEALTH_KEY||req.headers.get('Authorization')!=='Bearer '+env.STAGING_HEALTH_KEY)return reply(false,404);
  let phase='guard';
  try{
