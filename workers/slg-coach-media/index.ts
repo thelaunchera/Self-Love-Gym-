@@ -50,6 +50,20 @@ export async function privateMediaRequest(request:Request,env:Env,deps:Dependenc
  if(row.status!=="pending")return json({error:"Not pending"},409);
  return json({request_id:row.id,status:"pending",upload_path:"/api/private-media/"+row.id});
  }
+ if(body.action==="r2_status"||body.action==="r2_download"){
+ if(Object.keys(body).some(k=>!["action","request_id"].includes(k))||typeof body.request_id!=="string"||!uuid.test(body.request_id))return json({error:"Invalid request"},400);
+ const row=await repo.findOwned(coach,body.request_id.toLowerCase());
+ if(!row||row.coachId!==coach)return json({error:"Not found"},404);
+ if(row.status!=="completed"||!row.verified)return body.action==="r2_status"?json({request_id:row.id,status:"pending",verified:false}):json({error:"File not verified"},409);
+ const key=privateMediaKey(coach,row.id,row.sha256);
+ if(body.action==="r2_status"){
+ if(!matchesObject(await env.COACH_MEDIA.head(key),row))return json({error:"File not verified"},409);
+ return done(row.id);
+ }
+ const object=await env.COACH_MEDIA.get(key);
+ if(!object||!matchesObject(object,row)){if(object)await object.body.cancel();return json({error:"File not verified"},409);}
+ return new Response(object.body,{headers:{...cors,"Content-Type":"application/octet-stream","Content-Disposition":"attachment","X-Content-Type-Options":"nosniff","Content-Length":String(row.size_bytes)}});
+ }
  if(body.action==="r2_confirm"){
  if(Object.keys(body).some(k=>!["action","request_id"].includes(k))||typeof body.request_id!=="string"||!uuid.test(body.request_id))return json({error:"Invalid request"},400);
  const row=await repo.findOwned(coach,body.request_id);
