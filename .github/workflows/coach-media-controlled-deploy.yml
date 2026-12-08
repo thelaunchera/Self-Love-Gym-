@@ -1,0 +1,58 @@
+name: Coach private media controlled deployment
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/coach-media-controlled-deploy.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/coach-media-controlled-deploy.yml'
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Publish disabled Worker after preflight
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: slg-coach-media-deploy
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: workers/slg-coach-media
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - run: npx --yes tsx --test transport.test.mjs
+      - run: npx wrangler deploy --dry-run --outdir dist
+      - name: Verify existing Cloudflare resources
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npx wrangler r2 bucket info slg-coach-media >/dev/null
+          npx wrangler deployments list --name slg-coach-media >/dev/null
+      - name: Publish gated Worker without changing existing routes or secrets
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          grep -Fx 'SLG_MEDIA_ENABLED = "false"' wrangler.toml
+          npx wrangler deploy --keep-vars --var SLG_MEDIA_ENABLED:false
+          npx wrangler deployments list --name slg-coach-media
