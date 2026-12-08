@@ -1,3 +1,4 @@
+import { createNeonWorkspaceClient } from './neonWorkspaceClient';
 import { createClient } from '@supabase/supabase-js';
 const supabase = createClient('https://atrkarecooxkzmpkxrdu.supabase.co', 'sb_publishable_1gFrwfVfMlw1JkA1DRGb6g_eSLokc7H', {
   auth: {
@@ -106,6 +107,8 @@ export const auth = {
     if (error) throw error;
   }
 };
+// Explicit staging factory: production api remains single-provider until all dependent services migrate.
+export const createStagingWorkspaceApi = createNeonWorkspaceClient;
 export const api = {
   async get(_path: string) {
     const { data: user, error: userError } = await supabase.auth.getUser();
