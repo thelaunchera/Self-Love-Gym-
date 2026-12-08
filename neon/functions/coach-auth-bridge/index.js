@@ -123,9 +123,12 @@ export default {
         const reader=request.body?.getReader(); if(!reader)return response(request,400,{ok:false,error:'invalid_body'});
         let size=0;const parts=[];while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2*1024*1024){await reader.cancel();return response(request,413,{ok:false,error:'workspace_too_large'});}parts.push(value);}
         let body;try{body=JSON.parse(await new Blob(parts).text());}catch{return response(request,400,{ok:false,error:'invalid_json'});}
-        if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['action','workspace'].includes(k)))return response(request,400,{ok:false,error:'invalid_body'});
+        if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['action','workspace','expectedLegacyId'].includes(k)))return response(request,400,{ok:false,error:'invalid_body'});
+        // Writes must bind the authenticated canonical owner to the UI's expected workspace.
+        // This value is only a consistency check, never the source of SQL authorization.
+        if((body.action==='workspace-write'||body.expectedLegacyId!==undefined)&&body.expectedLegacyId!==identity.legacy_user_id)return response(request,403,{ok:false,error:'workspace_identity_mismatch'});
         const [status,result]=await workspaceAction(sql,identity.legacy_user_id,body.action,body.workspace);
-        return response(request,status,result);
+        return response(request,status,status===200?{...result,ownerId:identity.legacy_user_id}:result);
       }
       if(route!=='/')return response(request,404,{ok:false,error:'not_found'});
       return response(request,200,{ok:true,role:permissions.role,isAdmin:permissions.isAdmin,canAccessCoachDesk:true});
