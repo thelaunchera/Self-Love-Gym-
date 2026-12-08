@@ -14,6 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Verify developer credential and account identity (read only)
         env:
           STRIPE_API_KEY: ${{ secrets.SLG_STRIPE_DEVELOPER_LIVE_KEY }}
@@ -49,4 +52,32 @@ jobs:
           stripe version
           stripe plugin install apps
           stripe apps upload --help
-          echo "Registration capability preflight only. No app uploaded or published."
+          echo "Registration capability preflight passed."
+      - name: Prepare isolated app package and validate manifest
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/slg-stripe-app"
+          cp stripe-apps/coach-desk/stripe-app.json "$RUNNER_TEMP/slg-stripe-app/"
+          python - <<'PY'
+          from PIL import Image, ImageOps
+          import os
+          img = Image.open("public/self-love-gym/photos/self-love-gym-logo.png").convert("RGBA")
+          img = ImageOps.contain(img, (270, 270))
+          out = Image.new("RGBA", (300, 300), (255, 255, 255, 255))
+          out.alpha_composite(img, ((300-img.width)//2, (300-img.height)//2))
+          out.convert("RGB").save(os.path.join(os.environ["RUNNER_TEMP"],"slg-stripe-app","icon.png"))
+          PY
+          cd "$RUNNER_TEMP/slg-stripe-app"
+          jq -e '.id == "com.thelaunchera.selflovegym" and .version == "0.0.1" and .distribution_type == "public" and .stripe_api_access_type == "oauth" and ([.permissions[].permission] | sort) == (["connected_account_read","payment_links_write","product_write","plan_write","checkout_session_read","invoice_read","subscription_read","charge_read"] | sort)' stripe-app.json >/dev/null
+      - name: Register version 0.0.1 in dedicated LIVE developer account
+        env:
+          STRIPE_API_KEY: ${{ secrets.SLG_STRIPE_DEVELOPER_LIVE_KEY }}
+        run: |
+          set -euo pipefail
+          STRIPE_API_KEY="$(printf %s "$STRIPE_API_KEY" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          case "$STRIPE_API_KEY" in sk_live_*|rk_live_*) ;; *) exit 1;; esac
+          echo "::add-mask::$STRIPE_API_KEY"
+          curl --fail --silent --show-error --max-time 20 --header "Authorization: Bearer $STRIPE_API_KEY" https://api.stripe.com/v1/account | jq -e '.id == "acct_1UkTBTDthuGd4LET"' >/dev/null
+          cd "$RUNNER_TEMP/slg-stripe-app"
+          stripe apps upload --live --non-interactive
+          echo "App upload completed. Marketplace publication and customer OAuth activation are not performed."
