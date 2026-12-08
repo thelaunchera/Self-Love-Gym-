@@ -1,7 +1,7 @@
 import {privateMediaKey,validateMedia,type MediaRequest} from "./storage";
 // Native R2 binding checks SHA-256 on the received stream. No buffering in the Worker.
 type ObjectInfo={size:number;httpMetadata?:{contentType?:string};checksums?:{sha256?:ArrayBuffer}};
-export type PrivateBucket={put(key:string,body:ReadableStream,options:{sha256:ArrayBuffer;onlyIf:Headers;httpMetadata:{contentType:string}}):Promise<ObjectInfo|null>;head(key:string):Promise<ObjectInfo|null>};
+export type PrivateBucket={put(key:string,body:ReadableStream,options:{sha256:ArrayBuffer;onlyIf:Headers;httpMetadata:{contentType:string}}):Promise<ObjectInfo|null>;head(key:string):Promise<ObjectInfo|null>;get(key:string):Promise<(ObjectInfo & {body:ReadableStream})|null>};
 const bytes=(sha:string)=>Uint8Array.from(sha.match(/../g)!,x=>parseInt(x,16)).buffer;
 export function matchesObject(obj:ObjectInfo|null,m:MediaRequest){
  return !!obj&&obj.size===m.size_bytes&&obj.httpMetadata?.contentType===m.mime_type&&!!obj.checksums?.sha256&&Array.from(new Uint8Array(obj.checksums.sha256),x=>x.toString(16).padStart(2,"0")).join("")===m.sha256;
