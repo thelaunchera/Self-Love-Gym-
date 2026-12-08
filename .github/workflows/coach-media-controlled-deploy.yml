@@ -40,14 +40,16 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_R2_READ_TOKEN: ${{ secrets.SLG_R2_READ_TOKEN }}
         run: |
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_R2_READ_TOKEN" || { echo "::error::Missing SLG_R2_READ_TOKEN (Account R2 Storage Read)"; exit 1; }
           export CLOUDFLARE_ACCOUNT_ID="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
           [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]] || { echo "::error::Invalid Cloudflare account ID"; exit 1; }
           echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
           base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
-          for resource in workers/scripts r2/buckets/slg-coach-media; do
+          for resource in workers/scripts; do
             status=$(curl -sS -o "$RUNNER_TEMP/cf-media-probe.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/$resource")
             echo "Cloudflare $resource: HTTP $status"
             if [[ "$status" != 200 ]] || ! jq -e '.success == true' "$RUNNER_TEMP/cf-media-probe.json" >/dev/null; then
@@ -56,8 +58,14 @@ jobs:
               exit 1
             fi
           done
+          status=$(curl -sS -o "$RUNNER_TEMP/cf-media-probe.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_R2_READ_TOKEN" "$base/r2/buckets/slg-coach-media")
+          echo "Cloudflare R2 bucket: HTTP $status"
+          if [[ "$status" != 200 ]] || ! jq -e '.success == true' "$RUNNER_TEMP/cf-media-probe.json" >/dev/null; then
+            jq -r '.errors[]? | "Cloudflare error code: \\(.code)"' "$RUNNER_TEMP/cf-media-probe.json"
+            echo "::error::SLG_R2_READ_TOKEN needs Account R2 Storage Read on this account"
+            exit 1
+          fi
           rm -f "$RUNNER_TEMP/cf-media-probe.json"
-          npx wrangler r2 bucket info slg-coach-media >/dev/null
           npx wrangler deployments list --name slg-coach-media >/dev/null
       - name: Publish gated Worker without changing existing routes or secrets
         if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
