@@ -1,4 +1,6 @@
 // Staging-only data operations. No payment creation, provider calls or email delivery.
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const email=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const keys=['welcome','before','attendance','today','after','nutrition'];
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const text=(v,max)=>typeof v==='string'&&v.length<=max;
@@ -66,6 +68,27 @@ export async function coachDataAction(sql,owner,action,data){
  case 'email-preferences-read': {
   const rows=await sql`select inquiry_followups,new_client_followups,session_reminders,checkin_reminders,timezone from public.coach_email_preferences where coach_id=${owner}::uuid`;
   return ok({preferences:rows[0]??prefs});
+ }
+ case 'email-preferences-write': {
+  if(!object(data)||Object.keys(data).some(k=>!Object.hasOwn(prefs,k)))return fail(400,'invalid_preferences');
+  for(const [k,v] of Object.entries(data))if(k!=='timezone'&&typeof v!=='boolean')return fail(400,'invalid_preferences');
+  if(data.timezone!==undefined){if(!text(data.timezone,100))return fail(400,'invalid_timezone');try{new Intl.DateTimeFormat('en-US',{timeZone:data.timezone});}catch{return fail(400,'invalid_timezone');}}
+  const patch=JSON.stringify(data);
+  const rows=await sql`insert into public.coach_email_preferences(coach_id,inquiry_followups,new_client_followups,session_reminders,checkin_reminders,timezone)
+   values(${owner}::uuid,coalesce((${patch}::jsonb->>'inquiry_followups')::boolean,false),coalesce((${patch}::jsonb->>'new_client_followups')::boolean,false),coalesce((${patch}::jsonb->>'session_reminders')::boolean,false),coalesce((${patch}::jsonb->>'checkin_reminders')::boolean,false),coalesce(${patch}::jsonb->>'timezone','America/New_York'))
+   on conflict(coach_id) do update set inquiry_followups=coalesce((${patch}::jsonb->>'inquiry_followups')::boolean,coach_email_preferences.inquiry_followups),new_client_followups=coalesce((${patch}::jsonb->>'new_client_followups')::boolean,coach_email_preferences.new_client_followups),session_reminders=coalesce((${patch}::jsonb->>'session_reminders')::boolean,coach_email_preferences.session_reminders),checkin_reminders=coalesce((${patch}::jsonb->>'checkin_reminders')::boolean,coach_email_preferences.checkin_reminders),timezone=coalesce(${patch}::jsonb->>'timezone',coach_email_preferences.timezone),updated_at=now()
+   returning inquiry_followups,new_client_followups,session_reminders,checkin_reminders,timezone`;
+  return ok({preferences:rows[0]});
+ }
+ case 'email-queue-edit': {
+  if(!object(data)||Object.keys(data).some(k=>!['id','recipient','subject','body','locale'].includes(k))||typeof data.id!=='string'||!uuid.test(data.id)||!text(data.recipient,320)||!email.test(data.recipient.trim())||!text(data.subject,200)||!data.subject.trim()||!text(data.body,12000)||!data.body.trim()||!['en','es'].includes(data.locale))return fail(400,'invalid_draft');
+  const rows=await sql`update public.coach_email_queue set recipient=${data.recipient.trim().toLowerCase()},subject=${data.subject.trim()},body=${data.body.trim()},locale=${data.locale},status='needs_review',approved_at=null,approved_by=null,last_error=null,locked_at=null where coach_id=${owner}::uuid and id=${data.id}::uuid and status in ('pending','needs_review','failed') returning id`;
+  return rows.length===1?ok({id:rows[0].id}):fail(409,'draft_not_editable');
+ }
+ case 'email-queue-cancel': {
+  if(!object(data)||Object.keys(data).some(k=>k!=='id')||typeof data.id!=='string'||!uuid.test(data.id))return fail(400,'invalid_draft');
+  const rows=await sql`update public.coach_email_queue set status='cancelled',approved_at=null,approved_by=null,locked_at=null,last_error=null where coach_id=${owner}::uuid and id=${data.id}::uuid and status in ('pending','needs_review','failed') returning id`;
+  return rows.length===1?ok({id:rows[0].id}):fail(409,'draft_not_editable');
  }
  case 'email-queue-list': {
   const items=await sql`select id,event_type,recipient,subject,body,locale,status,scheduled_at,created_at,approved_at,approved_by,attempt_count,last_error,locked_at from public.coach_email_queue where coach_id=${owner}::uuid and status in ('pending','needs_review','failed','sending') order by created_at desc limit 100`;

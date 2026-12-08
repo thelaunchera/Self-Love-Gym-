@@ -27,3 +27,15 @@ assert.equal((await coachDataAction(sql,A,'profile-write',{...p,role:'admin'}))[
 for(const action of ['send','create_link','sync','queue-approve'])assert.equal((await coachDataAction(sql,A,action,{}))[0],400);
 assert.equal(calls.length,0);
 console.log('Coach data scope, validation and no-side-effect gates passed');
+
+calls.length=0;
+const draft={id:B,recipient:'qa@example.invalid',subject:'QA',body:'QA only',locale:'en'};
+assert.equal((await coachDataAction(sql,A,'email-queue-edit',{...draft,coach_id:B}))[0],400);
+assert.equal((await coachDataAction(sql,A,'email-preferences-write',{timezone:'Invalid/Zone'}))[0],400);
+assert.equal((await coachDataAction(sql,A,'email-queue-cancel',{id:'bad'}))[0],400);
+assert.equal(calls.length,0);
+await coachDataAction(sql,A,'email-queue-edit',draft);
+await coachDataAction(sql,A,'email-queue-cancel',{id:B});
+assert.equal(calls.length,2);
+for(const call of calls){assert.match(call.query,/where coach_id=\?::uuid and id=\?::uuid/);assert.deepEqual(call.args.slice(-2),[A,B]);assert.match(call.query,/status in \('pending','needs_review','failed'\)/);}
+console.log('Neon email draft controls passed');

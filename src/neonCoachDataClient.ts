@@ -22,6 +22,9 @@ export function createNeonCoachDataClient(expectedLegacyId:string,transport:type
   getCoachTemplates:async()=>(await call('templates-read')).data,
   saveCoachTemplates:async(templates:Templates)=>(await call('templates-write',templates)).data,
   getEmailPreferences:async()=>(await call('email-preferences-read')).preferences,
+  saveEmailPreferences:async(update:Record<string,boolean|string>)=>(await call('email-preferences-write',update)).preferences,
+  editEmailDraft:async(draft:{id:string;recipient:string;subject:string;body:string;locale:'en'|'es'})=>call('email-queue-edit',draft),
+  cancelEmailDraft:async(id:string)=>call('email-queue-cancel',{id}),
   listEmailQueue:async()=>(await call('email-queue-list')).items,
   listPayments:async()=>{const {links,payments}=await call('payment-list');return {links,payments};}
  };
