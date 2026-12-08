@@ -21,7 +21,6 @@ on:
       - "package.json"
       - "vite.config.ts"
       - ".github/workflows/coach-desk-ci.yml"
-      - ".github/workflows/private-db-backup.yml"
   pull_request:
     branches: [main]
     paths:
@@ -42,7 +41,6 @@ on:
       - "package.json"
       - "vite.config.ts"
       - ".github/workflows/coach-desk-ci.yml"
-      - ".github/workflows/private-db-backup.yml"
   workflow_dispatch:
 
 permissions:
