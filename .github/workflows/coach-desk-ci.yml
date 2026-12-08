@@ -51,6 +51,8 @@ permissions:
 jobs:
   build-and-regression:
     runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.57.0-noble
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -97,8 +99,10 @@ jobs:
           node qa/qa-coach-email.mjs
           node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
           node scripts/qa-slg-route-integrity.mjs
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium webkit
+      - name: Verify preinstalled Chromium and WebKit
+        timeout-minutes: 2
+        run: |
+          node --input-type=module -e 'import { chromium, webkit } from "playwright"; for (const engine of [chromium, webkit]) { const browser = await engine.launch({headless:true,timeout:30000}); await browser.close(); }'
       - name: Test Workout transfer in Chromium and WebKit
         run: node qa/qa-workout-transfer-browser.mjs
       - name: Run iPhone and desktop Coach Desk smoke tests
