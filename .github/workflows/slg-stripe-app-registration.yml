@@ -58,7 +58,9 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/slg-stripe-app"
           cp stripe-apps/coach-desk/stripe-app.json "$RUNNER_TEMP/slg-stripe-app/"
-          python - <<'PY'
+          python -m venv "$RUNNER_TEMP/slg-icon-venv"
+          "$RUNNER_TEMP/slg-icon-venv/bin/python" -m pip install --disable-pip-version-check Pillow==12.0.0
+          "$RUNNER_TEMP/slg-icon-venv/bin/python" - <<'PY'
           from PIL import Image, ImageOps
           import os
           img = Image.open("public/self-love-gym/photos/self-love-gym-logo.png").convert("RGBA")
@@ -79,5 +81,5 @@ jobs:
           echo "::add-mask::$STRIPE_API_KEY"
           curl --fail --silent --show-error --max-time 20 --header "Authorization: Bearer $STRIPE_API_KEY" https://api.stripe.com/v1/account | jq -e '.id == "acct_1UkTBTDthuGd4LET"' >/dev/null
           cd "$RUNNER_TEMP/slg-stripe-app"
-          stripe apps upload --live --non-interactive
+          stripe apps upload --live --non-interactive --wait
           echo "App upload completed. Marketplace publication and customer OAuth activation are not performed."
