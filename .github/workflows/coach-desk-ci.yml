@@ -92,6 +92,7 @@ jobs:
           node qa/qa-free-app-auth.mjs
           node qa/qa-auth-identity-bridge.mjs
           node qa/qa-coach-auth-bridge.mjs
+          node qa/qa-cross-owner-guard.mjs
           node qa/qa-neon-auth-staging-page.mjs
           node --test qa/qa-neon-jwt-verifier.test.mjs
           node qa/qa-better-eating.mjs
