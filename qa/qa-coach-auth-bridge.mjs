@@ -23,4 +23,7 @@ assert(fn.includes("return response(request,401"), 'Bad token must return 401');
 assert(!fn.includes('SLG_SUPABASE_SERVICE_ROLE_KEY') && !fn.includes('SLG_SUPABASE_URL') && !fn.includes('/rest/v1/'), 'Coach permissions must be read from Neon only');
 assert(!fn.includes('console.log') && !fn.includes('console.error'), 'Do not log PII or bearer tokens');
 assert(doc.includes('not a drop-in Supabase PostgREST/RLS replacement'), 'Rollout limitation must be explicit');
+assert(fn.includes("env('SLG_NATIVE_ENROLLMENT_ENABLED') === 'true'") && fn.includes("mapped.length === 0") && fn.includes("await enrollCoach(sql, subject)"), 'Native enrollment must be opt-in and never replace existing mappings');
+const {execFileSync}=await import('node:child_process');
+execFileSync(process.execPath,['--test','neon/functions/coach-auth-bridge/enrollment.test.mjs'],{stdio:'inherit'});
 console.log('Coach Auth bridge security-contract QA passed without network, email, or database access.');
