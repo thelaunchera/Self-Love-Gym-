@@ -18,6 +18,19 @@ export function stripeOAuthRepository(sql, approveCanonicalCoach) {
    return rows.length===1?rows[0]:null;
   },
   async isCoachApproved(coachId) { return (await approveCanonicalCoach(coachId))===true; },
+  async claimRefresh(coachId, mode, claim) {
+   if(mode!=='test'||!await approveCanonicalCoach(coachId)) return null;
+   const rows=await sql(`UPDATE slg_private.stripe_oauth_connections SET refresh_claim=$3::uuid, refresh_claimed_at=now()
+    WHERE coach_id=$1::uuid AND mode=$2 AND refresh_claim IS NULL AND expires_at<=now()+interval '5 minutes'
+    RETURNING account_id AS "accountId", refresh_ciphertext AS refresh`,[coachId,mode,claim]);
+   return rows.length===1?rows[0]:null;
+  },
+  async finishRefresh(coachId, mode, claim, record) {
+   if(mode!=='test'||!await approveCanonicalCoach(coachId)) return false;
+   const rows=await sql(`UPDATE slg_private.stripe_oauth_connections SET access_ciphertext=$5::jsonb,refresh_ciphertext=$6::jsonb,expires_at=$7::timestamptz,updated_at=now(),refresh_claim=NULL,refresh_claimed_at=NULL
+    WHERE coach_id=$1::uuid AND mode=$2 AND refresh_claim=$3::uuid AND account_id=$4 RETURNING coach_id`,[coachId,mode,claim,record.accountId,JSON.stringify(record.access),JSON.stringify(record.refresh),record.expiresAt]);
+   return rows.length===1;
+  },
   async saveExclusive(record) {
    if(!await approveCanonicalCoach(record.coachId)) return false;
    const rows=await sql(`INSERT INTO slg_private.stripe_oauth_connections(coach_id,mode,account_id,access_ciphertext,refresh_ciphertext,expires_at)
