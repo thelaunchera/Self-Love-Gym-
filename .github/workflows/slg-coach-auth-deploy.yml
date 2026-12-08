@@ -1,0 +1,75 @@
+name: SLG controlled Coach Auth deployment
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy production bridge with enrollment disabled
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/slg-coach-auth-deploy.yml'
+permissions:
+  contents: read
+concurrency:
+  group: slg-coach-auth-production
+  cancel-in-progress: false
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          node qa/qa-coach-auth-bridge.mjs
+          node qa/qa-cross-owner-guard.mjs
+          node --test qa/qa-neon-jwt-verifier.test.mjs
+      - working-directory: neon/functions/coach-auth-bridge
+        run: |
+          npm install --no-audit --no-fund
+          npm run bundle
+          cp dist/index.js dist/index.mjs
+          cd dist
+          zip -q "$RUNNER_TEMP/coachauthbridge.zip" index.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coachauthbridge-bundle
+          path: ${{ runner.temp }}/coachauthbridge.zip
+  deploy:
+    needs: bundle
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.deploy
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      FUNCTION_API: https://console.neon.tech/api/v2/projects/solitary-voice-62137713/branches/br-round-fog-beqd3h4i/functions/coachauthbridge
+      FUNCTION_URL: https://br-round-fog-beqd3h4i-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech/
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: coachauthbridge-bundle
+      - name: Deploy existing function only
+        run: |
+          set -euo pipefail
+          test -n "$NEON_API_KEY"
+          curl -fsS -H "Authorization: Bearer $NEON_API_KEY" "$FUNCTION_API" > before.json
+          jq -e '.active_deployment.status == "completed" and .slug == "coachauthbridge"' before.json >/dev/null
+          curl -fsS -X POST -H "Authorization: Bearer $NEON_API_KEY" -F 'zip=@coachauthbridge.zip' -F 'runtime=nodejs24' -F 'environment={"SLG_AUTH_BRIDGE_MODE":"production","SLG_NATIVE_ENROLLMENT_ENABLED":"false","STRIPE_APPS_OAUTH_ENABLED":"false"}' "$FUNCTION_API/deployments" > deployment.json
+          id=$(jq -er '.id' deployment.json)
+          for i in $(seq 1 60); do
+            curl -fsS -H "Authorization: Bearer $NEON_API_KEY" "$FUNCTION_API" > status.json
+            if jq -e --argjson id "$id" '.active_deployment.id == $id and .active_deployment.status == "completed"' status.json >/dev/null; then break; fi
+            if jq -e '.current_deployment.status == "failed"' status.json >/dev/null; then exit 1; fi
+            sleep 5
+          done
+          jq -e --argjson id "$id" '.active_deployment.id == $id and .active_deployment.status == "completed"' status.json >/dev/null
+      - name: Verify unauthenticated and invalid JWT denial
+        run: |
+          set -euo pipefail
+          for token in '' 'invalid.jwt.token'; do
+            status=$(curl -sS -o response.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H "Authorization: Bearer $token" -d '{}' "$FUNCTION_URL")
+            test "$status" = 401
+          done
+          echo 'Enrollment remains disabled pending real owner OTP and authenticated isolation certification.' >> "$GITHUB_STEP_SUMMARY"
