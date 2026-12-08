@@ -14,10 +14,8 @@ async function sql(env,query,params=[]){
 }
 async function stagingSql(env,query,params=[]){
  const u=new URL(env.STAGING_DATABASE_URL);
- if(!["postgres:","postgresql:"].includes(u.protocol)||u.hostname.replace("-pooler.",".")!=="ep-sweet-dream-be6npets.c-9.us-east-2.aws.neon.tech"||!u.username||!u.password)throw Error("Staging database unavailable");
- const r=await fetch("https://"+u.hostname.replace("-pooler.",".")+"/sql",{method:"POST",headers:{"Content-Type":"application/json","Neon-Connection-String":env.STAGING_DATABASE_URL,"Neon-Raw-Text-Output":"false","Neon-Array-Mode":"false"},body:JSON.stringify({query,params})});
- if(!r.ok)throw Error("Staging database unavailable");
- return (await r.json()).rows;
+ if(!["postgres:","postgresql:"].includes(u.protocol)||u.hostname.replace("-pooler.",".")!=="ep-sweet-dream-be6npets.c-9.us-east-2.aws.neon.tech"||!u.username||!u.password||typeof env.STAGING_SQL_DRIVER!=="function")throw Error("Staging database unavailable");
+ return env.STAGING_SQL_DRIVER(query,params);
 }
 async function validateSession(req,env){
  if(req.headers.get("Origin")!==origin||!env.NEON_AUTH_URL)return null;
