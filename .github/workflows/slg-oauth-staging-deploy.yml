@@ -77,6 +77,7 @@ jobs:
           else throw Error('No existing staging database binding or repository staging secret');
           fs.writeFileSync(process.env.RUNNER_TEMP+'/metadata.json',JSON.stringify({main_module:'worker.mjs',compatibility_date:'2026-12-08',bindings}),{mode:0o600});
           JS
+          npm install --no-save --package-lock=false --ignore-scripts @neondatabase/serverless@1.2.2
           npx --yes esbuild@0.25.12 cloudflare/slg-api/staging-entry.mjs --bundle --format=esm --platform=browser --outfile="$RUNNER_TEMP/worker.mjs"
           curl -fsS -X PUT -H "$auth" -F "metadata=@$RUNNER_TEMP/metadata.json;type=application/json" -F "worker.mjs=@$RUNNER_TEMP/worker.mjs;type=application/javascript+module" "$base/scripts/$WORKER_NAME" | jq -e '.success' >/dev/null
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/stripe/oauth/callback")" = 503
