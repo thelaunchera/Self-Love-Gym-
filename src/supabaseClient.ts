@@ -424,10 +424,11 @@ async function coachMediaRequest(body: Record<string, unknown>): Promise<CoachMe
 // Release configuration is build-time only; never take API endpoints from URL parameters or localStorage.
 // Keep disabled until Neon session, workspace, media read and email delivery are certified together.
 export function coachR2Enabled(): boolean {
+  if(neonLoginEnabled && import.meta.env.VITE_SLG_R2_MEDIA_ENABLED !== 'true')throw Error('Private storage is not enabled for Neon sessions.');
   return import.meta.env.VITE_SLG_R2_MEDIA_ENABLED === 'true';
 }
 function configuredNeonAuth(): URL {
-  const url = new URL(import.meta.env.VITE_SLG_NEON_AUTH_BASE_URL || '');
+  const url = new URL(neonLoginEnabled ? 'https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth' : import.meta.env.VITE_SLG_NEON_AUTH_BASE_URL || '');
   if (url.protocol !== 'https:' || !/^ep-[a-z0-9-]+\.neonauth\.[a-z0-9.-]+\.neon\.tech$/.test(url.hostname) ||
       url.pathname.replace(/\/$/, '') !== '/neondb/auth' || url.username || url.password || url.port || url.search || url.hash) {
     throw new Error('Private storage authentication is not configured.');
@@ -446,6 +447,8 @@ async function coachR2Request(path: string, method: 'POST' | 'PUT', body: BodyIn
   return response.json();
 }
 async function uploadCoachMediaR2(file: File, kind: 'photo' | 'video' | 'document'): Promise<CoachMediaReceipt> {
+  const owner = neonLoginEnabled ? await neonCoachAuth.getUser() : null;
+  if(neonLoginEnabled && !owner)throw Error('Verified Coach Desk session required.');
   const authUrl = configuredNeonAuth();
   const session = await fetch(authUrl.href.replace(/\/$/, '') + '/get-session', {
     credentials: 'include', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
@@ -462,6 +465,7 @@ async function uploadCoachMediaR2(file: File, kind: 'photo' | 'video' | 'documen
   const id = prepared?.request_id;
   if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) throw new Error('Invalid private storage reservation.');
   const path = '/api/private-media/' + id;
+  if(owner && (await neonCoachAuth.getUser())?.userId!==owner.userId)throw Error('Coach session changed during upload.');
   let receipt = prepared;
   if (prepared.status !== 'completed' || prepared.verified !== true) {
     if (prepared.status !== 'pending' || prepared.upload_path !== path) throw new Error('Invalid private storage destination.');
@@ -488,5 +492,6 @@ export async function uploadCoachWorkoutMedia(file: File, kind: 'photo' | 'video
   return coachMediaRequest({ action: 'upload', kind, file_name: file.name, mime_type: file.type, content_base64 });
 }
 export function getCoachWorkoutMediaStatus(request_id: string) {
+  legacyOnly();
   return coachMediaRequest({ action: 'upload_status', request_id });
 }
