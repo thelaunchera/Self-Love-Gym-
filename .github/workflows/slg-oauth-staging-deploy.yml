@@ -28,7 +28,7 @@ jobs:
           node-version: '22'
       - name: Run no-send regression checks
         run: |
-          node --test cloudflare/slg-api/stripe-oauth-neon.test.mjs
+          node --test cloudflare/slg-api/stripe-oauth-neon.test.mjs cloudflare/slg-api/stripe-oauth-callback.test.mjs cloudflare/slg-api/stripe-oauth-refresh.test.mjs
           node qa/billing-regression.mjs
           node qa/qa-cloudflare-worker-mocked.mjs
       - name: Certify deployed staging Worker database connectivity
@@ -49,7 +49,7 @@ jobs:
           url="https://$WORKER_NAME.$subdomain.workers.dev"
           export STAGING_HEALTH_KEY="$(openssl rand -hex 32)"
           echo "::add-mask::$STAGING_HEALTH_KEY"
-          trap 'rm -f "$RUNNER_TEMP/metadata.json" "$RUNNER_TEMP/settings.json"' EXIT
+          trap 'rm -f "$RUNNER_TEMP/metadata.json" "$RUNNER_TEMP/settings.json" "$RUNNER_TEMP/qa-db-url"' EXIT
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           const bindings=['ENABLE_STAGING_SESSION','STRIPE_APPS_OAUTH_ENABLED','STRIPE_APPS_LIVE_ENABLED'].map(name=>({name,type:'plain_text',text:'false'}));
@@ -78,9 +78,21 @@ jobs:
           fs.writeFileSync(process.env.RUNNER_TEMP+'/metadata.json',JSON.stringify({main_module:'worker.mjs',compatibility_date:'2026-12-08',bindings}),{mode:0o600});
           JS
           npm install --prefix "$RUNNER_TEMP/neon-build" --no-audit --no-fund --ignore-scripts @neondatabase/serverless@1.0.2 esbuild@0.25.12
+          # Bundle the real database QA with the same pinned driver; normalize without logging credentials.
+          NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/stripe-oauth-neon-live-qa.mjs --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/neon-live-qa.mjs"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const b=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/metadata.json')).bindings.find(x=>x.name==='STAGING_DATABASE_URL');
+          if(!b?.text)throw Error('Repository staging secret required for real concurrency QA');
+          console.log('::add-mask::'+b.text);
+          fs.writeFileSync(process.env.RUNNER_TEMP+'/qa-db-url',b.text,{mode:0o600});
+          JS
+          STAGING_DATABASE_URL="$(cat "$RUNNER_TEMP/qa-db-url")" node "$RUNNER_TEMP/neon-live-qa.mjs"
+          rm -f "$RUNNER_TEMP/qa-db-url"
           NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/staging-entry.mjs --bundle --format=esm --platform=browser --outfile="$RUNNER_TEMP/worker.mjs"
           curl -fsS -X PUT -H "$auth" -F "metadata=@$RUNNER_TEMP/metadata.json;type=application/json" -F "worker.mjs=@$RUNNER_TEMP/worker.mjs;type=application/javascript+module" "$base/scripts/$WORKER_NAME" | jq -e '.success' >/dev/null
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/stripe/oauth/callback")" = 503
+          test "$(curl -sS -X POST -o /dev/null -w '%{http_code}' "$url/stripe/oauth/refresh")" = 503
           test "$(curl -sS -X POST -o /dev/null -w '%{http_code}' "$url/internal/staging-neon-health")" = 404
           for attempt in 1 2 3 4 5 6; do
             status=$(curl -sS -X POST -H "Authorization: Bearer $STAGING_HEALTH_KEY" "$url/internal/staging-neon-health" -o "$RUNNER_TEMP/probe.json" -w '%{http_code}')
@@ -93,4 +105,4 @@ jobs:
           done
           echo "CERTIFIED: deployed staging Worker queried Neon staging and all three OAuth/identity tables." 
           echo "CERTIFIED: deployed staging Worker queried Neon staging and all three OAuth/identity tables." >> "$GITHUB_STEP_SUMMARY"
-          echo "OAuth remains disabled; no Stripe requests or data mutations." >> "$GITHUB_STEP_SUMMARY"
+          echo "OAuth remains disabled; no Stripe requests. Disposable Neon QA fixtures cleaned up." >> "$GITHUB_STEP_SUMMARY"
