@@ -23,6 +23,7 @@ small{display:block;color:var(--muted);margin-top:18px}a{color:inherit}
 </form>
 <button id="existing" type="button" style="background:#eee9f7">Verify my existing session · No email</button>
 <button id="workspaceRead" type="button" style="background:#eee9f7">Check my Coach Desk workspace · Read only</button>
+<button id="isolation" type="button" style="background:#eee9f7">Test workspace isolation · Read only</button>
 <form id="codeStep" hidden>
 <label for="otp">Verification code</label>
 <input id="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,8}" minlength="6" maxlength="8" required>
@@ -95,6 +96,32 @@ workspaceRead.addEventListener('click',async()=>{
   message('NEON WORKSPACE READ PASSED. Revision: '+w.revision+'. '+keys.map(k=>k+': '+w[k].length).join(' · ')+'. No records or tokens displayed. No changes made.','ok');
  }catch(err){message(err instanceof Error?err.message:'Workspace read failed.','error')}
  finally{workspaceRead.disabled=false}
+});
+const isolation=document.querySelector('#isolation');
+isolation.addEventListener('click',async()=>{
+ isolation.disabled=true;
+ try{
+  const {data,response}=await request('/get-session');
+  const jwt=response.headers.get('set-auth-jwt');
+  if(!jwt||!data?.user?.id||!data?.session?.expiresAt||data.user.emailVerified!==true)throw new Error('No verified session');
+  if(data.user.email?.trim().toLowerCase()!==email.value.trim().toLowerCase())throw new Error('The active session differs from the entered email. Sign in with the intended account.');
+  await checkJwtLocally(jwt,data.user.id,AUTH);
+  const read=async(expectedLegacyId)=>fetch(new URL('workspace',BRIDGE),{method:'POST',headers:{Authorization:'Bearer '+jwt,'Content-Type':'application/json'},body:JSON.stringify({action:'workspace-read',expectedLegacyId}),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+  const own=await read();
+  if(own.status!==200)throw new Error('Own workspace denied ('+own.status+').');
+  const body=await own.json();
+  // Two explicitly authorized staging-only fixture owner IDs; never send to production.
+  const pair=['96f25c6c-7e3b-4dc9-9b93-d7ae9a84559b','e90683a5-464c-432d-bd25-29779b0820ea'];
+  if(body.ok!==true||!pair.includes(body.ownerId))throw new Error('Session is not an authorized isolation test fixture.');
+  const other=pair.find(id=>id!==body.ownerId);
+  const same=await read(body.ownerId);
+  if(same.status!==200)throw new Error('Explicit own workspace read denied.');
+  const denied=await read(other);
+  const rejection=await denied.json();
+  if(denied.status!==403||rejection.error!=='workspace_identity_mismatch'||rejection.data!==undefined)throw new Error('ISOLATION NOT CERTIFIED: unexpected cross-owner response ('+denied.status+').');
+  message('NEON WORKSPACE ISOLATION PASSED. Own workspace: HTTP 200. Other workspace: HTTP 403 (workspace_identity_mismatch). No records or tokens displayed. No changes made.','ok');
+ }catch(err){message(err instanceof Error?err.message:'Isolation test failed.','error')}
+ finally{isolation.disabled=false}
 });
 existing.addEventListener('click',async()=>{
  existing.disabled=true;
