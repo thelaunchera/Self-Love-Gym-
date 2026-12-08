@@ -386,8 +386,8 @@ export function coachR2Enabled(): boolean {
 }
 function configuredNeonAuth(): URL {
   const url = new URL(import.meta.env.VITE_SLG_NEON_AUTH_BASE_URL || '');
-  if (url.protocol !== 'https:' || !/^ep-[a-z0-9-]+\\.neonauth\\.[a-z0-9.-]+\\.neon\\.tech$/.test(url.hostname) ||
-      url.pathname.replace(/\\/$/, '') !== '/neondb/auth' || url.username || url.password || url.port || url.search || url.hash) {
+  if (url.protocol !== 'https:' || !/^ep-[a-z0-9-]+\.neonauth\.[a-z0-9.-]+\.neon\.tech$/.test(url.hostname) ||
+      url.pathname.replace(/\/$/, '') !== '/neondb/auth' || url.username || url.password || url.port || url.search || url.hash) {
     throw new Error('Private storage authentication is not configured.');
   }
   return url;
@@ -395,7 +395,7 @@ function configuredNeonAuth(): URL {
 async function coachR2Request(path: string, method: 'POST' | 'PUT', body: BodyInit, type: string, token: string) {
   // The route must be served by the first-party Gym Worker, never a server-supplied URL.
   if (window.location.origin !== 'https://gym.thelaunchera.com' ||
-      !/^\\/api\\/private-media(?:\\/[0-9a-f-]{36})?$/.test(path)) throw new Error('Invalid private storage route.');
+      !/^\/api\/private-media(?:\/[0-9a-f-]{36})?$/.test(path)) throw new Error('Invalid private storage route.');
   const response = await fetch(new URL(path, window.location.origin), {
     method, body, headers: { Authorization: 'Bearer ' + token, 'Content-Type': type },
     credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
@@ -405,7 +405,7 @@ async function coachR2Request(path: string, method: 'POST' | 'PUT', body: BodyIn
 }
 async function uploadCoachMediaR2(file: File, kind: 'photo' | 'video' | 'document'): Promise<CoachMediaReceipt> {
   const authUrl = configuredNeonAuth();
-  const session = await fetch(authUrl.href.replace(/\\/$/, '') + '/get-session', {
+  const session = await fetch(authUrl.href.replace(/\/$/, '') + '/get-session', {
     credentials: 'include', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
   });
   if (!session.ok) throw new Error('Sign in with Neon Auth to use private storage.');
