@@ -1,0 +1,27 @@
+name: Coach private R2 transport QA
+on:
+  pull_request:
+    paths:
+      - 'workers/slg-coach-media/**'
+      - 'public/apps/self-love-gym/private-r2-upload.mjs'
+      - '.github/workflows/coach-media-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  worker-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: workers/slg-coach-media
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - run: npx wrangler deploy --dry-run --outdir dist
+      - run: npx --yes tsx --test transport.test.mjs
