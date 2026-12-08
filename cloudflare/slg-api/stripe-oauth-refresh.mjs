@@ -30,5 +30,5 @@ export async function refreshStripeOAuth({coachId,env,repository,transport=fetch
  const encrypt=async(value,purpose)=>{const iv=crypto.getRandomValues(new Uint8Array(12));return {version:1,iv:hex(iv),ciphertext:hex(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(purpose)},key,encoder.encode(value)))};};
  const saved=await repository.finishRefresh(coachId,'test',claim,{accountId:acquired.accountId,access:await encrypt(token.access_token,'access'),refresh:await encrypt(token.refresh_token,'refresh'),expiresAt:new Date(Date.now()+3600000).toISOString()});
  return {status:saved?'refreshed':'reauthorize'};
- }catch{return {status:'reauthorize'};}
+ }catch{try{await repository.markReauthorizationRequired?.(coachId,claim);}catch{}return {status:'reauthorize'};}
 }
