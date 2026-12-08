@@ -1,6 +1,9 @@
 name: SLG OAuth staging deployment
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/slg-oauth-staging-deploy.yml']
 permissions:
   contents: read
 concurrency:
@@ -9,16 +12,17 @@ concurrency:
 jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
-    environment: slg-oauth-staging
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      WORKER_NAME: ${{ vars.SLG_STAGING_WORKER_NAME }}
-      EXPECTED_STAGING_URL: ${{ vars.SLG_STAGING_WORKER_URL }}
+      STAGING_DATABASE_URL: ${{ secrets.SLG_NEON_STAGING_URL }}
+      WORKER_NAME: slg-api-oauth-staging
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -27,31 +31,45 @@ jobs:
           node --test cloudflare/slg-api/stripe-oauth-neon.test.mjs
           node qa/billing-regression.mjs
           node qa/qa-cloudflare-worker-mocked.mjs
-      - name: Verify existing isolated Worker and required bindings
+      - name: Validate and provision only the dedicated staging script
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$CLOUDFLARE_API_TOKEN"
+          export CLOUDFLARE_ACCOUNT_ID="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
           [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]
-          [[ "$WORKER_NAME" =~ ^slg-[a-z0-9-]*(staging|preview|rehearsal)[a-z0-9-]*$ ]]
-          [[ "$EXPECTED_STAGING_URL" =~ ^https://[a-z0-9.-]+\.workers\.dev/?$ ]]
-          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$WORKER_NAME"
-          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/settings" > "$RUNNER_TEMP/settings.json"
-          jq -e '.success and (.result.bindings | any(.name=="STAGING_DATABASE_URL" and .type=="secret_text")) and (.result.bindings | all(.name!="DATABASE_URL" and .name!="RESEND_API_KEY" and .name!="STRIPE_APPS_LIVE_KEY" and .type!="r2_bucket"))' "$RUNNER_TEMP/settings.json" >/dev/null
-          jq -e '.result.bindings | all(.name!="STRIPE_APPS_LIVE_ENABLED" or .text=="false")' "$RUNNER_TEMP/settings.json" >/dev/null
-          jq -e '.result.bindings | all(.name!="STRIPE_APPS_OAUTH_ENABLED" or .text=="false")' "$RUNNER_TEMP/settings.json" >/dev/null
-          curl -fsS "${EXPECTED_STAGING_URL%/}/" | jq -e '.service=="Self Love Gym API"' >/dev/null
-      - name: Bundle and deploy with existing bindings preserved
-        shell: bash
-        run: |
-          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test "$WORKER_NAME" = slg-api-oauth-staging
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          curl -fsS -H "$auth" "$base/scripts" > "$RUNNER_TEMP/scripts.json"
+          jq -e '.success and (.result|type=="array")' "$RUNNER_TEMP/scripts.json" >/dev/null
+          jq -e '.result|any(.id=="slg-api")' "$RUNNER_TEMP/scripts.json" >/dev/null
+          if jq -e --arg n "$WORKER_NAME" '.result|any(.id==$n)' "$RUNNER_TEMP/scripts.json" >/dev/null; then
+            echo "::error::Dedicated staging Worker already exists; inspect before any update."
+            exit 1
+          fi
+          curl -fsS -H "$auth" "$base/subdomain" > "$RUNNER_TEMP/subdomain.json"
+          subdomain=$(jq -er '.result.subdomain|select(test("^[a-z0-9-]+$"))' "$RUNNER_TEMP/subdomain.json")
+          # No production bindings, no inheritance. Database secret optional at bootstrap.
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const bindings=['ENABLE_STAGING_SESSION','STRIPE_APPS_OAUTH_ENABLED','STRIPE_APPS_LIVE_ENABLED'].map(name=>({name,type:'plain_text',text:'false'}));
+          const d=process.env.STAGING_DATABASE_URL;
+          if(d){
+            const u=new URL(d);
+            if(!['postgres:','postgresql:'].includes(u.protocol)||u.hostname.replace('-pooler.','.')!=='ep-sweet-dream-be6npets.c-9.us-east-2.aws.neon.tech'||!u.username||!u.password)throw Error('Staging database host mismatch');
+            bindings.push({name:'STAGING_DATABASE_URL',type:'secret_text',text:d});
+          }
+          fs.writeFileSync(process.env.RUNNER_TEMP+'/metadata.json',JSON.stringify({main_module:'worker.mjs',compatibility_date:'2026-12-08',bindings}),{mode:0o600});
+          JS
+          trap 'rm -f "$RUNNER_TEMP/metadata.json"' EXIT
           npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --format=esm --platform=browser --outfile="$RUNNER_TEMP/worker.mjs"
-          jq -n '{main_module:"worker.mjs",keep_bindings:["secret_text","plain_text"],compatibility_date:"2026-12-08"}' > "$RUNNER_TEMP/metadata.json"
-          curl -fsS -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -F "metadata=@$RUNNER_TEMP/metadata.json;type=application/json" -F "worker.mjs=@$RUNNER_TEMP/worker.mjs;type=application/javascript+module" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$WORKER_NAME" | jq -e '.success' >/dev/null
-      - name: Verify callback remains disabled
-        shell: bash
-        run: |
-          set -euo pipefail
-          status=$(curl -sS -o /dev/null -w '%{http_code}' "${EXPECTED_STAGING_URL%/}/stripe/oauth/callback")
-          test "$status" = 503
-          echo "Staging callback deployed but disabled; no Stripe exchange attempted." >> "$GITHUB_STEP_SUMMARY"
+          curl -fsS -X PUT -H "$auth" -F "metadata=@$RUNNER_TEMP/metadata.json;type=application/json" -F "worker.mjs=@$RUNNER_TEMP/worker.mjs;type=application/javascript+module" "$base/scripts/$WORKER_NAME" | jq -e '.success' >/dev/null
+          curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d '{"enabled":true}' "$base/scripts/$WORKER_NAME/subdomain" | jq -e '.success' >/dev/null
+          url="https://$WORKER_NAME.$subdomain.workers.dev"
+          curl --retry 5 --retry-all-errors --retry-delay 3 -fsS "$url/" | jq -e '.service=="Self Love Gym API"' >/dev/null
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/stripe/oauth/callback")" = 503
+          echo "Staging Worker: $WORKER_NAME" >> "$GITHUB_STEP_SUMMARY"
+          echo "Staging URL: $url" >> "$GITHUB_STEP_SUMMARY"
+          echo "OAuth and live mode disabled. No production bindings inherited." >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$STAGING_DATABASE_URL" ]]; then echo "Staging DB binding configured; connectivity not yet certified." >> "$GITHUB_STEP_SUMMARY"; else echo "Staging DB binding not configured; bootstrap only." >> "$GITHUB_STEP_SUMMARY"; fi
