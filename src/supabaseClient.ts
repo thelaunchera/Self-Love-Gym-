@@ -435,7 +435,7 @@ function configuredNeonAuth(): URL {
   }
   return url;
 }
-async function coachR2Request(path: string, method: 'POST' | 'PUT', body: BodyInit, type: string, token: string) {
+async function coachR2Request(path: string, method: 'POST' | 'PUT', body: BodyInit, type: string, token: string, binary = false) {
   // The route must be served by the first-party Gym Worker, never a server-supplied URL.
   if (window.location.origin !== 'https://gym.thelaunchera.com' ||
       !/^\/api\/private-media(?:\/[0-9a-f-]{36})?$/.test(path)) throw new Error('Invalid private storage route.');
@@ -444,7 +444,7 @@ async function coachR2Request(path: string, method: 'POST' | 'PUT', body: BodyIn
     credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
   });
   if (!response.ok) throw new Error('Private storage request failed (' + response.status + ').');
-  return response.json();
+  return binary ? response.blob() : response.json();
 }
 async function uploadCoachMediaR2(file: File, kind: 'photo' | 'video' | 'document'): Promise<CoachMediaReceipt> {
   const owner = neonLoginEnabled ? await neonCoachAuth.getUser() : null;
@@ -491,7 +491,34 @@ export async function uploadCoachWorkoutMedia(file: File, kind: 'photo' | 'video
   });
   return coachMediaRequest({ action: 'upload', kind, file_name: file.name, mime_type: file.type, content_base64 });
 }
-export function getCoachWorkoutMediaStatus(request_id: string) {
+async function readCoachR2(request_id: string, action: 'r2_status' | 'r2_download') {
+  if (!coachR2Enabled() || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(request_id)) throw Error('Private media unavailable.');
+  const owner = neonLoginEnabled ? await neonCoachAuth.getUser() : null;
+  if (neonLoginEnabled && !owner) throw Error('Verified Coach Desk session required.');
+  const session = await fetch(configuredNeonAuth().href.replace(/\/$/, '') + '/get-session', {credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+  if (!session.ok) throw Error('Private media session unavailable.');
+  const token = session.headers.get('set-auth-jwt');
+  const identity = await session.json();
+  if (!token || !identity?.user?.id || !identity?.session?.expiresAt) throw Error('Private media session unavailable.');
+  if (owner && (await neonCoachAuth.getUser())?.userId !== owner.userId) throw Error('Coach session changed.');
+  const result = await coachR2Request('/api/private-media','POST',JSON.stringify({action,request_id}),'application/json',token,action==='r2_download');
+  if (owner && (await neonCoachAuth.getUser())?.userId !== owner.userId) throw Error('Coach session changed.');
+  return result;
+}
+export async function downloadCoachPrivateMedia(request_id: string, name: string) {
+  const blob = await readCoachR2(request_id,'r2_download');
+  if (!(blob instanceof Blob)) throw Error('Invalid private file.');
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href=url; link.download=name.replace(/[\\/\u0000-\u001f]/g,'_') || 'private-file';
+  try { document.body.appendChild(link); link.click(); } finally { link.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000); }
+}
+export async function getCoachWorkoutMediaStatus(request_id: string): Promise<CoachMediaReceipt> {
+  if (coachR2Enabled()) {
+    const receipt = await readCoachR2(request_id,'r2_status');
+    if (receipt?.request_id !== request_id || !['pending','completed'].includes(receipt.status) || (receipt.status==='completed' && receipt.verified!==true)) throw Error('Invalid private storage receipt.');
+    return {request_id,status:receipt.status};
+  }
   legacyOnly();
   return coachMediaRequest({ action: 'upload_status', request_id });
 }
