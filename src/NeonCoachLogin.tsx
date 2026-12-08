@@ -1,0 +1,12 @@
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { neonCoachAuth } from './neonCoachAuth';
+import { createNeonWorkspaceClient } from './neonWorkspaceClient';
+import { createNeonCoachDataClient } from './neonCoachDataClient';
+export default function NeonCoachLogin(){
+ const [email,setEmail]=useState(''),[code,setCode]=useState(''),[sent,setSent]=useState(false),[signup,setSignup]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[user,setUser]=useState<Awaited<ReturnType<typeof neonCoachAuth.getUser>>>(null);
+ async function restore(){const account=await neonCoachAuth.getUser();if(account){await Promise.all([createNeonWorkspaceClient(account.userId,fetch,'production').get(),createNeonCoachDataClient(account.userId,fetch,'production').getBusinessProfile()]);}setUser(account);}
+ useEffect(()=>{void restore().catch(()=>setNotice('Please sign in to restore your workspace.'));},[]);
+ async function submit(e:FormEvent){e.preventDefault();setBusy(true);setNotice('');try{if(sent){await neonCoachAuth.verifyCode(email,code);setCode('');await restore();}else{await neonCoachAuth.sendCode(email);setSent(true);setNotice('Check your email for your one-time code.');}}catch(e){setNotice(e instanceof Error?e.message:'Please try again.');}finally{setBusy(false);}}
+ return <main className="coach-splash"><div className="coach-splash-inner"><h1>Coach Desk</h1>{user?<><p>Verified {user.isAdmin?'administrator':'coach'} session.</p><p>Workspace and profile access verified. Full workspace activation is pending.</p><button disabled={busy} onClick={async()=>{setBusy(true);try{await neonCoachAuth.signOut();setUser(null);setSent(false);setCode('');setNotice('Signed out.');}catch{setNotice('Sign out failed. Please retry.');}finally{setBusy(false);}}}>Log out</button></>:<><h2>{signup?'Sign up':'Log back in'}</h2><form onSubmit={submit}><label>Email<input type="email" autoComplete="email" required value={email} disabled={sent||busy} onChange={e=>setEmail(e.target.value)}/></label>{sent&&<label>Verification code<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,8}" required value={code} onChange={e=>setCode(e.target.value)}/></label>}<button disabled={busy}>{sent?'Verify code':'Send one-time code'}</button></form><button disabled={busy} onClick={()=>{setSignup(!signup);setSent(false);setCode('');setNotice('');}}>{signup?'Log back in':'Sign up'}</button></>}<p role="status">{notice}</p></div></main>;
+}

@@ -31,6 +31,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
+import NeonCoachLogin from './NeonCoachLogin';
 import CoachCalendar, { formatStart } from './CoachCalendar';
 import CoachPayments from './CoachPayments';
 import VisitResponse from './VisitResponse';
@@ -330,7 +331,7 @@ function CoachDeskSplash({ language }: { language: Language }) {
   );
 }
 
-function App() {
+function LegacyCoachApp() {
   const [emailConfirmation, setEmailConfirmation] = useState<{message:string; resolve:(answer:boolean)=>void}|null>(null);
   function confirmEmailAction(message:string): Promise<boolean> {
     return new Promise(resolve => setEmailConfirmation({message,resolve}));
@@ -2685,5 +2686,5 @@ function App() {
   );
 }
 
-export default App;
+export default function App(){ return import.meta.env.VITE_SLG_NEON_LOGIN_ENABLED === 'true' ? <NeonCoachLogin/> : <LegacyCoachApp/>; }
 
