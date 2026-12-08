@@ -29,9 +29,9 @@ jobs:
             sk_live_*|rk_live_*) echo "Live secret credential format recognized";;
             pk_*) echo "::error::Publishable key supplied, not a server credential"; exit 1;;
             sk_test_*|rk_test_*) echo "::error::Sandbox credential supplied, not LIVE"; exit 1;;
-            *) echo "::error::Unrecognized Stripe credential format after whitespace normalization; no credential transmitted"; exit 1;;
+            *) echo "Nonstandard credential format; Stripe will validate it against the read-only account endpoint";;
           esac
-          if [[ "$STRIPE_API_KEY" =~ [[:space:]] ]]; then echo "::error::Internal whitespace in credential"; exit 1; fi
+          if [[ ! "$STRIPE_API_KEY" =~ ^[A-Za-z0-9_-]+$ ]]; then echo "::error::Credential contains unexpected characters; no request sent"; exit 1; fi
           echo "::add-mask::$STRIPE_API_KEY"
           status=$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/slg-stripe-account.json" --write-out '%{http_code}' --header "Authorization: Bearer $STRIPE_API_KEY" https://api.stripe.com/v1/account)
           trap 'rm -f "$RUNNER_TEMP/slg-stripe-account.json"' EXIT
@@ -39,9 +39,13 @@ jobs:
           jq -e '.id == "acct_1UkTBTDthuGd4LET"' "$RUNNER_TEMP/slg-stripe-account.json" >/dev/null || { echo "::error::Wrong Stripe account; refusing to proceed"; exit 1; }
           echo "CERTIFIED: dedicated SLG developer LIVE account identity; no payments or writes."
       - name: Check Stripe CLI and Apps plugin availability
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          npm install --global @stripe/cli
+          gh release download --repo stripe/stripe-cli --pattern "stripe_*_linux_x86_64.tar.gz" --dir "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP"/stripe_*_linux_x86_64.tar.gz -C "$RUNNER_TEMP" stripe
+          sudo install -m 0755 "$RUNNER_TEMP/stripe" /usr/local/bin/stripe
           stripe version
           stripe plugin install apps
           stripe apps upload --help
