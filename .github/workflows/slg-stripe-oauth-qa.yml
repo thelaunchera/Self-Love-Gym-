@@ -17,4 +17,5 @@ jobs:
         with:
           node-version: '22'
       - run: node --test cloudflare/slg-api/stripe-oauth-neon.test.mjs cloudflare/slg-api/stripe-oauth-callback.test.mjs cloudflare/slg-api/stripe-oauth-refresh.test.mjs
+      - run: node --test neon/functions/coach-auth-bridge/stripe-oauth-install.test.mjs
       - run: node qa/billing-regression.mjs
