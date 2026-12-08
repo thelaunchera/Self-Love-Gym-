@@ -31,7 +31,8 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import NeonCoachLogin from './NeonCoachLogin';
+import { neonCoachAuth } from './neonCoachAuth';
+import { neonLoginEnabled } from './supabaseClient';
 import CoachCalendar, { formatStart } from './CoachCalendar';
 import CoachPayments from './CoachPayments';
 import VisitResponse from './VisitResponse';
@@ -374,6 +375,7 @@ function LegacyCoachApp() {
   }
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [otpSent,setOtpSent]=useState(false);
   const [creatingAccount, setCreatingAccount] = useState(false);
   const [recoveringPassword, setRecoveringPassword] = useState(() => {
     const query = new URLSearchParams(window.location.search);
@@ -1229,6 +1231,7 @@ function LegacyCoachApp() {
   async function signIn() {
     setErrorMessage('');
     setAuthNotice('');
+    if(neonLoginEnabled){try{if(!otpSent){await neonCoachAuth.sendCode(loginEmail);setOtpSent(true);setAuthNotice('Check your email for your one-time code.');}else{await neonCoachAuth.verifyCode(loginEmail,loginPassword);setLoginPassword('');setOtpSent(false);await restore();}}catch(e){setErrorMessage(e instanceof Error?e.message:'Sign in failed');}return;}
     if (!loginEmail.trim() || loginPassword.length < 6) {
       setErrorMessage(language === 'es' ? 'Ingresa tu correo y una contraseña de al menos 6 caracteres.' : 'Enter your email and a password of at least 6 characters.');
       return;
@@ -1465,7 +1468,7 @@ function LegacyCoachApp() {
           <p style={{ fontWeight: 700, marginBottom: 8 }}>{creatingAccount ? (language === 'es' ? 'CREAR TU CUENTA' : 'CREATE YOUR ACCOUNT') : (language === 'es' ? 'ENTRAR A TU CUENTA' : 'SIGN IN')}</p>
           <form onSubmit={event => { event.preventDefault(); void signIn(); }} style={{ display: 'grid', gap: 12, textAlign: 'left' }}>
             <label>{language === 'es' ? 'Correo electrónico' : 'Email'}<input type="email" autoComplete="email" required value={loginEmail} onChange={event => setLoginEmail(event.target.value)} style={{ width: '100%', padding: 12 }} /></label>
-            <label>{language === 'es' ? 'Contraseña' : 'Password'}<input type="password" autoComplete={creatingAccount ? 'new-password' : 'current-password'} minLength={6} required value={loginPassword} onChange={event => setLoginPassword(event.target.value)} style={{ width: '100%', padding: 12 }} /></label>
+            {neonLoginEnabled ? (otpSent && <label>{language==='es'?'Código de verificación':'Verification code'}<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,8}" required value={loginPassword} onChange={event=>setLoginPassword(event.target.value)}/></label>) : <label>{language === 'es' ? 'Contraseña' : 'Password'}<input type="password" autoComplete={creatingAccount ? 'new-password' : 'current-password'} minLength={6} required value={loginPassword} onChange={event => setLoginPassword(event.target.value)} style={{ width: '100%', padding: 12 }} /></label>}
           <button type="submit" className="primary-button" disabled={!ready} style={{ width: '100%', justifyContent: 'center', padding: 15 }}>
             <LogIn size={18} /> {ready ? (creatingAccount ? (language === 'es' ? 'Crear cuenta' : 'Create account') : (language === 'es' ? 'Iniciar sesión' : 'Sign in')) : (language === 'es' ? 'Cargando…' : 'Loading…')}
           </button>
@@ -2686,5 +2689,5 @@ function LegacyCoachApp() {
   );
 }
 
-export default function App(){ return import.meta.env.VITE_SLG_NEON_LOGIN_ENABLED === 'true' ? <NeonCoachLogin/> : <LegacyCoachApp/>; }
+export default function App(){ return <LegacyCoachApp/>; }
 
