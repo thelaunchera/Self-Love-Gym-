@@ -1,3 +1,4 @@
+import { neon } from '@neondatabase/serverless';
 import worker from './worker.js';
 const reply=(ok,status,code)=>Response.json({ok,...(code?{code}:{})},{status,headers:{'Cache-Control':'no-store'}});
 export default {async fetch(req,env,ctx){
@@ -11,14 +12,15 @@ export default {async fetch(req,env,ctx){
   const u=new URL(env.STAGING_DATABASE_URL);
   if(!['postgres:','postgresql:'].includes(u.protocol)||u.hostname.replace('-pooler.','.')!=='ep-sweet-dream-be6npets.c-9.us-east-2.aws.neon.tech'||!u.username||!u.password)return reply(false,503,'binding_invalid');
   phase='fetch';
+  const sql=neon(env.STAGING_DATABASE_URL);
   const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),10000);
-  let r;
-  try{r=await fetch('https://'+u.hostname.replace('-pooler.','.')+'/sql',{method:'POST',redirect:'error',signal:controller.signal,headers:{'Content-Type':'application/json','Neon-Connection-String':env.STAGING_DATABASE_URL,'Neon-Raw-Text-Output':'false','Neon-Array-Mode':'false'},body:JSON.stringify({query:"SELECT 1 AS probe, (SELECT count(*) FROM (SELECT state_hash FROM slg_private.stripe_oauth_states LIMIT 0) a)=0 AS states, (SELECT count(*) FROM (SELECT coach_id FROM slg_private.stripe_oauth_connections LIMIT 0) b)=0 AS connections, (SELECT count(*) FROM (SELECT legacy_user_id FROM slg_private.auth_identity_map LIMIT 0) c)=0 AS identities",params:[]})});}finally{clearTimeout(timeout);}
+  const timeout=setTimeout(()=>controller.abort(),15000);
+  let rows;
+  try{
+   rows=await sql.query("SELECT 1 AS probe, (SELECT count(*) FROM (SELECT state_hash FROM slg_private.stripe_oauth_states LIMIT 0) a)=0 AS states, (SELECT count(*) FROM (SELECT coach_id FROM slg_private.stripe_oauth_connections LIMIT 0) b)=0 AS connections, (SELECT count(*) FROM (SELECT legacy_user_id FROM slg_private.auth_identity_map LIMIT 0) c)=0 AS identities",[],{fetchOptions:{signal:controller.signal}});
+  }finally{clearTimeout(timeout);}
   phase='response';
-  if(!r.ok){let sqlstate;try{const e=await r.json();if(/^[0-9A-Z]{5}$/.test(e.code||''))sqlstate=e.code;}catch{}return reply(false,503,'neon_http_'+r.status+(sqlstate?'_'+sqlstate:''));}
-  const {rows}=await r.json();
   const x=rows?.[0];const ok=rows?.length===1&&(x.probe===1||x.probe==='1')&&x.states===true&&x.connections===true&&x.identities===true;
   return reply(ok,ok?200:503,ok?undefined:'unexpected_result');
- }catch(e){const kind=['TypeError','AbortError','SyntaxError','RangeError','Error'].includes(e?.name)?e.name:'Other';return reply(false,503,'probe_'+phase+'_'+kind);}
+ }catch(e){if(/^[0-9A-Z]{5}$/.test(e?.code||''))return reply(false,503,'neon_sql_'+e.code);const kind=['TypeError','AbortError','SyntaxError','RangeError','Error'].includes(e?.name)?e.name:'Other';return reply(false,503,'probe_'+phase+'_'+kind);}
 }};
