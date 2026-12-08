@@ -55,11 +55,14 @@ jobs:
           set -euo pipefail
           test -n "$NEON_API_KEY"
           curl -fsS -H "Authorization: Bearer $NEON_API_KEY" "$FUNCTION_API" > before.json
-          jq -e '.active_deployment.status == "completed" and .slug == "coachauthbridge"' before.json >/dev/null
+          jq '(.data // .function // .) | if type == "array" then map(select(.slug == "coachauthbridge")) | first else . end' before.json > normalized.json
+          mv normalized.json before.json
+          jq -e '.active_deployment.status == "completed" and .slug == "coachauthbridge"' before.json >/dev/null || { echo 'Existing function preflight failed'; jq '{slug, active_status: .active_deployment.status}' before.json; exit 1; }
           curl -fsS -X POST -H "Authorization: Bearer $NEON_API_KEY" -F 'zip=@coachauthbridge.zip' -F 'runtime=nodejs24' -F 'environment={"SLG_AUTH_BRIDGE_MODE":"production","SLG_NATIVE_ENROLLMENT_ENABLED":"false","STRIPE_APPS_OAUTH_ENABLED":"false"}' "$FUNCTION_API/deployments" > deployment.json
-          id=$(jq -er '.id' deployment.json)
+          id=$(jq -er '(.data // .deployment // .).id' deployment.json)
           for i in $(seq 1 60); do
-            curl -fsS -H "Authorization: Bearer $NEON_API_KEY" "$FUNCTION_API" > status.json
+            curl -fsS -H "Authorization: Bearer $NEON_API_KEY" "$FUNCTION_API" > raw-status.json
+            jq '(.data // .function // .) | if type == "array" then map(select(.slug == "coachauthbridge")) | first else . end' raw-status.json > status.json
             if jq -e --argjson id "$id" '.active_deployment.id == $id and .active_deployment.status == "completed"' status.json >/dev/null; then break; fi
             if jq -e '.current_deployment.status == "failed"' status.json >/dev/null; then exit 1; fi
             sleep 5
