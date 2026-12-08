@@ -1,0 +1,40 @@
+name: SLG Stripe Apps registration preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/slg-stripe-app-registration.yml']
+permissions:
+  contents: read
+concurrency:
+  group: slg-stripe-app-registration
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify developer credential and account identity (read only)
+        env:
+          STRIPE_API_KEY: ${{ secrets.SLG_STRIPE_DEVELOPER_LIVE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$STRIPE_API_KEY" ]]; then
+            echo "::error::SLG_STRIPE_DEVELOPER_LIVE_KEY is not configured. Use only the new developer account credential, never the existing billing key."
+            exit 1
+          fi
+          case "$STRIPE_API_KEY" in sk_live_*|rk_live_*) ;; *) echo "::error::Expected a live developer credential"; exit 1;; esac
+          status=$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/slg-stripe-account.json" --write-out '%{http_code}' --header "Authorization: Bearer $STRIPE_API_KEY" https://api.stripe.com/v1/account)
+          trap 'rm -f "$RUNNER_TEMP/slg-stripe-account.json"' EXIT
+          if [[ "$status" != 200 ]]; then echo "::error::Stripe account preflight HTTP $status"; exit 1; fi
+          jq -e '.id == "acct_1UkTBTDthuGd4LET"' "$RUNNER_TEMP/slg-stripe-account.json" >/dev/null || { echo "::error::Wrong Stripe account; refusing to proceed"; exit 1; }
+          echo "CERTIFIED: dedicated SLG developer LIVE account identity; no payments or writes."
+      - name: Check Stripe CLI and Apps plugin availability
+        run: |
+          set -euo pipefail
+          npm install --global @stripe/cli
+          stripe version
+          stripe plugin install apps
+          stripe apps upload --help
+          echo "Registration capability preflight only. No app uploaded or published."
