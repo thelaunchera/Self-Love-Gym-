@@ -9,7 +9,13 @@ const missing = required.filter((key) => !env(key));
 const sql = env('DATABASE_URL') ? neon(env('DATABASE_URL')) : null;
 const jwks = env('NEON_AUTH_JWKS_URL') ? createRemoteJWKSet(new URL(env('NEON_AUTH_JWKS_URL'))) : null;
 const issuer = env('NEON_AUTH_BASE_URL') ? new URL(env('NEON_AUTH_BASE_URL')).origin : '';
+const PRODUCTION_ISSUER = 'https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech';
 const STAGING_ISSUER = 'https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech';
+const production = env('SLG_AUTH_BRIDGE_MODE') === 'production';
+const expectedIssuer = production ? PRODUCTION_ISSUER : STAGING_ISSUER;
+const expectedAuthBase = expectedIssuer + '/neondb/auth';
+const validAuthConfig = env('NEON_AUTH_BASE_URL').replace(/\/$/,'') === expectedAuthBase
+  && env('NEON_AUTH_JWKS_URL') === expectedAuthBase + '/.well-known/jwks.json';
 const ALLOWED_ORIGINS = new Set(['https://gym.thelaunchera.com']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -70,7 +76,7 @@ export default {
     if (request.headers.get('origin') && !ALLOWED_ORIGINS.has(request.headers.get('origin'))) {
       return response(request,403,{ok:false,error:'origin_not_allowed'});
     }
-    if (missing.length || !sql || !jwks || issuer !== STAGING_ISSUER) {
+    if (missing.length || !sql || !jwks || issuer !== expectedIssuer || !validAuthConfig) {
       return response(request,503,{ok:false,error:'auth_bridge_not_configured'});
     }
     const auth = request.headers.get('authorization') || '';
@@ -79,8 +85,8 @@ export default {
     let payload;
     try {
       ({ payload } = await jwtVerify(bearer[1], jwks, {
-        issuer: STAGING_ISSUER,
-        audience: STAGING_ISSUER,
+        issuer: expectedIssuer,
+        audience: expectedIssuer,
         requiredClaims: ['iss','aud','sub','iat','exp'],
         algorithms:['EdDSA'],
         clockTolerance:5,
@@ -120,7 +126,7 @@ export default {
       if (!permissions.canAccessCoachDesk) return response(request,403,{ok:false,error:'coach_access_not_active'});
       const route = new URL(request.url).pathname;
       if(route==='/stripe/oauth/start'){
-        if(env('STRIPE_APPS_OAUTH_ENABLED')!=='true')return response(request,503,{ok:false,error:'oauth_unavailable'});
+        if(production || env('STRIPE_APPS_OAUTH_ENABLED')!=='true')return response(request,503,{ok:false,error:'oauth_unavailable'});
         const bytes=crypto.getRandomValues(new Uint8Array(32));
         const state=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
         const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(state))),b=>b.toString(16).padStart(2,'0')).join('');
