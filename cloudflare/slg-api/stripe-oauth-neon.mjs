@@ -22,7 +22,7 @@ export function stripeOAuthRepository(sql, approveCanonicalCoach) {
    if(!await approveCanonicalCoach(record.coachId)) return false;
    const rows=await sql(`INSERT INTO slg_private.stripe_oauth_connections(coach_id,mode,account_id,access_ciphertext,refresh_ciphertext,expires_at)
    VALUES ($1::uuid,$2,$3,$4::jsonb,$5::jsonb,$6::timestamptz)
-   ON CONFLICT (coach_id,mode) DO NOTHING RETURNING coach_id`,[record.coachId,record.mode,record.accountId,JSON.stringify(record.access),JSON.stringify(record.refresh),record.expiresAt]);
+   ON CONFLICT DO NOTHING RETURNING coach_id`,[record.coachId,record.mode,record.accountId,JSON.stringify(record.access),JSON.stringify(record.refresh),record.expiresAt]);
    return rows.length===1;
   }
  };
