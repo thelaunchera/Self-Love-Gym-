@@ -1,0 +1,29 @@
+// sql(query, params) must use the same environment as the verified Coach Auth Bridge.
+// approveCanonicalCoach is a server-side dependency, never supplied by the browser.
+export function stripeOAuthRepository(sql, approveCanonicalCoach) {
+ if(typeof sql!=='function'||typeof approveCanonicalCoach!=='function') throw Error('OAuth dependencies unavailable');
+ return {
+  async createState(identity, mode) {
+   if(identity?.mapping_status!=='verified'||identity.emailVerified!==true||!identity.legacy_user_id||mode!=='test') throw Error('OAuth identity unavailable');
+   const coachId=identity.legacy_user_id;
+   if(!await approveCanonicalCoach(coachId)) throw Error('OAuth access denied');
+   const state=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(state))),b=>b.toString(16).padStart(2,'0')).join('');
+   const rows=await sql('INSERT INTO slg_private.stripe_oauth_states(state_hash,coach_id,mode) VALUES ($1,$2::uuid,$3) RETURNING state_hash',[hash,coachId,mode]);
+   if(rows.length!==1) throw Error('OAuth state unavailable');
+   return state;
+  },
+  async consumeState(hash) {
+   const rows=await sql('UPDATE slg_private.stripe_oauth_states SET used_at=now() WHERE state_hash=$1 AND used_at IS NULL AND expires_at>now() RETURNING coach_id AS "coachId",mode',[hash]);
+   return rows.length===1?rows[0]:null;
+  },
+  async isCoachApproved(coachId) { return (await approveCanonicalCoach(coachId))===true; },
+  async saveExclusive(record) {
+   if(!await approveCanonicalCoach(record.coachId)) return false;
+   const rows=await sql(`INSERT INTO slg_private.stripe_oauth_connections(coach_id,mode,account_id,access_ciphertext,refresh_ciphertext,expires_at)
+   VALUES ($1::uuid,$2,$3,$4::jsonb,$5::jsonb,$6::timestamptz)
+   ON CONFLICT (coach_id,mode) DO NOTHING RETURNING coach_id`,[record.coachId,record.mode,record.accountId,JSON.stringify(record.access),JSON.stringify(record.refresh),record.expiresAt]);
+   return rows.length===1;
+  }
+ };
+}
