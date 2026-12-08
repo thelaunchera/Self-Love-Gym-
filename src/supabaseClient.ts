@@ -78,6 +78,7 @@ export const auth = {
     return { name, phone, coachName, brandColor, signature };
   },
   async updatePassword(password: string) {
+    legacyOnly();
     const { error } = await supabase.auth.updateUser({ password });
     if (error) throw error;
   },
@@ -102,15 +103,18 @@ export const auth = {
     return { userId: data.user.id, name: data.user.user_metadata?.name || data.user.email || 'Coach', email: data.user.email };
   },
   async signInWithPassword(email: string, password: string) {
+    legacyOnly();
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw error;
   },
   async signUp(email: string, password: string) {
+    legacyOnly();
     const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: AUTH_RETURN_URL } });
     if (error) throw error;
     return { session: data.session };
   },
   async resetPassword(email: string) {
+    legacyOnly();
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: AUTH_RETURN_URL });
     if (error) throw error;
   },
@@ -224,7 +228,7 @@ export const ownerAccess = {
     return Boolean(data);
   },
   async listInvites() {
-    if(neonLoginEnabled)return [];
+    legacyOnly();
     const { data, error } = await supabase.from('coach_invites').select('email,created_at').order('created_at', { ascending: false });
     if (error) throw error;
     return data ?? [];
