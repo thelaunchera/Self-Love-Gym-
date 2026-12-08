@@ -22,6 +22,7 @@ small{display:block;color:var(--muted);margin-top:18px}a{color:inherit}
 <button id="send" type="submit">Send one-time code</button>
 </form>
 <button id="existing" type="button" style="background:#eee9f7">Verify my existing session · No email</button>
+<button id="workspaceRead" type="button" style="background:#eee9f7">Check my Coach Desk workspace · Read only</button>
 <form id="codeStep" hidden>
 <label for="otp">Verification code</label>
 <input id="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,8}" minlength="6" maxlength="8" required>
@@ -37,6 +38,7 @@ const BRIDGE='https://br-young-shape-betnktlh-coachauthbridge.compute.c-9.us-eas
 const emailForm=document.querySelector('#emailForm'),codeStep=document.querySelector('#codeStep');
 const email=document.querySelector('#email'),otp=document.querySelector('#otp'),status=document.querySelector('#status');
 const send=document.querySelector('#send'),verify=document.querySelector('#verify'),existing=document.querySelector('#existing');
+const workspaceRead=document.querySelector('#workspaceRead');
 let pendingEmail='';
 function message(text,kind=''){status.textContent=text;status.className='status '+kind}
 async function request(path,body){
@@ -78,6 +80,22 @@ async function inspectSession(){
  message('REAL NEON AUTH SESSION VERIFIED. Email verified: '+String(data.user.emailVerified===true)+'. '+verdict+' Token value was never displayed or stored.','ok');
 
 }
+workspaceRead.addEventListener('click',async()=>{
+ workspaceRead.disabled=true;
+ try{
+  const {data,response}=await request('/get-session');
+  const jwt=response.headers.get('set-auth-jwt');
+  if(!jwt||!data?.user?.id||!data?.session?.expiresAt)throw new Error('No active session');
+  await checkJwtLocally(jwt,data.user.id,AUTH);
+  const result=await fetch(new URL('workspace',BRIDGE),{method:'POST',headers:{Authorization:'Bearer '+jwt,'Content-Type':'application/json'},body:JSON.stringify({action:'workspace-read'}),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+  if(!result.ok)throw new Error('Workspace request denied ('+result.status+').');
+  const body=await result.json(),w=body.data;
+  const keys=['clients','sessions','payments','checkins','memberships','reminders'];
+  if(body.ok!==true||!Number.isSafeInteger(w?.revision)||!keys.every(k=>Array.isArray(w[k])))throw new Error('Invalid workspace response.');
+  message('NEON WORKSPACE READ PASSED. Revision: '+w.revision+'. '+keys.map(k=>k+': '+w[k].length).join(' · ')+'. No records or tokens displayed. No changes made.','ok');
+ }catch(err){message(err instanceof Error?err.message:'Workspace read failed.','error')}
+ finally{workspaceRead.disabled=false}
+});
 existing.addEventListener('click',async()=>{
  existing.disabled=true;
  try{await inspectSession()}catch(err){message('No active Neon Auth session: '+(err instanceof Error?err.message:'not authenticated')+'. Sign in with OTP only if needed.','error')}
