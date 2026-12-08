@@ -81,7 +81,15 @@ jobs:
           curl -fsS -X PUT -H "$auth" -F "metadata=@$RUNNER_TEMP/metadata.json;type=application/json" -F "worker.mjs=@$RUNNER_TEMP/worker.mjs;type=application/javascript+module" "$base/scripts/$WORKER_NAME" | jq -e '.success' >/dev/null
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/stripe/oauth/callback")" = 503
           test "$(curl -sS -X POST -o /dev/null -w '%{http_code}' "$url/internal/staging-neon-health")" = 404
-          curl --retry 5 --retry-all-errors --retry-delay 3 -fsS -X POST -H "Authorization: Bearer $STAGING_HEALTH_KEY" "$url/internal/staging-neon-health" | jq -e '.ok==true' >/dev/null
+          for attempt in 1 2 3 4 5 6; do
+            status=$(curl -sS -X POST -H "Authorization: Bearer $STAGING_HEALTH_KEY" "$url/internal/staging-neon-health" -o "$RUNNER_TEMP/probe.json" -w '%{http_code}')
+            if [[ "$status" == 200 ]] && jq -e '.ok==true' "$RUNNER_TEMP/probe.json" >/dev/null; then break; fi
+            code=$(jq -r '.code // "not_available"' "$RUNNER_TEMP/probe.json" 2>/dev/null || echo not_available)
+            [[ "$code" =~ ^(isolation_guard|binding_missing|binding_invalid|unexpected_result|probe_exception|neon_http_[0-9]{3}(_[0-9A-Z]{5})?|not_available)$ ]] || code=unknown
+            echo "Authenticated probe: HTTP $status, diagnostic $code"
+            if [[ "$attempt" == 6 ]]; then exit 1; fi
+            sleep 3
+          done
           echo "CERTIFIED: deployed staging Worker queried Neon staging and all three OAuth/identity tables." 
           echo "CERTIFIED: deployed staging Worker queried Neon staging and all three OAuth/identity tables." >> "$GITHUB_STEP_SUMMARY"
           echo "OAuth remains disabled; no Stripe requests or data mutations." >> "$GITHUB_STEP_SUMMARY"
