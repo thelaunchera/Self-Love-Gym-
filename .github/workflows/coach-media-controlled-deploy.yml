@@ -43,7 +43,20 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN"
-          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          export CLOUDFLARE_ACCOUNT_ID="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]] || { echo "::error::Invalid Cloudflare account ID"; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
+          for resource in workers/scripts r2/buckets/slg-coach-media; do
+            status=$(curl -sS -o "$RUNNER_TEMP/cf-media-probe.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/$resource")
+            echo "Cloudflare $resource: HTTP $status"
+            if [[ "$status" != 200 ]] || ! jq -e '.success == true' "$RUNNER_TEMP/cf-media-probe.json" >/dev/null; then
+              jq -r '.errors[]? | "Cloudflare error code: \(.code)"' "$RUNNER_TEMP/cf-media-probe.json"
+              echo "::error::Cloudflare rejected $resource; verify account and scoped token permissions"
+              exit 1
+            fi
+          done
+          rm -f "$RUNNER_TEMP/cf-media-probe.json"
           npx wrangler r2 bucket info slg-coach-media >/dev/null
           npx wrangler deployments list --name slg-coach-media >/dev/null
       - name: Publish gated Worker without changing existing routes or secrets
@@ -53,6 +66,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
+          export CLOUDFLARE_ACCOUNT_ID="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]] || { echo "::error::Invalid Cloudflare account ID"; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
           grep -Fx 'SLG_MEDIA_ENABLED = "false"' wrangler.toml
           npx wrangler deploy --keep-vars --var SLG_MEDIA_ENABLED:false
           npx wrangler deployments list --name slg-coach-media
