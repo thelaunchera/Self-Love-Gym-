@@ -1,3 +1,5 @@
+import { stripeOAuthCallback } from './stripe-oauth-callback.mjs';
+import { stripeOAuthRepository } from './stripe-oauth-neon.mjs';
 const origin="https://gym.thelaunchera.com";
 function productionDatabase(env){
  const u=new URL(env.DATABASE_URL);
@@ -76,6 +78,24 @@ export default {async fetch(req,env){
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers:h});
   if(req.method!=="POST")return Response.json({error:"Method not allowed"},{status:405,headers:h});
   try{const id=req.headers.has("Authorization")?await validateJwt(req,env):await validateSession(req,env);return Response.json(id?{authenticated:true}:{authenticated:false},{status:id?200:401,headers:h});}catch{return Response.json({error:"Session unavailable"},{status:503,headers:h});}
+ }
+ if(path==="/stripe/oauth/callback"){
+  if(env.ENABLE_STAGING_SESSION!=="true"||env.STRIPE_APPS_OAUTH_ENABLED!=="true"||env.STRIPE_APPS_LIVE_ENABLED==="true")return json({error:"Connection unavailable"},503);
+  const repository=stripeOAuthRepository((query,params)=>stagingSql(env,query,params),async coachId=>{
+   const rows=await stagingSql(env,`SELECT EXISTS (
+    SELECT 1 FROM slg_private.auth_identity_map m
+    JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id
+    JOIN auth.users a ON a.id=m.legacy_user_id
+    WHERE m.legacy_user_id=$1::uuid AND m.mapping_status='verified'
+    AND u."emailVerified"=true AND lower(btrim(a.email))=lower(btrim(u.email))
+    AND (EXISTS (SELECT 1 FROM public.app_admins x WHERE x.user_id=a.id)
+    OR (a.email_confirmed_at IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.coach_subscriptions s JOIN public.slg_billing_prices p ON p.stripe_price_id=s.price_id AND p.status IN ('active','legacy')
+    WHERE s.email=lower(btrim(u.email)) AND s.status IN ('active','trialing') AND s.checkout_verified=true AND s.current_period_end>now())))
+   ) AS approved`,[coachId]);
+   return rows.length===1&&rows[0].approved===true;
+  });
+  return stripeOAuthCallback(req,env,repository);
  }
  if(path!=="/freebies")return json({error:"Not found"},404);
  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
