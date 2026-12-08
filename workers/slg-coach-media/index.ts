@@ -1,30 +1,68 @@
 import {createCoachAuth} from "./auth-gateway";
 import {createNeonRepository} from "./neon-repository";
-import {handlePrivateMediaUpload} from "./media-controller";
-import type {Storage} from "./media-controller";
-type Env={NEON_DATABASE_URL:string;NEON_AUTH_ISSUER:string;NEON_AUTH_AUDIENCE:string;NEON_AUTH_JWKS_URL:string;SLG_MEDIA_ENABLED?:string};
-const cors={"Access-Control-Allow-Origin":"https://gym.thelaunchera.com","Vary":"Origin","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Allow-Methods":"POST, OPTIONS","Cache-Control":"no-store"};
+import {validateMedia,privateMediaKey} from "./storage";
+import {writeVerifiedObject,matchesObject,type PrivateBucket} from "./r2-binding";
+export type Env={NEON_DATABASE_URL:string;NEON_AUTH_ISSUER:string;NEON_AUTH_AUDIENCE:string;NEON_AUTH_JWKS_URL:string;SLG_MEDIA_ENABLED?:string;COACH_MEDIA:PrivateBucket};
+const cors={"Access-Control-Allow-Origin":"https://gym.thelaunchera.com","Vary":"Origin","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Allow-Methods":"POST, PUT, OPTIONS","Cache-Control":"no-store"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
-export async function privateMediaRequest(request:Request,env:Env,storage:Storage):Promise<Response>{
- if(new URL(request.url).pathname!=="/api/private-media")return json({error:"Not found"},404);
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type Dependencies={repository:typeof createNeonRepository;auth:typeof createCoachAuth};
+export async function privateMediaRequest(request:Request,env:Env,deps:Dependencies={repository:createNeonRepository,auth:createCoachAuth}):Promise<Response>{
+ const path=new URL(request.url).pathname;
+ const upload=/^\/api\/private-media\/([0-9a-f-]{36})$/i.exec(path);
+ if(path!=="/api/private-media"&&!upload)return json({error:"Not found"},404);
  if(request.headers.get("origin")!=="https://gym.thelaunchera.com")return json({error:"Origin denied"},403);
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
- if(request.method!=="POST")return json({error:"Method not allowed"},405);
- if(env.SLG_MEDIA_ENABLED!=="true")return json({error:"Private media uploads not enabled"},503);
- if(Number(request.headers.get("content-length")||0)>4096)return json({error:"Request too large"},413);
+ if(env.SLG_MEDIA_ENABLED!=="true"||!env.COACH_MEDIA)return json({error:"Private media uploads not enabled"},503);
+ if((upload&&request.method!=="PUT")||(!upload&&request.method!=="POST"))return json({error:"Method not allowed"},405);
  try{
-  const repo=createNeonRepository(env.NEON_DATABASE_URL);
-  const auth=createCoachAuth({issuer:env.NEON_AUTH_ISSUER,audience:env.NEON_AUTH_AUDIENCE,jwksUrl:env.NEON_AUTH_JWKS_URL},repo);
-  const identity=await auth(request);
-  if(!identity)return json({error:"Unauthorized"},401);
-  const raw=await request.text();
-  if(raw.length>4096)return json({error:"Request too large"},413);
-  let body:Record<string,unknown>;
-  try{body=JSON.parse(raw)}catch{return json({error:"Invalid JSON"},400)}
-  const result=await handlePrivateMediaUpload(identity,body,repo,storage);
-  return json(result.body,result.status);
+ const repo=deps.repository(env.NEON_DATABASE_URL);
+ const auth=deps.auth({issuer:env.NEON_AUTH_ISSUER,audience:env.NEON_AUTH_AUDIENCE,jwksUrl:env.NEON_AUTH_JWKS_URL},repo);
+ const identity=await auth(request);
+ if(!identity?.approved)return json({error:"Unauthorized"},401);
+ const coach=identity.coachId;
+ const done=(id:string)=>json({request_id:id,status:"completed",verified:true});
+ if(upload){
+  const id=upload[1].toLowerCase();
+  if(!uuid.test(id))return json({error:"Invalid request"},400);
+  const row=await repo.findOwned(coach,id);
+  if(!row||row.coachId!==coach)return json({error:"Not found"},404);
+  if(row.status==="completed"&&row.verified)return done(id);
+  if(row.status!=="pending")return json({error:"Not pending"},409);
+  let key:string;
+  try{key=await writeVerifiedObject(env.COACH_MEDIA,coach,id,row,request)}catch{return json({error:"Upload integrity check failed"},409)}
+  const saved=await repo.completeOwned(coach,id,key);
+  if(saved.id!==id||saved.coachId!==coach||!saved.verified)return json({error:"Confirmation unavailable"},503);
+  return done(id);
+ }
+ if(Number(request.headers.get("content-length")||0)>4096)return json({error:"Request too large"},413);
+ if(!request.body)return json({error:"Missing metadata"},400);
+ const reader=request.body.getReader();let size=0,raw="";const decoder=new TextDecoder();
+ try{while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>4096){await reader.cancel();return json({error:"Request too large"},413)}raw+=decoder.decode(part.value,{stream:true})}raw+=decoder.decode()}finally{reader.releaseLock()}
+ let body:Record<string,unknown>;try{body=JSON.parse(raw)}catch{return json({error:"Invalid JSON"},400)}
+ if(!body||Array.isArray(body)||typeof body!=="object")return json({error:"Invalid request"},400);
+ if(body.action==="r2_prepare"){
+ if(Object.keys(body).some(k=>!["action","kind","file_name","mime_type","size_bytes","sha256"].includes(k)))return json({error:"Unexpected field"},400);
+ let m;try{m=validateMedia(body as never)}catch{return json({error:"Invalid metadata"},400)}
+ const row=await repo.reserve(coach,m);
+ if(row.coachId!==coach||row.sha256!==m.sha256||row.file_name!==m.file_name||row.mime_type!==m.mime_type||row.kind!==m.kind||row.size_bytes!==m.size_bytes)return json({error:"Reservation conflict"},409);
+ if(row.status==="completed"&&row.verified)return done(row.id);
+ if(row.status!=="pending")return json({error:"Not pending"},409);
+ return json({request_id:row.id,status:"pending",upload_path:"/api/private-media/"+row.id});
+ }
+ if(body.action==="r2_confirm"){
+ if(Object.keys(body).some(k=>!["action","request_id"].includes(k))||typeof body.request_id!=="string"||!uuid.test(body.request_id))return json({error:"Invalid request"},400);
+ const row=await repo.findOwned(coach,body.request_id);
+ if(!row||row.coachId!==coach)return json({error:"Not found"},404);
+ if(row.status==="completed"&&row.verified)return done(row.id);
+ const key=privateMediaKey(coach,row.id,row.sha256);
+ if(!matchesObject(await env.COACH_MEDIA.head(key),row))return json({error:"File not verified"},409);
+ const saved=await repo.completeOwned(coach,row.id,key);
+ if(saved.id!==row.id||saved.coachId!==coach||!saved.verified)return json({error:"Confirmation unavailable"},503);
+ return done(row.id);
+ }
+ return json({error:"Unsupported action"},400);
  }catch{return json({error:"Private media request unavailable"},503)}
 }
-// Deployment entrypoint intentionally disabled until R2 signed checksum and identity
-// tests pass. This module exports an injectable handler for isolated integration QA.
-export default {fetch:async()=>json({error:"Private media migration not certified"},503)};
+// Candidate integration only: explicit release gate, no production activation.
+export default {fetch:(request:Request,env:Env)=>privateMediaRequest(request,env)};

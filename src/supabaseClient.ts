@@ -379,12 +379,64 @@ async function coachMediaRequest(body: Record<string, unknown>): Promise<CoachMe
   if (!data?.request_id || !['pending','processing','completed','failed'].includes(data.status)) throw new Error('Invalid storage response.');
   return data as CoachMediaReceipt;
 }
+// Release configuration is build-time only; never take API endpoints from URL parameters or localStorage.
+// Keep disabled until Neon session, workspace, media read and email delivery are certified together.
+export function coachR2Enabled(): boolean {
+  return import.meta.env.VITE_SLG_R2_MEDIA_ENABLED === 'true';
+}
+function configuredNeonAuth(): URL {
+  const url = new URL(import.meta.env.VITE_SLG_NEON_AUTH_BASE_URL || '');
+  if (url.protocol !== 'https:' || !/^ep-[a-z0-9-]+\.neonauth\.[a-z0-9.-]+\.neon\.tech$/.test(url.hostname) ||
+      url.pathname.replace(/\/$/, '') !== '/neondb/auth' || url.username || url.password || url.port || url.search || url.hash) {
+    throw new Error('Private storage authentication is not configured.');
+  }
+  return url;
+}
+async function coachR2Request(path: string, method: 'POST' | 'PUT', body: BodyInit, type: string, token: string) {
+  // The route must be served by the first-party Gym Worker, never a server-supplied URL.
+  if (window.location.origin !== 'https://gym.thelaunchera.com' ||
+      !/^\/api\/private-media(?:\/[0-9a-f-]{36})?$/.test(path)) throw new Error('Invalid private storage route.');
+  const response = await fetch(new URL(path, window.location.origin), {
+    method, body, headers: { Authorization: 'Bearer ' + token, 'Content-Type': type },
+    credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
+  });
+  if (!response.ok) throw new Error('Private storage request failed (' + response.status + ').');
+  return response.json();
+}
+async function uploadCoachMediaR2(file: File, kind: 'photo' | 'video' | 'document'): Promise<CoachMediaReceipt> {
+  const authUrl = configuredNeonAuth();
+  const session = await fetch(authUrl.href.replace(/\/$/, '') + '/get-session', {
+    credentials: 'include', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
+  });
+  if (!session.ok) throw new Error('Sign in with Neon Auth to use private storage.');
+  const token = session.headers.get('set-auth-jwt');
+  const identity = await session.json();
+  if (!token || !identity?.user?.id || !identity?.session?.expiresAt) throw new Error('Neon Auth session is not available.');
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  const sha256 = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+  const prepared = await coachR2Request('/api/private-media', 'POST', JSON.stringify({
+    action: 'r2_prepare', kind, file_name: file.name, mime_type: file.type, size_bytes: file.size, sha256,
+  }), 'application/json', token);
+  const id = prepared?.request_id;
+  if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) throw new Error('Invalid private storage reservation.');
+  const path = '/api/private-media/' + id;
+  let receipt = prepared;
+  if (prepared.status !== 'completed' || prepared.verified !== true) {
+    if (prepared.status !== 'pending' || prepared.upload_path !== path) throw new Error('Invalid private storage destination.');
+    receipt = await coachR2Request(path, 'PUT', file, file.type, token);
+  }
+  if (receipt?.request_id !== id || receipt.status !== 'completed' || receipt.verified !== true) throw new Error('Private storage confirmation unavailable.');
+  return { request_id: id, status: 'completed' };
+}
 export async function uploadCoachWorkoutMedia(file: File, kind: 'photo' | 'video' | 'document') {
-  const maxBytes = 3 * 1024 * 1024 - 4096;
-  if (!file.size || file.size > maxBytes) throw new Error(kind === 'video' ? 'Use a compressed clip under 2.9 MB or share a full workout link.' : 'Maximum file size: 2.9 MB.');
+  const r2 = coachR2Enabled();
+  const maxBytes = r2 ? 100 * 1024 * 1024 : 3 * 1024 * 1024 - 4096;
+  if (r2 && (file.size < 12 || file.size > maxBytes)) throw new Error('Maximum file size: 100 MiB.');
+  if (!r2 && (!file.size || file.size > maxBytes)) throw new Error(kind === 'video' ? 'Use a compressed clip under 2.9 MB or share a full workout link.' : 'Maximum file size: 2.9 MB.');
   if (kind === 'video') { const url = URL.createObjectURL(file); try { const duration = await new Promise<number>((resolve, reject) => { const video = document.createElement('video'); video.preload = 'metadata'; video.onloadedmetadata = () => resolve(video.duration); video.onerror = () => reject(new Error('Could not read video duration.')); video.src = url; }); if (!Number.isFinite(duration) || duration <= 0 || duration > 120) throw new Error('Videos must be 2 minutes or shorter.'); } finally { URL.revokeObjectURL(url); } }
   const allowed = kind === 'photo' ? ['image/png','image/jpeg','image/webp'] : kind === 'document' ? ['application/pdf'] : ['video/mp4','video/quicktime','video/webm'];
   if (!allowed.includes(file.type)) throw new Error('Unsupported file format.');
+  if (r2) return uploadCoachMediaR2(file, kind);
   const content_base64 = await new Promise<string>((resolve,reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read file.'));
