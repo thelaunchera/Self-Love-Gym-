@@ -1,3 +1,4 @@
+import { enrollCoach } from './enrollment.js';
 import { coachDataAction } from './coach-data.js';
 import { workspaceAction } from './workspace.js';
 import { neon } from '@neondatabase/serverless';
@@ -100,7 +101,7 @@ export default {
       if (typeof subject !== 'string' || !UUID.test(subject)) {
         return response(request,401,{ok:false,error:'invalid_subject'});
       }
-      const mapped = await sql`
+      const lookupIdentity = () => sql`
         select m.legacy_user_id, m.mapping_status,
                u.email, u."emailVerified", a.email as legacy_email,
                a.email_confirmed_at as legacy_email_confirmed_at
@@ -111,6 +112,11 @@ export default {
           and lower(btrim(a.email)) = lower(btrim(u.email))
         limit 2
       `;
+      let mapped = await lookupIdentity();
+      if (mapped.length === 0 && new URL(request.url).pathname === '/' && env('SLG_NATIVE_ENROLLMENT_ENABLED') === 'true') {
+        await enrollCoach(sql, subject);
+        mapped = await lookupIdentity();
+      }
       if (mapped.length !== 1) return response(request,403,{ok:false,error:'identity_mapping_not_found'});
       const identity = mapped[0];
       if (identity.mapping_status !== 'verified' || identity.emailVerified !== true) {
