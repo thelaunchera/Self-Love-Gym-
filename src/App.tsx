@@ -529,7 +529,7 @@ function App() {
       if (mediaOwnerRef.current !== owner) return;
       setMediaReceipts(previous => ({ ...previous, [receipt.request_id]: previous[receipt.request_id] === 'completed' ? 'completed' : receipt.status }));
       setWorkoutMedia(items => items.some(item => item.request_id === receipt.request_id) ? items : [...items, {request_id: receipt.request_id, name: file.name, kind, status: receipt.status}]);
-      setActivityNotice(language === 'es' ? 'Archivo aceptado. La entrega privada puede tardar hasta el próximo ciclo de Make.' : 'File accepted. Private delivery may take until the next Make cycle.');
+      setActivityNotice(receipt.status === 'completed' ? (language === 'es' ? 'Archivo guardado en almacenamiento privado.' : 'File saved in private storage.') : (language === 'es' ? 'Archivo recibido. Esperando confirmación del almacenamiento privado.' : 'File received. Waiting for private storage confirmation.'));
     } catch (error) { setActivityNotice((language === 'es' ? 'No se pudo subir: ' : 'Upload failed: ') + (error instanceof Error ? error.message : 'Storage unavailable')); }
     finally { mediaLock.current = false; setMediaBusy(false); }
   }
@@ -621,7 +621,9 @@ function App() {
     if(mode!=='account'||emailStorageLock.current)return;
     emailStorageLock.current=true;setEmailStorageBusy(true);
     try {
+      const owner=mediaOwnerRef.current;
       const receipt=await uploadCoachWorkoutMedia(file,kind);
+      if(mediaOwnerRef.current!==owner)return;
       setEmailStoredFiles(items=>items.some(item=>item.request_id===receipt.request_id)?items:[...items,{request_id:receipt.request_id,name:file.name,status:receipt.status}]);
     } catch {setEmailVideoError(language==='es'?'No se pudo guardar el archivo privado.':'Could not store the private file.');}
     finally {emailStorageLock.current=false;setEmailStorageBusy(false);}
@@ -2164,8 +2166,8 @@ function App() {
                         <div className="field"><label>{language === 'es' ? 'Asunto' : 'Subject'}</label><input value={emailReply.subject} onChange={event => setEmailReply(current => current ? { ...current, subject: event.target.value } : current)} required /></div>
                         <div className="field"><label>{language === 'es' ? 'Mensaje' : 'Message'}</label><textarea rows={4} value={emailReply.body} onChange={event => setEmailReply(current => current ? { ...current, body: event.target.value } : current)} required /></div>
                         <div className="field">
-                          <label>{language==='es'?'Guardar foto en Drive privado':'Store photo in private Drive'}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={mode!=='account'||emailStorageBusy} onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void storeEmailFile(file,'photo');}}/></label>
-                          <label>{language==='es'?'Guardar documento PDF en Drive privado':'Store PDF in private Drive'}<input type="file" accept="application/pdf" disabled={mode!=='account'||emailStorageBusy} onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void storeEmailFile(file,'document');}}/></label>
+                          <label>{language==='es'?'Guardar foto en almacenamiento privado':'Store photo in private storage'}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={mode!=='account'||emailStorageBusy} onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void storeEmailFile(file,'photo');}}/></label>
+                          <label>{language==='es'?'Guardar documento PDF en almacenamiento privado':'Store PDF in private storage'}<input type="file" accept="application/pdf" disabled={mode!=='account'||emailStorageBusy} onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void storeEmailFile(file,'document');}}/></label>
                           <small>{language==='es'?'Máximo 2.9 MB. Para enviar archivos adjuntos, utiliza el envío desde Rutinas.':'Maximum 2.9 MB. To send attachments, use the email option in Workouts.'}</small>
                           {emailStorageBusy&&<p role="status">{language==='es'?'Guardando…':'Storing…'}</p>}
                           {emailStoredFiles.map(file=><div key={file.request_id}><span>{file.name} · {file.status}</span><button type="button" className="secondary-button" onClick={async()=>{try{const receipt=await getCoachWorkoutMediaStatus(file.request_id);setEmailStoredFiles(items=>items.map(item=>item.request_id===file.request_id?{...item,status:receipt.status}:item));}catch{setEmailVideoError(language==='es'?'No se pudo consultar el estado.':'Could not refresh status.');}}}>{language==='es'?'Actualizar':'Refresh'}</button></div>)}
