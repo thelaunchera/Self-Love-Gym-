@@ -1,3 +1,4 @@
+import { coachDataAction } from './coach-data.js';
 import { workspaceAction } from './workspace.js';
 import { neon } from '@neondatabase/serverless';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
@@ -118,11 +119,17 @@ export default {
       );
       if (!permissions.canAccessCoachDesk) return response(request,403,{ok:false,error:'coach_access_not_active'});
       const route = new URL(request.url).pathname;
-      if(route==='/workspace'){
+      if(route==='/workspace'||route==='/coach-data'){
         if(request.headers.get('content-type')?.split(';')[0]!=='application/json')return response(request,415,{ok:false,error:'json_required'});
         const reader=request.body?.getReader(); if(!reader)return response(request,400,{ok:false,error:'invalid_body'});
         let size=0;const parts=[];while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2*1024*1024){await reader.cancel();return response(request,413,{ok:false,error:'workspace_too_large'});}parts.push(value);}
         let body;try{body=JSON.parse(await new Blob(parts).text());}catch{return response(request,400,{ok:false,error:'invalid_json'});}
+        if(route==='/coach-data'){
+          if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['action','data','expectedLegacyId'].includes(k)))return response(request,400,{ok:false,error:'invalid_body'});
+          if(body.expectedLegacyId!==identity.legacy_user_id)return response(request,403,{ok:false,error:'workspace_identity_mismatch'});
+          const [status,result]=await coachDataAction(sql,identity.legacy_user_id,body.action,body.data);
+          return response(request,status,status===200?{...result,ownerId:identity.legacy_user_id}:result);
+        }
         if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['action','workspace','expectedLegacyId'].includes(k)))return response(request,400,{ok:false,error:'invalid_body'});
         // Writes must bind the authenticated canonical owner to the UI's expected workspace.
         // This value is only a consistency check, never the source of SQL authorization.
