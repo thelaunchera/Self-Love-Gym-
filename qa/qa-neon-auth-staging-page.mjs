@@ -20,3 +20,7 @@ assert(page.includes("noindex,nofollow"),"Test page must be excluded from search
 assert(!page.includes("atrkarecooxkzmpkxrdu.supabase.co"),"Staging page must not call production Supabase");
 assert(!page.includes("ep-soft-rice-beei6dq0"),"Staging page must not reference the production Neon database");
 console.log("Neon Auth staging page QA passed.");
+
+assert(page.includes("const BRIDGE='https://br-young-shape-betnktlh-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech/'"),"Bridge must target staging only");
+assert(page.includes("Authorization:'Bearer '+jwt")&&page.includes("redirect:'error'")&&page.includes("credentials:'omit'"),"JWT must go only to explicit staging bridge");
+assert(page.includes("body.canAccessCoachDesk===true")&&page.includes("SERVER ACCESS NOT CERTIFIED"),"Do not report permission success when denied");
