@@ -1,0 +1,30 @@
+name: SLG Cloudflare preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/slg-cloudflare-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Verify credentials and list existing Workers without mutations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]] || { echo "::error::Missing or invalid CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/scripts" > "$RUNNER_TEMP/scripts.json"
+          jq -e '.success == true and (.result | type == "array")' "$RUNNER_TEMP/scripts.json" >/dev/null
+          echo 'Cloudflare credentials accepted for Worker listing.'
+          jq -r '.result[].id' "$RUNNER_TEMP/scripts.json"
+          echo 'Existing Worker names:' >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.result[].id' "$RUNNER_TEMP/scripts.json" >> "$GITHUB_STEP_SUMMARY"
+          echo 'Read only: no Worker was created, edited or deployed.'
