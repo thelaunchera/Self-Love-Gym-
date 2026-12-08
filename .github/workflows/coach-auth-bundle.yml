@@ -21,6 +21,7 @@ jobs:
         with:
           node-version: 24
       - run: npm install --no-audit --no-fund
+      - run: node workspace.test.mjs
       - run: npm run bundle
       - name: Verify standalone bundle without installed dependencies
         run: |
