@@ -185,8 +185,22 @@ export type PublicVisit = {
   status: 'Pending' | 'Confirmed' | 'CannotAttend';
 };
 
+// Public invitation cutover is independent of login; keep legacy links intact until parity is verified.
+const neonVisitsEnabled = import.meta.env.VITE_SLG_NEON_PUBLIC_VISITS_ENABLED === 'true';
+async function neonPublicVisit(token:string,action:'get'|'respond',choice?:'Confirmed'|'CannotAttend'){
+  if(!/^[a-f0-9]{64}$/.test(token))throw Error('Invalid invitation.');
+  const response=await fetch('https://br-round-fog-beqd3h4i-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech/visit',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,action,...(choice?{choice}:{})}),credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer'
+  });
+  if(!response.ok)throw Error('Invitation unavailable.');
+  const result=await response.json();
+  if(result.ok!==true)throw Error('Invitation unavailable.');
+  return result;
+}
 export const visitConfirmation = {
   async issue(sessionId: string): Promise<string> {
+    if(neonLoginEnabled){if(!neonVisitsEnabled)throw Error('Invitation migration not enabled.');return (await neonOperations()).visits.issue(sessionId);}
+    if(neonVisitsEnabled)throw Error('Sign in with Neon to issue invitations.');
     legacyOnly();
     const { data, error } = await supabase.rpc('issue_coach_visit_link', { p_session_id: sessionId });
     if (error) throw error;
@@ -203,12 +217,14 @@ export const visitConfirmation = {
     return Array.isArray(data) ? data as VisitStatus[] : [];
   },
   async get(token: string): Promise<PublicVisit> {
+    if(neonVisitsEnabled){const result=await neonPublicVisit(token,'get');if(!result.visit||!['Pending','Confirmed','CannotAttend'].includes(result.visit.status))throw Error('Invalid invitation response.');return result.visit;}
     const { data, error } = await supabase.rpc('get_coach_visit', { p_token: token });
     if (error) throw error;
     if (!data) throw new Error('This link is invalid, expired, or the session was rescheduled.');
     return data as PublicVisit;
   },
   async respond(token: string, response: 'Confirmed' | 'CannotAttend'): Promise<void> {
+    if(neonVisitsEnabled){const result=await neonPublicVisit(token,'respond',response);if(result.status!==response)throw Error('Could not confirm attendance.');return;}
     const { data, error } = await supabase.rpc('respond_coach_visit', { p_token: token, p_response: response });
     if (error || data !== response) throw error || new Error('Could not confirm attendance.');
   },
@@ -312,6 +328,7 @@ export const coachEmailQueue = {
     await coachEmailRequest({ action: 'queue-update', ...item, message: item.body });
   },
   async approve(id: string) {
+    if(neonLoginEnabled){await (await neonOperations()).queue.approve(id);return;}
     await coachEmailRequest({ action: 'queue-approve', id });
   },
   async cancel(id: string) {

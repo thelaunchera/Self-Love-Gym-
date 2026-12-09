@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/coach-media-controlled-deploy.yml'
+      - 'workers/slg-coach-media/**'
   push:
     branches: [main]
     paths:

@@ -24,8 +24,10 @@ export function createNeonCoachDataClient(expectedLegacyId:string,transport:type
   getEmailPreferences:async()=>(await call('email-preferences-read')).preferences,
   saveEmailPreferences:async(update:Record<string,boolean|string>)=>(await call('email-preferences-write',update)).preferences,
   editEmailDraft:async(draft:{id:string;recipient:string;subject:string;body:string;locale:'en'|'es'})=>call('email-queue-edit',draft),
+  approveEmailDraft:async(id:string)=>{const r=await call('email-queue-approve',{id});if(r.id!==id||typeof r.approved_at!=='string'||!Number.isFinite(Date.parse(r.approved_at)))throw Error('Invalid approval response');return r;},
   cancelEmailDraft:async(id:string)=>call('email-queue-cancel',{id}),
   listEmailQueue:async()=>(await call('email-queue-list')).items,
+  issueVisit:async(sessionId:string)=>{const r=await call('visit-issue',{sessionId});if(typeof r.url!=='string'||!/^https:\/\/gym\.thelaunchera\.com\/apps\/self-love-gym\/\?visit=[a-f0-9]{64}$/.test(r.url))throw Error('Invalid invitation URL');return r.url;},
   listVisits:async()=>(await call('visit-list')).items,
   markVisit:async(sessionId:string,status:'Scheduled'|'Attended'|'NoShow')=>call('visit-mark',{sessionId,status}),
   listPayments:async()=>{const {links,payments}=await call('payment-list');return {links,payments};}

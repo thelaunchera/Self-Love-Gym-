@@ -85,6 +85,16 @@ export async function coachDataAction(sql,owner,action,data){
   const rows=await sql`update public.coach_email_queue set recipient=${data.recipient.trim().toLowerCase()},subject=${data.subject.trim()},body=${data.body.trim()},locale=${data.locale},status='needs_review',approved_at=null,approved_by=null,last_error=null,locked_at=null where coach_id=${owner}::uuid and id=${data.id}::uuid and status in ('pending','needs_review','failed') returning id`;
   return rows.length===1?ok({id:rows[0].id}):fail(409,'draft_not_editable');
  }
+ case 'email-queue-approve': {
+  if(!object(data)||Object.keys(data).some(k=>k!=='id')||typeof data.id!=='string'||!uuid.test(data.id))return fail(400,'invalid_draft');
+  // Approval records intent only; no provider call or delivery confirmation.
+  const rows=await sql`update public.coach_email_queue q set status='pending',approved_at=now(),approved_by=${owner}::uuid,next_attempt_at=now(),attempt_count=0,locked_at=null,last_error=null
+   from auth.users u where u.id=${owner}::uuid and q.coach_id=u.id and q.id=${data.id}::uuid
+   and q.status in ('pending','needs_review','failed') and q.sent_at is null and q.provider_message_id is null
+   and length(btrim(q.recipient))<=320 and btrim(q.recipient) ~ '^[^[:space:]@<>]+@[^[:space:]@<>]+[.][^[:space:]@<>]+$'
+   and lower(btrim(q.recipient))<>lower(btrim(u.email)) returning q.id,q.approved_at`;
+  return rows.length===1?ok({id:rows[0].id,approved_at:rows[0].approved_at}):fail(409,'draft_not_approvable');
+ }
  case 'email-queue-cancel': {
   if(!object(data)||Object.keys(data).some(k=>k!=='id')||typeof data.id!=='string'||!uuid.test(data.id))return fail(400,'invalid_draft');
   const rows=await sql`update public.coach_email_queue set status='cancelled',approved_at=null,approved_by=null,locked_at=null,last_error=null where coach_id=${owner}::uuid and id=${data.id}::uuid and status in ('pending','needs_review','failed') returning id`;
@@ -93,6 +103,23 @@ export async function coachDataAction(sql,owner,action,data){
  case 'email-queue-list': {
   const items=await sql`select id,event_type,recipient,subject,body,locale,status,scheduled_at,created_at,approved_at,approved_by,attempt_count,last_error,locked_at from public.coach_email_queue where coach_id=${owner}::uuid and status in ('pending','needs_review','failed','sending') order by created_at desc limit 100`;
   return ok({items});
+ }
+ case 'visit-issue': {
+  if(!object(data)||Object.keys(data).some(k=>k!=='sessionId')||!text(data.sessionId,100)||!data.sessionId.trim())return fail(400,'invalid_session');
+  const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+  const rows=await sql`with eligible as (
+   select w.user_id,s.item->>'id' as session_id,s.item->>'clientId' as client_id,(s.item->>'date')::date as visit_date,(s.item->>'startTime')::time as visit_time
+   from public.coach_workspaces w cross join lateral jsonb_array_elements(coalesce(w.workspace->'sessions','[]'::jsonb)) s(item)
+   where w.user_id=${owner}::uuid and s.item->>'id'=${data.sessionId}
+   and (s.item->>'date') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' and (s.item->>'startTime') ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+   and (s.item->>'date')::date >= (now() at time zone 'America/New_York')::date
+   and exists(select 1 from jsonb_array_elements(coalesce(w.workspace->'clients','[]'::jsonb)) c(item) where c.item->>'id'=s.item->>'clientId')
+  )
+  insert into public.coach_visit_rsvps(coach_id,session_id,client_id,visit_date,visit_time,token_hash)
+  select user_id,session_id,client_id,visit_date,visit_time,encode(extensions.digest(${token},'sha256'),'hex') from eligible
+  on conflict(coach_id,session_id) do update set client_id=excluded.client_id,visit_date=excluded.visit_date,visit_time=excluded.visit_time,token_hash=excluded.token_hash,status='Pending',attendance_status='Scheduled',issued_at=now(),responded_at=null,sent_at=null
+  returning id`;
+  return rows.length===1?ok({url:'https://gym.thelaunchera.com/apps/self-love-gym/?visit='+token}):fail(404,'eligible_visit_not_found');
  }
  case 'visit-list': {
   if(data!==undefined)return fail(400,'invalid_visit_request');
