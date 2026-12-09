@@ -196,3 +196,31 @@ for(const patch of [{emailConsent:undefined},{emailConsent:false},{emailConsentA
  assert.equal(eligibleEmail(qaItem,{...qaTarget,workspace:{...qaTarget.workspace,clients:[{...allowedClient,...patch}]}},qaNow),false);
 }
 console.log('Coach Desk explicit address-bound consent fixtures passed');
+
+const {emailAutomationRoute}=await import('./email-automation-route.js');
+const routeCalls=[];
+const routeConfig={sql:neverCall,secret:fixtureSecret,apiKey:'fixture-only',enabled:true,production:true,authConfigured:true,process:async options=>{routeCalls.push(options);return {ok:true,claimed:0,accepted:0,needsReview:0};}};
+const routeReq=(path='/automation/email/run',headers={},body)=>new Request('https://example.invalid'+path,{method:'POST',headers:{'x-slg-automation-token':fixtureSecret,...headers},...(body===undefined?{}:{body})});
+const readyResponse=await emailAutomationRoute(routeReq('/automation/email/readiness'),routeConfig);
+assert.equal(readyResponse.status,200);
+assert.equal((await readyResponse.json()).deliveryEnabled,true);
+assert.equal(routeCalls.length,0);
+for(const patch of [{enabled:false},{production:false},{authConfigured:false},{apiKey:''},{sql:null}]){
+ assert.equal((await emailAutomationRoute(routeReq(),{...routeConfig,...patch})).status,503);
+}
+assert.equal((await emailAutomationRoute(routeReq(),{...routeConfig,secret:''})).status,503);
+assert.equal((await emailAutomationRoute(routeReq('/automation/email/run',{'x-slg-automation-token':'b'.repeat(64)}),routeConfig)).status,401);
+for(const headers of [{origin:'https://gym.thelaunchera.com'},{cookie:'session=fixture'},{authorization:'Bearer fixture'}]){
+ assert.equal((await emailAutomationRoute(routeReq('/automation/email/run',headers),routeConfig)).status,403);
+}
+assert.equal((await emailAutomationRoute(routeReq('/automation/email/run',{},'{}'),routeConfig)).status,400);
+assert.equal(routeCalls.length,0);
+const runResponse=await emailAutomationRoute(routeReq(),routeConfig);
+assert.equal(runResponse.status,200);
+assert.equal(routeCalls.length,1);
+assert.equal(routeCalls[0].limit,1);
+assert.equal(routeCalls[0].render,renderCoachEmail);
+assert.equal(routeCalls[0].verifyConsent,eligibleEmail);
+assert.equal(runResponse.headers.get('cache-control'),'no-store');
+assert.equal((await emailAutomationRoute(routeReq(),{...routeConfig,process:neverCall})).status,503);
+console.log('Private email automation route fixtures: authentication, activation gates, readiness and bounded execution passed');
