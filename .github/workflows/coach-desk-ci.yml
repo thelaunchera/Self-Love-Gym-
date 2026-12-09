@@ -15,6 +15,7 @@ on:
       - "public/eating/**"
       - "public/shared/**"
       - "public/email-preferences/**"
+      - "public/neon-auth-diagnostic/**"
       - "qa/**"
       - "scripts/**"
       - "supabase/**"
