@@ -15,11 +15,11 @@ export function eligibleEmail(item,target,now=Date.now()){
   if(!target||!target.confirmed||!target.active_membership||!target.brand||!target.email||!item||!norm(item.recipient)||norm(item.recipient)===norm(target.email)||target.already_sent)return false;
   const w=target.workspace||{},p=target.preferences||{},parts=String(item.event_key||'').split(':');
   if(parts[0]!==item.event_type||!parts[1])return false;
-  const clientMatches=c=>c&&norm(c.email)===norm(item.recipient)&&c.status!=='paused'&&c.emailConsent!==false&&c.email_consent!==false&&c.unsubscribed!==true;
+  const clientMatches=c=>c&&norm(c.email)===norm(item.recipient)&&norm(c.status)!=='paused'&&c.emailConsent!==false&&c.email_consent!==false&&c.unsubscribed!==true;
   if(item.event_type==='session_reminder'){
    if(p.session_reminders!==true||parts.length!==2)return false;
    const s=list(w.sessions).find(x=>String(x.id)===parts[1]);
-   if(!s||['completed','cancelled','canceled','attended','noshow'].includes(norm(s.status)))return false;
+   if(!s||['completed','cancelled','canceled','attended','noshow'].includes(norm(s.attendance??s.status).replace(/\s+/g,'')))return false;
    const c=list(w.clients).find(x=>String(x.id)===String(s.clientId??s.client_id));
    if(!clientMatches(c))return false;
    const start=zonedDateTime(s.date,s.startTime??s.time,p.timezone||'America/New_York');
@@ -30,7 +30,7 @@ export function eligibleEmail(item,target,now=Date.now()){
    const c=list(w.clients).find(x=>String(x.id)===parts[1]);
    if(!clientMatches(c))return false;
    const rows=list(w.checkins).filter(x=>String(x.clientId??x.client_id)===String(c.id)).sort((a,b)=>Date.parse(b.date||b.created_at)-Date.parse(a.date||a.created_at));
-   const base=Date.parse(rows[0]?.date||rows[0]?.created_at||c.created_at||c.createdAt);
+   const base=Date.parse(rows[0]?.date||rows[0]?.created_at||c.created_at||c.createdAt||c.joined);
    const due=base+7*86400000;
    if(!Number.isFinite(due)||due>now)return false;
    const cycle=Math.floor((now-due)/(7*86400000));
