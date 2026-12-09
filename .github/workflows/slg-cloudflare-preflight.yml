@@ -237,6 +237,13 @@ jobs:
           print('Reviewed deployed entrypoint confirmed.')
           PY
           printf '%s' '{"main_module":"worker.mjs"}' > "$work/metadata.json"
+          # Record the actual production deployment before uploading a candidate.
+          # /content/v2 can return the latest uploaded candidate even before
+          # activation, so it is not a reliable post-upload race check.
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active-before.json"
+          jq -e '.success and (.result.deployments[0].id|type=="string")
+            and (.result.deployments[0].versions|length==1)
+            and (.result.deployments[0].versions[0].percentage==100)' "$work/active-before.json" >/dev/null
           # Version upload is not a deployment. Bindings must be inherited
           # strictly from the existing slg-api; never recreate secrets.
           jq -n --slurpfile s "$work/settings.json" '{
@@ -262,22 +269,14 @@ jobs:
             ($b[0].result.resources.bindings|map({name,type})|sort_by(.name))' >/dev/null ||
               { echo "::error::Candidate version changed binding names or types; no deployment."; exit 1; }
           echo "All inherited binding names/types verified before deployment."
-          # Race check: refuse if another agent replaced the live Worker in between.
-          curl -fsS --max-time 30 -D "$work/check-headers" -H "$auth" "$base/content/v2" -o "$work/check-deployed"
-          python - "$work" <<'PYVERIFY'
-          import pathlib,sys,email,email.policy,hashlib
-          w=pathlib.Path(sys.argv[1])
-          h=(w/'check-headers').read_text().splitlines()
-          ct=next((x.split(':',1)[1].strip() for x in reversed(h) if x.lower().startswith('content-type:')),'')
-          data=(w/'check-deployed').read_bytes()
-          if ct.startswith('multipart/'):
-              msg=email.message_from_bytes(('Content-Type: '+ct+'\r\nMIME-Version: 1.0\r\n\r\n').encode()+data,policy=email.policy.default)
-              parts=[x.get_payload(decode=True) for x in msg.iter_parts() if 'javascript' in x.get_content_type()]
-          else: parts=[data]
-          if len(parts)!=1 or hashlib.sha256(parts[0]).hexdigest()!='2be8d5a73838528e4ddbaa88db6944aec41b7f684fa1889c0d7ca5e227d5e30a':
-              print('::error::Worker changed after preflight; refuse deployment.')
-              sys.exit(1)
-          PYVERIFY
+          # Verify the deployed version did not change while the candidate
+          # was being uploaded. Never compare latest uploaded content here.
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active-after.json"
+          jq -n -e --slurpfile before "$work/active-before.json" --slurpfile after "$work/active-after.json" '
+            ($before[0].result.deployments[0] | {id,versions}) ==
+            ($after[0].result.deployments[0] | {id,versions})' >/dev/null ||
+            { echo "::error::Active Worker deployment changed concurrently; no deployment."; exit 1; }
+          echo "Verified live deployment unchanged during candidate upload."
           jq -n --arg id "$version" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deployment.json"
           deploy_status=$(curl -sS --max-time 45 -o "$work/deploy-result.json" -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deployment.json" "$base/deployments") || deploy_status=000
           if [[ "$deploy_status" != 200 ]] || ! jq -e '.success==true' "$work/deploy-result.json" >/dev/null 2>&1; then
