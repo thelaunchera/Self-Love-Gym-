@@ -73,3 +73,22 @@ for(const owner of [A,B]){
  assert.match(calls[0].query,/on conflict\(coach_id,session_id\)/);
 }
 console.log('Invitation issuance owner scope and token hashing fixtures passed');
+
+const {publicVisitAction}=await import('./public-visit.js');
+const capability='a'.repeat(64);
+const observed=[];
+const fakeVisit={firstName:'Fixture',type:'Training',date:'2027-01-01',startTime:'09:00',minutes:45,status:'Pending',privateField:'not-for-client'};
+const visitSql=async(strings,...args)=>{observed.push({query:strings.join('?'),args});return strings.join('').includes('get_coach_visit')?[{visit:fakeVisit}]:[{status:'Confirmed'}]};
+assert.equal((await publicVisitAction(visitSql,{action:'get',token:'bad'}))[0],400);
+assert.equal((await publicVisitAction(visitSql,{action:'respond',token:capability,choice:'invalid'}))[0],400);
+assert.equal((await publicVisitAction(visitSql,{action:'get',token:capability,coach_id:B}))[0],400);
+assert.equal(observed.length,0);
+const [visitStatus,visitResult]=await publicVisitAction(visitSql,{action:'get',token:capability});
+assert.equal(visitStatus,200);
+assert.equal(visitResult.visit.privateField,undefined);
+assert.deepEqual(observed[0].args,[capability]);
+assert.equal((await publicVisitAction(visitSql,{action:'respond',token:capability,choice:'Confirmed'}))[0],200);
+assert.deepEqual(observed[1].args,[capability,'Confirmed']);
+assert.equal((await publicVisitAction(async()=>[{visit:null}],{action:'get',token:capability}))[0],404);
+assert.equal((await publicVisitAction(async()=>{throw Object.assign(Error('expired'),{code:'P0001'});},{action:'respond',token:capability,choice:'CannotAttend'}))[0],404);
+console.log('Public invitation capability validation and response fixtures passed');
