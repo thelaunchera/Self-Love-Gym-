@@ -156,6 +156,11 @@ jobs:
           curl -fsS -D "$work/headers" -H "$auth" "$base/content/v2" -o "$work/deployed"
           echo "Cloudflare deployed content retrieved using content/v2."
           git show fca40f845a1ee77e101e8bb7463ab63fe369f356:cloudflare/slg-api/worker.js > "$work/baseline.js"
+          # Cloudflare serves the bundled module, not necessarily the repository source.
+          # Reproduce the reviewed baseline using the same pinned bundler and relative paths.
+          git archive fca40f845a1ee77e101e8bb7463ab63fe369f356 cloudflare/slg-api | tar -x -C "$work"
+          (cd "$work" && npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile=baseline.mjs)
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/worker.mjs"
           # Accept only a reviewed baseline or exact target, never overwrite unknown code.
           python - "$work" <<'PY'
           import sys, pathlib, email, email.policy, hashlib
@@ -171,7 +176,9 @@ jobs:
               parts=[raw]
           base=(w/'baseline.js').read_bytes().strip()
           target=pathlib.Path('cloudflare/slg-api/worker.js').read_bytes().strip()
-          if not any(p and p.strip() in (base,target) for p in parts):
+          candidates={'baseline-source':base,'target-source':target,'baseline-bundle':(w/'baseline.mjs').read_bytes().strip(),'target-bundle':(w/'worker.mjs').read_bytes().strip()}
+          print('Reviewed candidate fingerprints: '+','.join(k+'='+hashlib.sha256(v).hexdigest() for k,v in candidates.items()))
+          if not any(p and p.strip() in candidates.values() for p in parts):
               print('::error::Deployed code differs from reviewed repository baseline; refusing overwrite.')
               print('Deployed module fingerprints: '+','.join(hashlib.sha256(p).hexdigest() for p in parts if p))
               sys.exit(1)
@@ -181,7 +188,6 @@ jobs:
               sys.exit(1)
           print('Reviewed deployed entrypoint confirmed.')
           PY
-          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/worker.mjs"
           printf '%s' '{"main_module":"worker.mjs"}' > "$work/metadata.json"
           curl -fsS -X PUT -H "$auth" -F "metadata=@$work/metadata.json;type=application/json" -F "worker.mjs=@$work/worker.mjs;type=application/javascript+module" "$base/content" | jq -e '.success==true' >/dev/null
           curl -fsS -H "$auth" "$base/settings" > "$work/after.json"
