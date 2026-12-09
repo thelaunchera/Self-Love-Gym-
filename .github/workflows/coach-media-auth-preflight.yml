@@ -27,7 +27,7 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npx --yes tsx --test transport.test.mjs
-      - name: Recheck deployed binding names after audience configuration
+      - name: Verify preserved binding names after controlled deployment
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
