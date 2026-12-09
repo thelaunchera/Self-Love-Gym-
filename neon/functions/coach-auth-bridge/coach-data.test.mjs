@@ -143,3 +143,25 @@ for(const headers of [{origin:'https://gym.thelaunchera.com'},{cookie:'fixture=1
 }
 assert.equal(await authorizeAutomation(serverRequest({'x-slg-automation-token':fixtureSecret},'GET'),fixtureSecret),false);
 console.log('Automation authentication fixtures passed; no database or provider requests');
+
+const {sendApprovedEmail}=await import('./resend-transport.js');
+const transportCalls=[];
+const providerMock=async(url,init)=>{transportCalls.push({url,init});return new Response(JSON.stringify({id:'fixture-receipt'}),{status:200});};
+const message={item:{id:B,event_type:'session_reminder',recipient:'client@example.invalid',subject:'Reminder',body:'Fixture only'},brand:'Fixture Coach',replyTo:'coach@example.invalid',html:'<p>Fixture</p>',apiKey:'fixture-not-a-real-key',transport:providerMock};
+assert.deepEqual(await sendApprovedEmail(message),{id:'fixture-receipt'});
+assert.equal(transportCalls[0].url,'https://api.resend.com/emails');
+assert.equal(transportCalls[0].init.headers['Idempotency-Key'],'slg-followup-'+B);
+assert.equal(transportCalls[0].init.redirect,'error');
+assert.equal(transportCalls[0].init.credentials,'omit');
+assert.deepEqual(JSON.parse(transportCalls[0].init.body),{from:'Fixture Coach <hello@thelaunchera.com>',to:['client@example.invalid'],reply_to:'coach@example.invalid',subject:'Reminder',text:'Fixture only',html:'<p>Fixture</p>'});
+for(const patch of [{apiKey:''},{replyTo:'client@example.invalid'},{item:{...message.item,event_type:'inquiry'}},{item:{...message.item,subject:'bad\nheader'}},{brand:''}]){
+ await assert.rejects(()=>sendApprovedEmail({...message,...patch}));
+}
+assert.equal(transportCalls.length,1);
+for(const response of [new Response('{}',{status:200}),new Response('{}',{status:429}),new Response('{}',{status:500})]){
+ await assert.rejects(()=>sendApprovedEmail({...message,transport:async()=>response}),/provider_acceptance_unconfirmed/);
+}
+let networkAttempts=0;
+await assert.rejects(()=>sendApprovedEmail({...message,transport:async()=>{networkAttempts++;throw Error('network unavailable');}}),/network unavailable/);
+assert.equal(networkAttempts,1);
+console.log('Resend mocked transport: sender, idempotency, rejection and ambiguous delivery guards passed');
