@@ -572,6 +572,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <button type="button" data-icon="⌂" aria-label="overview" title="overview" data-page="overview" aria-current="page">Overview</button>
 <button type="button" data-icon="✉" aria-label="inquiries" title="inquiries" data-page="inquiries">Messages <span id="inquiry-unread" hidden>0</span></button>
 <button type="button" data-icon="◇" aria-label="products" title="products" data-page="products">My apps</button>
+<button type="button" data-icon="↗" aria-label="integrations" title="integrations" data-page="integrations">Integrations</button>
 
 <button type="button" data-icon="▦" aria-label="editorial" title="editorial" data-page="editorial">Calendar</button>
 <button type="button" data-icon="▥" aria-label="analytics" title="analytics" data-page="analytics">Analytics</button>
@@ -606,6 +607,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <div id="inquiries-list" class="list"></div></section>
 <section class="panel"><div class="panel-head"><h2>Message</h2><small>Private follow-up</small></div><div id="inquiry-detail" class="detail"></div></section>
 </div></section>
+<section id="page-integrations" hidden><div class="products"><div class="product"><div class="eyebrow">NEON AUTH · STAGING</div><strong>Neon Auth — JWT session verification</strong><p>Verify your existing session without sending another email.</p><a href="https://gym.thelaunchera.com/auth-staging/" target="_blank" rel="noopener noreferrer">Open verification</a></div></div></section>
 <section id="page-products" hidden>
 <div class="products">
 <div class="product"><div class="eyebrow">PUBLIC WEBSITE</div><strong>Self Love Gym</strong><p>Main landing page.</p><a href="https://gym.thelaunchera.com/self-love-gym/" target="_blank" rel="noopener">Open landing</a></div>
@@ -698,7 +700,7 @@ const studioDictionary={
 "Workouts · email access.":"Entrenamientos · acceso por correo.",
  "Sticker library":"Biblioteca de stickers","Quick actions":"Acciones rápidas","Messages":"Mensajes","My apps":"Mis apps","Freebies":"Regalos","Freebie requests":"Solicitudes de regalos","All freebies":"Todos los regalos","Filter by freebie":"Filtrar por regalo","Pink Stickers":"Stickers Pink","Workout":"Entrenamientos","Open landing":"Abrir página", "Details":"Detalles",
 
- "Overview":"Resumen","Inquiries":"Consultas","Products & links":"Productos y enlaces","Payments":"Pagos","Analytics":"Estadísticas","Freebie orders":"Solicitudes gratuitas","Notifications":"Notificaciones",
+ "Overview":"Resumen","Inquiries":"Consultas","Products & links":"Productos y enlaces","Integrations":"Integraciones","Neon Auth — JWT session verification":"Neon Auth — Verificación de sesión JWT","Verify your existing session without sending another email.":"Verifica tu sesión existente sin enviar otro correo.","Open verification":"Abrir verificación","Payments":"Pagos","Analytics":"Estadísticas","Freebie orders":"Solicitudes gratuitas","Notifications":"Notificaciones",
  "PRIVATE ACCESS":"ACCESO PRIVADO","Open marketing site":"Abrir sitio web","Sign out":"Cerrar sesión","SELF LOVE GYM / ADMIN":"SELF LOVE GYM / ADMINISTRACIÓN",
  "Your space.":"Tu espacio.","Organized.":"Organizado.","Owner access only. Powered by The Launch Era.":"Acceso exclusivo para la propietaria. Con tecnología de The Launch Era.",
  "Welcome back.":"Qué bueno tenerte de vuelta.","Use your existing Self Love Gym administrator email and password. There is no public signup for Studio.":"Inicia sesión con el correo y la contraseña de administradora de Self Love Gym. El Studio no tiene registro público.",
@@ -813,15 +815,15 @@ function setError(id,text){$(id).textContent=text||""}
 function setBusy(b){loading=b;$("refresh").disabled=b;$("refresh").textContent=b?(studioLang==="es"?"Actualizando…":"Refreshing…"):(studioLang==="es"?"↻ Actualizar":"↻ Refresh")}
 const studioResumeKey=()=>activeUser?'slg-studio-resume:'+activeUser.id:null;
 function rememberStudioPage(){const k=studioResumeKey();if(k)try{localStorage.setItem(k,JSON.stringify({page:currentPage,at:Date.now()}))}catch{}}
-function recoverStudioPage(){try{const v=JSON.parse(localStorage.getItem(studioResumeKey())||'null');return v&&Date.now()-v.at>=0&&Date.now()-v.at<900000&&['overview','inquiries','products','analytics','freebies','notifications','editorial'].includes(v.page)?v.page:'overview'}catch{return 'overview'}}
+function recoverStudioPage(){try{const v=JSON.parse(localStorage.getItem(studioResumeKey())||'null');return v&&Date.now()-v.at>=0&&Date.now()-v.at<900000&&['overview','inquiries','products','integrations','analytics','freebies','notifications','editorial'].includes(v.page)?v.page:'overview'}catch{return 'overview'}}
 window.addEventListener('pagehide',rememberStudioPage);
 document.addEventListener('visibilitychange',()=>{if(!ownerReady)return;if(document.hidden)rememberStudioPage();else{const p=recoverStudioPage();if(p!==currentPage)setPage(p)}});
 let studioTrail=[];
 function syncStudioBack(){const b=$("studio-back");b.textContent=studioLang==="es"?"← Atrás":"← Back";b.disabled=!studioTrail.length&&currentPage==="overview";}
 $("studio-back").addEventListener("click",()=>{if(ownerReady)setPage(studioTrail.pop()||"overview",true)});
-function setPage(page,back=false){if(page==="payments")page="overview";if(!["overview","inquiries","products","analytics","freebies","notifications","editorial"].includes(page))return;if(!back&&page!==currentPage)studioTrail.push(currentPage);currentPage=page;syncStudioBack();rememberStudioPage();for(const p of ["overview","inquiries","products","payments","analytics","freebies","notifications","editorial"])$("page-"+p).hidden=p!==page;
+function setPage(page,back=false){if(page==="payments")page="overview";if(!["overview","inquiries","products","integrations","analytics","freebies","notifications","editorial"].includes(page))return;if(!back&&page!==currentPage)studioTrail.push(currentPage);currentPage=page;syncStudioBack();rememberStudioPage();for(const p of ["overview","inquiries","products","integrations","payments","analytics","freebies","notifications","editorial"])$("page-"+p).hidden=p!==page;
  document.querySelectorAll("[data-page]").forEach(b=>b.setAttribute("aria-current",b.dataset.page===page?"page":"false"));
- const headings=studioLang==="es"?{editorial:"Tu <em>calendario.</em>",overview:"Tu <em>resumen.</em>",inquiries:"Tus <em>consultas.</em>",products:"Productos <em>y enlaces.</em>",payments:"Pagos de <em>coaches.</em>",analytics:"Tus <em>estadísticas.</em>",freebies:"Solicitudes <em>gratuitas.</em>",notifications:"Tus <em>notificaciones.</em>"}:{editorial:"Your <em>calendar.</em>",overview:"Your <em>overview.</em>",inquiries:"Your <em>inquiries.</em>",products:"Products <em>& links.</em>",analytics:"Your <em>analytics.</em>",freebies:"Freebie <em>orders.</em>",payments:"Coach <em>payments.</em>",notifications:"Your <em>notifications.</em>"};
+ const headings=studioLang==="es"?{editorial:"Tu <em>calendario.</em>",overview:"Tu <em>resumen.</em>",inquiries:"Tus <em>consultas.</em>",products:"Productos <em>y enlaces.</em>",integrations:"Tus <em>integraciones.</em>",payments:"Pagos de <em>coaches.</em>",analytics:"Tus <em>estadísticas.</em>",freebies:"Solicitudes <em>gratuitas.</em>",notifications:"Tus <em>notificaciones.</em>"}:{editorial:"Your <em>calendar.</em>",overview:"Your <em>overview.</em>",inquiries:"Your <em>inquiries.</em>",products:"Products <em>& links.</em>",integrations:"Your <em>integrations.</em>",analytics:"Your <em>analytics.</em>",freebies:"Freebie <em>orders.</em>",payments:"Coach <em>payments.</em>",notifications:"Your <em>notifications.</em>"};
  $("page-title").innerHTML=headings[page];if(page==="inquiries")renderList();if(page==="payments")loadCoachPayments();if(page==="editorial")loadEditorial();if(page==="analytics")loadAnalytics();if(page==="freebies")loadFreebies();if(page==="notifications")loadNotifications();
 }
 let editorialCache=null,editorialAt=0,editorialRun=0;
