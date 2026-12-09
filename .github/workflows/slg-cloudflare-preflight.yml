@@ -153,7 +153,8 @@ jobs:
           node qa/qa-cloudflare-worker-mocked.mjs
           node qa/billing-regression.mjs
           node --test cloudflare/slg-api/stripe-oauth-neon.test.mjs cloudflare/slg-api/stripe-oauth-refresh.test.mjs cloudflare/slg-api/stripe-oauth-callback.test.mjs
-          curl -fsS -D "$work/headers" -H "$auth" "$base/content" -o "$work/deployed"
+          curl -fsS -D "$work/headers" -H "$auth" "$base/content/v2" -o "$work/deployed"
+          echo "Cloudflare deployed content retrieved using content/v2."
           git show fca40f845a1ee77e101e8bb7463ab63fe369f356:cloudflare/slg-api/worker.js > "$work/baseline.js"
           # Accept only a reviewed baseline or exact target, never overwrite unknown code.
           python - "$work" <<'PY'
