@@ -56,3 +56,20 @@ for(const owner of [A,B]){
  assert.match(calls[1].query,/where coach_id=\?::uuid and session_id=\?/);
 }
 console.log('Visit status and attendance owner-scope fixtures passed');
+
+calls.length=0;
+assert.equal((await coachDataAction(sql,A,'visit-issue',{sessionId:'s',coach_id:B}))[0],400);
+assert.equal((await coachDataAction(sql,A,'visit-issue',{sessionId:''}))[0],400);
+assert.equal(calls.length,0);
+for(const owner of [A,B]){
+ calls.length=0;
+ const mock=async(strings,...args)=>{calls.push({query:strings.join('?'),args});return [{id:'fixture'}]};
+ const [status,result]=await coachDataAction(mock,owner,'visit-issue',{sessionId:'fixture-session'});
+ assert.equal(status,200);
+ assert.match(result.url,/^https:\/\/gym\.thelaunchera\.com\/apps\/self-love-gym\/\?visit=[a-f0-9]{64}$/);
+ assert.deepEqual(calls[0].args.slice(0,2),[owner,'fixture-session']);
+ assert.match(calls[0].query,/w.user_id=\?::uuid/);
+ assert.match(calls[0].query,/extensions.digest\(\?,'sha256'\)/);
+ assert.match(calls[0].query,/on conflict\(coach_id,session_id\)/);
+}
+console.log('Invitation issuance owner scope and token hashing fixtures passed');
