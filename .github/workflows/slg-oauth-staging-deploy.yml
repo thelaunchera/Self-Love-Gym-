@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, integration/slg-neon-stripe-reconciled-20261209]
-    paths: ['.github/workflows/slg-oauth-staging-deploy.yml']
+    paths: ['.github/workflows/slg-oauth-staging-deploy.yml', 'cloudflare/slg-api/**']
 permissions:
   contents: read
 concurrency:
