@@ -8,6 +8,9 @@ on:
     paths: ['.github/workflows/slg-cloudflare-preflight.yml']
 permissions:
   contents: read
+concurrency:
+  group: slg-cloudflare-preflight
+  cancel-in-progress: false
 jobs:
   discover:
     runs-on: ubuntu-latest
@@ -90,3 +93,41 @@ jobs:
             echo "::warning::Existing encryption binding and named repository secret not found; LIVE activation remains blocked."
           fi
           echo "No OAuth activation or payment request performed."
+
+      - name: Initialize production OAuth encryption secret only if absent
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/neon-coach-stripe-read' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        env:
+          EXISTING_ENCRYPTION_KEY: ${{ secrets.SLG_STRIPE_APPS_TOKEN_ENCRYPTION_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          trap 'rm -f "$RUNNER_TEMP/slg-enc-before.json" "$RUNNER_TEMP/slg-enc-after.json" "$RUNNER_TEMP/slg-enc-secret.json"' EXIT
+          curl -fsS -H "$auth" "$base/settings" > "$RUNNER_TEMP/slg-enc-before.json"
+          jq -e '.success and any(.result.bindings[]; .name=="STRIPE_APPS_LIVE_KEY" and .type=="secret_text")' "$RUNNER_TEMP/slg-enc-before.json" >/dev/null
+          if jq -e 'any(.result.bindings[]; .name=="STRIPE_APPS_TOKEN_ENCRYPTION_KEY" and .type=="secret_text")' "$RUNNER_TEMP/slg-enc-before.json" >/dev/null; then
+            echo "Existing production encryption secret preserved."
+            exit 0
+          fi
+          jq -e 'all(.result.bindings[]; .name!="STRIPE_APPS_TOKEN_ENCRYPTION_KEY") and all(.result.bindings[]; (.name!="STRIPE_APPS_OAUTH_ENABLED" and .name!="STRIPE_APPS_LIVE_ENABLED") or (.type=="plain_text" and .text=="false"))' "$RUNNER_TEMP/slg-enc-before.json" >/dev/null
+          # Production Neon was independently verified empty of LIVE OAuth states and connections.
+          # Initialize once, never rotate. No staging key reuse and no secret output.
+          if [[ -n "$EXISTING_ENCRYPTION_KEY" ]]; then
+            echo "::error::Existing repository key requires provenance verification; refusing replacement."
+            exit 1
+          fi
+          KEY="$(openssl rand -base64 32)"
+          echo "::add-mask::$KEY"
+          export KEY
+          jq -n '{name:"STRIPE_APPS_TOKEN_ENCRYPTION_KEY",type:"secret_text",text:env.KEY}' > "$RUNNER_TEMP/slg-enc-secret.json"
+          curl -fsS --max-time 30 -X PUT -H "$auth" -H 'Content-Type: application/json' --data-binary @"$RUNNER_TEMP/slg-enc-secret.json" "$base/secrets" | jq -e '.success==true' >/dev/null
+          unset KEY
+          rm -f "$RUNNER_TEMP/slg-enc-secret.json"
+          curl -fsS -H "$auth" "$base/settings" > "$RUNNER_TEMP/slg-enc-after.json"
+          jq -e '.success and any(.result.bindings[]; .name=="STRIPE_APPS_TOKEN_ENCRYPTION_KEY" and .type=="secret_text")' "$RUNNER_TEMP/slg-enc-after.json" >/dev/null
+          jq -n -e --slurpfile a "$RUNNER_TEMP/slg-enc-before.json" --slurpfile b "$RUNNER_TEMP/slg-enc-after.json" '($a[0].result.bindings|map({name,type})) as $old | ($b[0].result.bindings|map({name,type})) as $new | ($old-$new|length)==0' >/dev/null
+          echo "Production AES-256 encryption secret initialized once; existing bindings retained; OAuth activation unchanged."
