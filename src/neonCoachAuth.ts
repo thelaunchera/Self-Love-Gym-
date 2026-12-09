@@ -2,7 +2,7 @@
 const AUTH='https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth';
 const BRIDGE='https://br-round-fog-beqd3h4i-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech/';
 export async function neonAuthRequest(path:string,body?:Record<string,unknown>){
- const response=await fetch(AUTH+path,{method:body?'POST':'GET',credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
+ const response=await fetch(AUTH+path,{method:body?'POST':'GET',credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000),headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
  if(!response.ok)throw Error('Authentication request failed ('+response.status+').');
  return response;
 }
@@ -13,7 +13,7 @@ export const neonCoachAuth={
   const response=await neonAuthRequest('/get-session');const session=await response.json();
   if(!session?.user||!session?.session)return null;
   const token=response.headers.get('set-auth-jwt');
-  if(!token||session.user.emailVerified!==true)throw Error('Verified session required');
+  if(typeof token!=='string'||!/^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+$/.test(token)||session.user.emailVerified!==true||session.session.userId!==session.user.id||!Number.isFinite(Date.parse(session.session.expiresAt))||Date.parse(session.session.expiresAt)<=Date.now())throw Error('Verified session required');
   const result=await fetch(BRIDGE,{method:'POST',headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
   if(!result.ok)throw Error(result.status===403?'No authorized Coach Desk membership or identity.':'Coach Desk authorization unavailable');
   const access=await result.json();
