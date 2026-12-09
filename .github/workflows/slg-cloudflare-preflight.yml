@@ -237,7 +237,15 @@ jobs:
           print('Reviewed deployed entrypoint confirmed.')
           PY
           printf '%s' '{"main_module":"worker.mjs"}' > "$work/metadata.json"
-          curl -fsS -X PUT -H "$auth" -F "metadata=@$work/metadata.json;type=application/json" -F "worker.mjs=@$work/worker.mjs;type=application/javascript+module" "$base/content" | jq -e '.success==true' >/dev/null
+          # Capture the Cloudflare API status and numeric error codes only. Do not
+          # output payloads, credentials or deployment source in public logs.
+          upload_status=$(curl -sS --max-time 60 -o "$work/upload-result.json" -w '%{http_code}' -X PUT -H "$auth" -F "metadata=@$work/metadata.json;type=application/json" -F "worker.mjs=@$work/worker.mjs;type=application/javascript+module" "$base/content") || upload_status=000
+          if [[ "$upload_status" != 200 ]] || ! jq -e '.success==true' "$work/upload-result.json" >/dev/null 2>&1; then
+            codes=$(jq -r '[.errors[]?.code | tostring] | join(",")' "$work/upload-result.json" 2>/dev/null || true)
+            echo "::error::Cloudflare content upload HTTP $upload_status; error codes: ${codes:-unavailable}. No retry or second upload attempted."
+            exit 1
+          fi
+          echo "Cloudflare accepted the guarded script content upload."
           curl -fsS -H "$auth" "$base/settings" > "$work/after.json"
           jq -n -e --slurpfile a "$work/settings.json" --slurpfile b "$work/after.json" '($a[0].result.bindings|map({name,type})|sort_by(.name))==($b[0].result.bindings|map({name,type})|sort_by(.name))' >/dev/null
           for attempt in 1 2 3 4 5 6; do
