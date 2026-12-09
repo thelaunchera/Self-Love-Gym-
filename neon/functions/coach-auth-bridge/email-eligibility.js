@@ -10,12 +10,17 @@ function zonedDateTime(date,time,tz){
  return Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second)===target?guess:NaN;
 }
 function isoWeek(date){const d=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate()));d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));return d.getUTCFullYear()+'-'+String(Math.ceil(((d-Date.UTC(d.getUTCFullYear(),0,1))/86400000+1)/7)).padStart(2,'0');}
+export function hasReminderConsent(client,recipient,now=Date.now()){
+ if(!client||client.emailConsent!==true||client.email_consent===false||client.unsubscribed===true)return false;
+ const email=norm(recipient),at=Date.parse(client.emailConsentAt||'');
+ return !!email&&norm(client.email)===email&&norm(client.emailConsentAddress)===email&&Number.isFinite(at)&&at<=now;
+}
 export function eligibleEmail(item,target,now=Date.now()){
  try{
   if(!target||!target.confirmed||!target.active_membership||!target.brand||!target.email||!item||!norm(item.recipient)||norm(item.recipient)===norm(target.email)||target.already_sent)return false;
   const w=target.workspace||{},p=target.preferences||{},parts=String(item.event_key||'').split(':');
   if(parts[0]!==item.event_type||!parts[1])return false;
-  const clientMatches=c=>c&&norm(c.email)===norm(item.recipient)&&norm(c.status)!=='paused'&&c.emailConsent!==false&&c.email_consent!==false&&c.unsubscribed!==true;
+  const clientMatches=c=>c&&norm(c.email)===norm(item.recipient)&&norm(c.status)!=='paused'&&hasReminderConsent(c,item.recipient,now);
   if(item.event_type==='session_reminder'){
    if(p.session_reminders!==true||parts.length!==2)return false;
    const s=list(w.sessions).find(x=>String(x.id)===parts[1]);
