@@ -44,7 +44,13 @@ jobs:
             const browser=await engine.launch();
             try{
               const page=await browser.newPage();
-              let mode='missing';
+              let mode='missing',calls=0;
+              await page.route('https://slg-coach-media.thelaunchera.workers.dev/api/private-media/auth-check',async route=>{
+                const headers={'access-control-allow-origin':'http://127.0.0.1:8765','access-control-allow-headers':'authorization','access-control-allow-methods':'POST, OPTIONS'};
+                if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
+                calls++;assert.equal(route.request().headers().authorization,'Bearer '+token);
+                await route.fulfill({status:mode==='denied'?401:200,json:{authenticated:true,approved:true,mediaEnabled:false},headers});
+              });
               await page.route(auth+'/**',async route=>{
                 const headers={'access-control-allow-origin':'http://127.0.0.1:8765','access-control-allow-credentials':'true','access-control-expose-headers':'set-auth-jwt'};
                 if(route.request().url().endsWith('/get-session')){
@@ -53,12 +59,13 @@ jobs:
                 }else await route.fulfill({json:{keys:[jwk]},headers});
               });
               await page.goto('http://127.0.0.1:8765/neon-auth-diagnostic/');
-              for(const [m,expected] of [['missing','Existing verified Neon session required'],['valid','fixture-audience'],['invalid','Signature or claims invalid']]){
+              for(const [m,expected] of [['missing','Existing verified Neon session required'],['valid','"worker": "verified"'],['denied','Worker identity check failed (HTTP 401)'],['invalid','Signature or claims invalid']]){
                 mode=m;await page.locator('#check').click();
                 await page.waitForFunction(expected=>document.querySelector('#result').textContent.includes(expected),expected);
                 assert(!(await page.locator('#result').textContent()).includes(token));
               }
-              console.log(engine.name()+' fixture checks passed');
+              assert.equal(calls,2);
+            console.log(engine.name()+' fixture checks passed');
             }finally{await browser.close()}
           }})().catch(e=>{console.error(e);process.exit(1)});
           JS
