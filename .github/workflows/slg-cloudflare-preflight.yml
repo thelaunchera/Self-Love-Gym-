@@ -161,6 +161,12 @@ jobs:
           git archive fca40f845a1ee77e101e8bb7463ab63fe369f356 cloudflare/slg-api | tar -x -C "$work"
           (cd "$work" && npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile=baseline.mjs)
           npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/worker.mjs"
+          # Compare historical reviewed source revisions too; never accept a fingerprint alone.
+          mkdir -p "$work/history"
+          git log --format=%H origin/main -- cloudflare/slg-api/worker.js cloudflare/slg-api/stripe-oauth-neon.mjs cloudflare/slg-api/stripe-oauth-callback.mjs cloudflare/slg-api/stripe-oauth-refresh.mjs | head -n 30 > "$work/revisions"
+          while read -r rev; do
+            git show "$rev:cloudflare/slg-api/worker.js" > "$work/history/$rev.js" || { rm -f "$work/history/$rev.js"; continue; }
+          done < "$work/revisions"
           # Accept only a reviewed baseline or exact target, never overwrite unknown code.
           python - "$work" <<'PY'
           import sys, pathlib, email, email.policy, hashlib
@@ -178,6 +184,9 @@ jobs:
           target=pathlib.Path('cloudflare/slg-api/worker.js').read_bytes().strip()
           candidates={'baseline-source':base,'target-source':target,'baseline-bundle':(w/'baseline.mjs').read_bytes().strip(),'target-bundle':(w/'worker.mjs').read_bytes().strip()}
           print('Reviewed candidate fingerprints: '+','.join(k+'='+hashlib.sha256(v).hexdigest() for k,v in candidates.items()))
+          for historical in (w/'history').glob('*.js'):
+              if any(p and p.strip()==historical.read_bytes().strip() for p in parts):
+                  print('Historical source match (diagnostic only): '+historical.stem)
           if not any(p and p.strip() in candidates.values() for p in parts):
               print('::error::Deployed code differs from reviewed repository baseline; refusing overwrite.')
               print('Deployed module fingerprints: '+','.join(hashlib.sha256(p).hexdigest() for p in parts if p))
