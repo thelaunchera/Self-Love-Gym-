@@ -1,3 +1,4 @@
+import { publicVisitAction } from './public-visit.js';
 import { enrollCoach } from './enrollment.js';
 import { coachDataAction } from './coach-data.js';
 import { workspaceAction } from './workspace.js';
@@ -79,6 +80,18 @@ export default {
     }
     if (missing.length || !sql || !jwks || issuer !== expectedIssuer || !validAuthConfig) {
       return response(request,503,{ok:false,error:'auth_bridge_not_configured'});
+    }
+    // Only the explicitly enabled invitation capability route bypasses coach JWT auth.
+    if(new URL(request.url).pathname==='/visit'){
+      if(env('SLG_PUBLIC_VISITS_ENABLED')!=='true')return response(request,503,{ok:false,error:'visits_unavailable'});
+      if(request.headers.get('origin')!=='https://gym.thelaunchera.com')return response(request,403,{ok:false,error:'origin_not_allowed'});
+      if(request.headers.get('content-type')?.split(';')[0]!=='application/json')return response(request,415,{ok:false,error:'json_required'});
+      try{
+        const reader=request.body?.getReader();if(!reader)return response(request,400,{ok:false,error:'invalid_body'});
+        let size=0;const chunks=[];while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>1024){await reader.cancel();return response(request,413,{ok:false,error:'body_too_large'});}chunks.push(value);}
+        let body;try{body=JSON.parse(await new Blob(chunks).text());}catch{return response(request,400,{ok:false,error:'invalid_json'});}
+        const [status,result]=await publicVisitAction(sql,body);return response(request,status,result);
+      }catch{return response(request,503,{ok:false,error:'visits_unavailable'});}
     }
     const auth = request.headers.get('authorization') || '';
     const bearer = /^Bearer ([^\s]+)$/i.exec(auth);
