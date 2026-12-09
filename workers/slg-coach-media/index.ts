@@ -10,9 +10,20 @@ type Dependencies={repository:typeof createNeonRepository;auth:typeof createCoac
 export async function privateMediaRequest(request:Request,env:Env,deps:Dependencies={repository:createNeonRepository,auth:createCoachAuth}):Promise<Response>{
  const path=new URL(request.url).pathname;
  const upload=/^\/api\/private-media\/([0-9a-f-]{36})$/i.exec(path);
- if(path!=="/api/private-media"&&!upload)return json({error:"Not found"},404);
+ const diagnostic=path==="/api/private-media/auth-check";
+ if(path!=="/api/private-media"&&!upload&&!diagnostic)return json({error:"Not found"},404);
  if(request.headers.get("origin")!=="https://gym.thelaunchera.com")return json({error:"Origin denied"},403);
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
+ if(diagnostic){
+  if(request.method!=="POST")return json({error:"Method not allowed"},405);
+  try{
+   const repo=deps.repository(env.NEON_DATABASE_URL);
+   const auth=deps.auth({issuer:env.NEON_AUTH_ISSUER,audience:env.NEON_AUTH_AUDIENCE,jwksUrl:env.NEON_AUTH_JWKS_URL},repo);
+   const identity=await auth(request);
+   if(!identity?.approved)return json({error:"Unauthorized"},401);
+   return json({authenticated:true,approved:true,mediaEnabled:env.SLG_MEDIA_ENABLED==="true"});
+  }catch{return json({error:"Diagnostic unavailable"},503)}
+ }
  if(env.SLG_MEDIA_ENABLED!=="true"||!env.COACH_MEDIA)return json({error:"Private media uploads not enabled"},503);
  if((upload&&request.method!=="PUT")||(!upload&&request.method!=="POST"))return json({error:"Method not allowed"},405);
  try{
