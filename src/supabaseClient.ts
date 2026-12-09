@@ -436,10 +436,10 @@ function configuredNeonAuth(): URL {
   return url;
 }
 async function coachR2Request(path: string, method: 'POST' | 'PUT', body: BodyInit, type: string, token: string, binary = false) {
-  // The route must be served by the first-party Gym Worker, never a server-supplied URL.
+  // Fixed deployed Gym Worker origin; never accept a server-supplied destination.
   if (window.location.origin !== 'https://gym.thelaunchera.com' ||
       !/^\/api\/private-media(?:\/[0-9a-f-]{36})?$/.test(path)) throw new Error('Invalid private storage route.');
-  const response = await fetch(new URL(path, window.location.origin), {
+  const response = await fetch(new URL(path, 'https://slg-coach-media.thelaunchera.workers.dev'), {
     method, body, headers: { Authorization: 'Bearer ' + token, 'Content-Type': type },
     credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
   });
