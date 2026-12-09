@@ -161,7 +161,7 @@ export default {async fetch(req,env){
    const raw=await req.text();
    if(raw.length>2048)return json({error:"Request too large"},413);
    let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid request"},400);}
-   if(body?.productId!=="better-eating")return json({error:"Invalid product"},400);
+   if(!["self-love-gym-free","better-eating","self-love-gym-coach-desk"].includes(body?.productId))return json({error:"Invalid product"},400);
    if(body.action==="read"){
     const products=await queryDb("SELECT id,name,price_usd,access_mode,billing_period,public_status,updated_at FROM public.slg_product_settings WHERE id=$1",[body.productId]);
     return products.length===1?json({ok:true,product:products[0]}):json({error:"Product unavailable"},404);
