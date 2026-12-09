@@ -30,3 +30,28 @@ test('restricted identity function accepts only a unique authorized result',asyn
 test('private status and download enforce ownership and verified receipt',async()=>{const f=fixture();const body=action=>JSON.stringify({action,request_id:id});let r=await f.call('POST',path,'Bearer owner',body('r2_status'));assert.deepEqual(await r.json(),{request_id:id,status:'pending',verified:false});assert.equal((await f.call('POST',path,'Bearer owner',body('r2_download'))).status,409);await f.call('PUT',upload,'Bearer owner',payload,h);for(const action of ['r2_status','r2_download']){assert.equal((await f.call('POST',path,'Bearer other',body(action))).status,404);assert.equal((await f.call('POST',path,'Bearer invalid',body(action))).status,401);}r=await f.call('POST',path,'Bearer owner',body('r2_status'));assert.deepEqual(await r.json(),{request_id:id,status:'completed',verified:true});r=await f.call('POST',path,'Bearer owner',body('r2_download'));assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store');assert.equal(r.headers.get('content-disposition'),'attachment');assert.deepEqual(new Uint8Array(await r.arrayBuffer()),payload);assert.equal(f.stats().puts,1);});
 
 test('read-only auth probe works with media disabled and denies invalid requests',async()=>{const f=fixture();f.env.SLG_MEDIA_ENABLED='false';const p=path+'/auth-check';let r=await f.call('POST',p,'Bearer owner');assert.equal(r.status,200);assert.deepEqual(await r.json(),{authenticated:true,approved:true,mediaEnabled:false});assert.equal((await f.call('POST',p,'Bearer invalid')).status,401);assert.equal((await f.call('GET',p,'Bearer owner')).status,405);assert.equal((await f.call('POST',p,'Bearer owner',undefined,{origin:'https://other.invalid'})).status,403);assert.deepEqual(f.stats(),{puts:0,dbCalls:0});assert.equal((await f.call('POST',path,'Bearer owner',meta)).status,503)});
+
+const {runEmailCron}=await import('./email-cron.ts');
+test('email cron stays disabled without network activity',async()=>{
+ const noNetwork=async()=>{throw Error('unexpected network request')};
+ assert.deepEqual(await runEmailCron({},noNetwork),{state:'disabled'});
+ await assert.rejects(()=>runEmailCron({SLG_NEON_EMAIL_CRON_ENABLED:'true'},noNetwork),/email_cron_not_configured/);
+});
+test('email cron probes Neon and never runs disabled delivery',async()=>{
+ const calls=[];const env={SLG_NEON_EMAIL_CRON_ENABLED:'true',SLG_NEON_AUTOMATION_TOKEN:'x'.repeat(64)};
+ const transport=async(url,init)=>{calls.push({url,init});return new Response(JSON.stringify({ok:true,deliveryEnabled:false}));};
+ assert.deepEqual(await runEmailCron(env,transport),{state:'delivery_disabled'});
+ assert.equal(calls.length,1);
+ assert.ok(calls[0].url.endsWith('/automation/email/readiness'));
+ assert.equal(calls[0].init.redirect,'error');
+ assert.equal(calls[0].init.method,'POST');
+ assert.equal(calls[0].init.headers['x-slg-automation-token'],env.SLG_NEON_AUTOMATION_TOKEN);
+});
+test('email cron invokes bounded Neon delivery only when readiness allows it',async()=>{
+ const calls=[];const env={SLG_NEON_EMAIL_CRON_ENABLED:'true',SLG_NEON_AUTOMATION_TOKEN:'x'.repeat(64)};
+ const transport=async(url)=>{calls.push(url);return new Response(JSON.stringify(url.endsWith('/readiness')?{ok:true,deliveryEnabled:true}:{ok:true,claimed:1,accepted:1,needsReview:0}));};
+ assert.deepEqual(await runEmailCron(env,transport),{state:'completed',claimed:1,accepted:1,needsReview:0});
+ assert.equal(calls.length,2);
+ assert.ok(calls[1].endsWith('/automation/email/run'));
+ await assert.rejects(()=>runEmailCron(env,async()=>new Response('{}',{status:503})),/email_cron_readiness_failed/);
+});
