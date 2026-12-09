@@ -94,6 +94,61 @@ export async function coachDataAction(sql,owner,action,data){
   const items=await sql`select id,event_type,recipient,subject,body,locale,status,scheduled_at,created_at,approved_at,approved_by,attempt_count,last_error,locked_at from public.coach_email_queue where coach_id=${owner}::uuid and status in ('pending','needs_review','failed','sending') order by created_at desc limit 100`;
   return ok({items});
  }
+ case 'visit-issue': {
+  if(!object(data)||Object.keys(data).some(k=>k!=='sessionId')||!text(data.sessionId,100)||!data.sessionId.trim())return fail(400,'invalid_session');
+  const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+  const rows=await sql`with eligible as (
+   select w.user_id,s.item->>'id' as session_id,s.item->>'clientId' as client_id,(s.item->>'date')::date as visit_date,(s.item->>'startTime')::time as visit_time
+   from public.coach_workspaces w cross join lateral jsonb_array_elements(coalesce(w.workspace->'sessions','[]'::jsonb)) s(item)
+   where w.user_id=${owner}::uuid and s.item->>'id'=${data.sessionId}
+   and (s.item->>'date') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}
+  if(data!==undefined)return fail(400,'invalid_visit_request');
+  const items=await sql`select session_id as "sessionId",client_id as "clientId",to_char(visit_date,'YYYY-MM-DD') as date,to_char(visit_time,'HH24:MI') as "startTime",status,attendance_status as "attendanceStatus",sent_at as "sentAt",responded_at as "respondedAt" from public.coach_visit_rsvps where coach_id=${owner}::uuid`;
+  return ok({items});
+ }
+ case 'visit-mark': {
+  if(!object(data)||Object.keys(data).some(k=>!['sessionId','status'].includes(k))||!text(data.sessionId,100)||!data.sessionId.trim()||!['Scheduled','Attended','NoShow'].includes(data.status))return fail(400,'invalid_attendance');
+  const rows=await sql`update public.coach_visit_rsvps set attendance_status=${data.status} where coach_id=${owner}::uuid and session_id=${data.sessionId} returning id`;
+  return rows.length===1?ok({}):fail(404,'visit_not_found');
+ }
+ case 'payment-list': {
+  const [links,payments]=await Promise.all([
+   sql`select id,coach_id,client_id,membership_id,stripe_payment_link_id,stripe_product_id,stripe_price_id,url,name,amount_cents,currency,billing_interval,active,created_at,updated_at,manual_payment_id from public.coach_owned_payment_links where coach_id=${owner}::uuid order by created_at desc`,
+   sql`select id,coach_id,payment_link_id,client_id,membership_id,stripe_event_id,stripe_checkout_session_id,stripe_payment_intent_id,stripe_invoice_id,stripe_subscription_id,amount_cents,amount_refunded_cents,currency,status,customer_email,description,paid_at,created_at,updated_at from public.coach_owned_payments where coach_id=${owner}::uuid order by created_at desc limit 100`
+  ]);return ok({links,payments});
+ }
+ default:return fail(400,'unsupported_action');
+ }
+}
+ and (s.item->>'startTime') ~ '^([01][0-9]|2[0-3]):[0-5][0-9]
+  if(data!==undefined)return fail(400,'invalid_visit_request');
+  const items=await sql`select session_id as "sessionId",client_id as "clientId",to_char(visit_date,'YYYY-MM-DD') as date,to_char(visit_time,'HH24:MI') as "startTime",status,attendance_status as "attendanceStatus",sent_at as "sentAt",responded_at as "respondedAt" from public.coach_visit_rsvps where coach_id=${owner}::uuid`;
+  return ok({items});
+ }
+ case 'visit-mark': {
+  if(!object(data)||Object.keys(data).some(k=>!['sessionId','status'].includes(k))||!text(data.sessionId,100)||!data.sessionId.trim()||!['Scheduled','Attended','NoShow'].includes(data.status))return fail(400,'invalid_attendance');
+  const rows=await sql`update public.coach_visit_rsvps set attendance_status=${data.status} where coach_id=${owner}::uuid and session_id=${data.sessionId} returning id`;
+  return rows.length===1?ok({}):fail(404,'visit_not_found');
+ }
+ case 'payment-list': {
+  const [links,payments]=await Promise.all([
+   sql`select id,coach_id,client_id,membership_id,stripe_payment_link_id,stripe_product_id,stripe_price_id,url,name,amount_cents,currency,billing_interval,active,created_at,updated_at,manual_payment_id from public.coach_owned_payment_links where coach_id=${owner}::uuid order by created_at desc`,
+   sql`select id,coach_id,payment_link_id,client_id,membership_id,stripe_event_id,stripe_checkout_session_id,stripe_payment_intent_id,stripe_invoice_id,stripe_subscription_id,amount_cents,amount_refunded_cents,currency,status,customer_email,description,paid_at,created_at,updated_at from public.coach_owned_payments where coach_id=${owner}::uuid order by created_at desc limit 100`
+  ]);return ok({links,payments});
+ }
+ default:return fail(400,'unsupported_action');
+ }
+}
+
+   and (s.item->>'date')::date >= (now() at time zone 'America/New_York')::date
+   and exists(select 1 from jsonb_array_elements(coalesce(w.workspace->'clients','[]'::jsonb)) c(item) where c.item->>'id'=s.item->>'clientId')
+  )
+  insert into public.coach_visit_rsvps(coach_id,session_id,client_id,visit_date,visit_time,token_hash)
+  select user_id,session_id,client_id,visit_date,visit_time,encode(extensions.digest(${token},'sha256'),'hex') from eligible
+  on conflict(coach_id,session_id) do update set client_id=excluded.client_id,visit_date=excluded.visit_date,visit_time=excluded.visit_time,token_hash=excluded.token_hash,status='Pending',attendance_status='Scheduled',issued_at=now(),responded_at=null,sent_at=null
+  returning id`;
+  return rows.length===1?ok({url:'https://gym.thelaunchera.com/apps/self-love-gym/?visit='+token}):fail(404,'eligible_visit_not_found');
+ }
  case 'visit-list': {
   if(data!==undefined)return fail(400,'invalid_visit_request');
   const items=await sql`select session_id as "sessionId",client_id as "clientId",to_char(visit_date,'YYYY-MM-DD') as date,to_char(visit_time,'HH24:MI') as "startTime",status,attendance_status as "attendanceStatus",sent_at as "sentAt",responded_at as "respondedAt" from public.coach_visit_rsvps where coach_id=${owner}::uuid`;
