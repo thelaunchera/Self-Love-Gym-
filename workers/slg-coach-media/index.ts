@@ -1,8 +1,9 @@
+import {runEmailCron} from './email-cron';
 import {createCoachAuth} from "./auth-gateway";
 import {createNeonRepository} from "./neon-repository";
 import {validateMedia,privateMediaKey} from "./storage";
 import {writeVerifiedObject,matchesObject,type PrivateBucket} from "./r2-binding";
-export type Env={NEON_DATABASE_URL:string;NEON_AUTH_ISSUER:string;NEON_AUTH_AUDIENCE:string;NEON_AUTH_JWKS_URL:string;SLG_MEDIA_ENABLED?:string;COACH_MEDIA:PrivateBucket};
+export type Env={NEON_DATABASE_URL:string;NEON_AUTH_ISSUER:string;NEON_AUTH_AUDIENCE:string;NEON_AUTH_JWKS_URL:string;SLG_MEDIA_ENABLED?:string;SLG_NEON_AUTOMATION_TOKEN?:string;SLG_NEON_EMAIL_CRON_ENABLED?:string;COACH_MEDIA:PrivateBucket};
 const cors={"Access-Control-Allow-Origin":"https://gym.thelaunchera.com","Vary":"Origin","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Allow-Methods":"POST, PUT, OPTIONS","Cache-Control":"no-store"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -90,4 +91,4 @@ export async function privateMediaRequest(request:Request,env:Env,deps:Dependenc
  }catch{return json({error:"Private media request unavailable"},503)}
 }
 // Candidate integration only: explicit release gate, no production activation.
-export default {fetch:(request:Request,env:Env)=>privateMediaRequest(request,env)};
+export default {fetch:(request:Request,env:Env)=>privateMediaRequest(request,env),scheduled:async(_event:unknown,env:Env)=>{await runEmailCron(env);}};
