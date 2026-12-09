@@ -26,6 +26,8 @@ export function createNeonCoachDataClient(expectedLegacyId:string,transport:type
   editEmailDraft:async(draft:{id:string;recipient:string;subject:string;body:string;locale:'en'|'es'})=>call('email-queue-edit',draft),
   cancelEmailDraft:async(id:string)=>call('email-queue-cancel',{id}),
   listEmailQueue:async()=>(await call('email-queue-list')).items,
+  listVisits:async()=>(await call('visit-list')).items,
+  markVisit:async(sessionId:string,status:'Scheduled'|'Attended'|'NoShow')=>call('visit-mark',{sessionId,status}),
   listPayments:async()=>{const {links,payments}=await call('payment-list');return {links,payments};}
  };
 }

@@ -27,3 +27,5 @@ assert(fn.includes("env('SLG_NATIVE_ENROLLMENT_ENABLED') === 'true'") && fn.incl
 const {execFileSync}=await import('node:child_process');
 execFileSync(process.execPath,['--test','neon/functions/coach-auth-bridge/enrollment.test.mjs'],{stdio:'inherit'});
 console.log('Coach Auth bridge security-contract QA passed without network, email, or database access.');
+
+execFileSync(process.execPath,['--test','neon/functions/coach-auth-bridge/coach-data.test.mjs'],{stdio:'inherit'});

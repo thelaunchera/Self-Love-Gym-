@@ -94,6 +94,16 @@ export async function coachDataAction(sql,owner,action,data){
   const items=await sql`select id,event_type,recipient,subject,body,locale,status,scheduled_at,created_at,approved_at,approved_by,attempt_count,last_error,locked_at from public.coach_email_queue where coach_id=${owner}::uuid and status in ('pending','needs_review','failed','sending') order by created_at desc limit 100`;
   return ok({items});
  }
+ case 'visit-list': {
+  if(data!==undefined)return fail(400,'invalid_visit_request');
+  const items=await sql`select session_id as "sessionId",client_id as "clientId",to_char(visit_date,'YYYY-MM-DD') as date,to_char(visit_time,'HH24:MI') as "startTime",status,attendance_status as "attendanceStatus",sent_at as "sentAt",responded_at as "respondedAt" from public.coach_visit_rsvps where coach_id=${owner}::uuid`;
+  return ok({items});
+ }
+ case 'visit-mark': {
+  if(!object(data)||Object.keys(data).some(k=>!['sessionId','status'].includes(k))||!text(data.sessionId,100)||!data.sessionId.trim()||!['Scheduled','Attended','NoShow'].includes(data.status))return fail(400,'invalid_attendance');
+  const rows=await sql`update public.coach_visit_rsvps set attendance_status=${data.status} where coach_id=${owner}::uuid and session_id=${data.sessionId} returning id`;
+  return rows.length===1?ok({}):fail(404,'visit_not_found');
+ }
  case 'payment-list': {
   const [links,payments]=await Promise.all([
    sql`select id,coach_id,client_id,membership_id,stripe_payment_link_id,stripe_product_id,stripe_price_id,url,name,amount_cents,currency,billing_interval,active,created_at,updated_at,manual_payment_id from public.coach_owned_payment_links where coach_id=${owner}::uuid order by created_at desc`,
