@@ -1,3 +1,4 @@
+import { stripeExternalTestConfig, stripeExternalTestAuthorization } from './stripe-oauth-install.js';
 import { enrollCoach } from './enrollment.js';
 import { coachDataAction } from './coach-data.js';
 import { workspaceAction } from './workspace.js';
@@ -133,12 +134,14 @@ export default {
       const route = new URL(request.url).pathname;
       if(route==='/stripe/oauth/start'){
         if(production || env('STRIPE_APPS_OAUTH_ENABLED')!=='true')return response(request,503,{ok:false,error:'oauth_unavailable'});
+        const installConfig=stripeExternalTestConfig(env('STRIPE_APPS_EXTERNAL_TEST_URL'));
+        if(!installConfig)return response(request,503,{ok:false,error:'oauth_unavailable'});
         const bytes=crypto.getRandomValues(new Uint8Array(32));
         const state=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
         const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(state))),b=>b.toString(16).padStart(2,'0')).join('');
         const rows=await sql`insert into slg_private.stripe_oauth_states(state_hash,coach_id,mode) values (${hash},${identity.legacy_user_id}::uuid,'test') returning state_hash`;
         if(rows.length!==1)return response(request,503,{ok:false,error:'oauth_unavailable'});
-        return response(request,200,{ok:true,state,mode:'test'});
+        return response(request,200,{ok:true,authorizationUrl:stripeExternalTestAuthorization(installConfig,state),mode:'test'});
       }
 
       if(route==='/workspace'||route==='/coach-data'){
