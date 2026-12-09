@@ -79,9 +79,16 @@ export default {async fetch(req,env){
   try{const id=req.headers.has("Authorization")?await validateJwt(req,env):await validateSession(req,env);return Response.json(id?{authenticated:true}:{authenticated:false},{status:id?200:401,headers:h});}catch{return Response.json({error:"Session unavailable"},{status:503,headers:h});}
  }
  if(path==="/stripe/oauth/callback"||path==="/stripe/oauth/refresh"){
-  if(env.ENABLE_STAGING_SESSION!=="true"||env.STRIPE_APPS_OAUTH_ENABLED!=="true"||env.STRIPE_APPS_LIVE_ENABLED==="true")return json({error:"Connection unavailable"},503);
-  const repository=stripeOAuthRepository((query,params)=>stagingSql(env,query,params),async coachId=>{
-   const rows=await stagingSql(env,`SELECT EXISTS (
+  const live=env.SLG_OAUTH_RUNTIME==="production";
+  if(env.STRIPE_APPS_OAUTH_ENABLED!=="true"||env.STRIPE_APPS_LIVE_ENABLED!==(live?"true":"false")||(!live&&env.ENABLE_STAGING_SESSION!=="true"))return json({error:"Connection unavailable"},503);
+  if(live){
+   if(env.STAGING_DATABASE_URL||env.ENABLE_STAGING_SESSION==="true"||env.STRIPE_APPS_CALLBACK_URL!=="https://slg-api.thelaunchera.workers.dev/stripe/oauth/callback"||new URL(req.url).origin!=="https://slg-api.thelaunchera.workers.dev")return json({error:"Connection unavailable"},503);
+   try{productionDatabase(env);}catch{return json({error:"Connection unavailable"},503);}
+   if(path!=="/stripe/oauth/callback")return json({error:"Connection unavailable"},503);
+  }
+  const queryDb=(query,params)=>live?sql(env,query,params):stagingSql(env,query,params);
+  const repository=stripeOAuthRepository(queryDb,async coachId=>{
+   const rows=await queryDb(`SELECT EXISTS (
     SELECT 1 FROM slg_private.auth_identity_map m
     JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id
     JOIN auth.users a ON a.id=m.legacy_user_id
@@ -93,7 +100,7 @@ export default {async fetch(req,env){
     WHERE s.email=lower(btrim(u.email)) AND s.status IN ('active','trialing') AND s.checkout_verified=true AND s.current_period_end>now())))
    ) AS approved`,[coachId]);
    return rows.length===1&&rows[0].approved===true;
-  });
+  },{mode:live?"live":"test"});
   if(path==="/stripe/oauth/callback")return stripeOAuthCallback(req,env,repository);
   if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
