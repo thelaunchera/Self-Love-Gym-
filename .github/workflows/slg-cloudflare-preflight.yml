@@ -47,3 +47,46 @@ jobs:
           jq -r '.result.bindings[] | [.name,.type] | @tsv' "$RUNNER_TEMP/slg-settings.json"
           jq -r '.result.bindings[] | [.name,.type] | @tsv' "$RUNNER_TEMP/slg-settings.json" >> "$GITHUB_STEP_SUMMARY"
           rm -f "$RUNNER_TEMP/slg-settings.json"
+
+      - name: Reuse verified existing Stripe LIVE credential in slg-api only
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/neon-coach-stripe-read' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        env:
+          LIVE_KEY: ${{ secrets.SLG_STRIPE_DEVELOPER_LIVE_KEY }}
+          EXISTING_ENCRYPTION_KEY: ${{ secrets.SLG_STRIPE_APPS_TOKEN_ENCRYPTION_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          trap 'rm -f "$RUNNER_TEMP/slg-before.json" "$RUNNER_TEMP/slg-after.json" "$RUNNER_TEMP/slg-stripe.json" "$RUNNER_TEMP/slg-secret.json"' EXIT
+          curl -fsS -H "$auth" "$base/settings" > "$RUNNER_TEMP/slg-before.json"
+          jq -e '.success and ([.result.bindings[]|select(.name=="DATABASE_URL" and .type=="secret_text")]|length==1) and ([.result.bindings[]|select(.name=="RESEND_API_KEY" and .type=="secret_text")]|length==1) and ([.result.bindings[]|select(.name=="SLG_ASSETS" and .type=="r2_bucket")]|length==1)' "$RUNNER_TEMP/slg-before.json" >/dev/null
+          if jq -e 'any(.result.bindings[]; .name=="STRIPE_APPS_LIVE_KEY" and .type=="secret_text")' "$RUNNER_TEMP/slg-before.json" >/dev/null; then
+            echo "Existing LIVE secret retained without overwrite."
+          else
+            jq -e 'all(.result.bindings[]; .name!="STRIPE_APPS_LIVE_KEY")' "$RUNNER_TEMP/slg-before.json" >/dev/null
+            LIVE_KEY="$(printf %s "$LIVE_KEY" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+            [[ "$LIVE_KEY" =~ ^(sk|rk)_live_[A-Za-z0-9_-]+$ ]] || { echo "::error::Existing developer LIVE secret unavailable or invalid"; exit 1; }
+            echo "::add-mask::$LIVE_KEY"
+            export LIVE_KEY
+            curl -fsS --max-time 20 -H "Authorization: Bearer $LIVE_KEY" https://api.stripe.com/v1/account > "$RUNNER_TEMP/slg-stripe.json"
+            jq -e '.id=="acct_1UkTBTDthuGd4LET"' "$RUNNER_TEMP/slg-stripe.json" >/dev/null
+            jq -n '{name:"STRIPE_APPS_LIVE_KEY",type:"secret_text",text:env.LIVE_KEY}' > "$RUNNER_TEMP/slg-secret.json"
+            curl -fsS --max-time 30 -X PUT -H "$auth" -H 'Content-Type: application/json' --data-binary @"$RUNNER_TEMP/slg-secret.json" "$base/secrets" | jq -e '.success==true' >/dev/null
+            rm -f "$RUNNER_TEMP/slg-secret.json"
+            echo "Verified LIVE developer secret installed without rotating credentials."
+          fi
+          curl -fsS -H "$auth" "$base/settings" > "$RUNNER_TEMP/slg-after.json"
+          jq -e '.success and any(.result.bindings[]; .name=="STRIPE_APPS_LIVE_KEY" and .type=="secret_text")' "$RUNNER_TEMP/slg-after.json" >/dev/null
+          jq -n -e --slurpfile a "$RUNNER_TEMP/slg-before.json" --slurpfile b "$RUNNER_TEMP/slg-after.json" '($a[0].result.bindings|map({name,type})) as $old | ($b[0].result.bindings|map({name,type})) as $new | ($old-$new|length)==0' >/dev/null
+          if jq -e 'any(.result.bindings[]; .name=="STRIPE_APPS_TOKEN_ENCRYPTION_KEY" and .type=="secret_text")' "$RUNNER_TEMP/slg-after.json" >/dev/null; then
+            echo "Existing production encryption binding present."
+          elif [[ -n "$EXISTING_ENCRYPTION_KEY" ]]; then
+            echo "Repository encryption credential present; deployment must validate its provenance before copying."
+          else
+            echo "::warning::Existing encryption binding and named repository secret not found; LIVE activation remains blocked."
+          fi
+          echo "No OAuth activation or payment request performed."
