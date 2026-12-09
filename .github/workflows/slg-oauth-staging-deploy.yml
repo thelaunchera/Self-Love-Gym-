@@ -2,7 +2,7 @@ name: SLG OAuth staging deployment
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, integration/slg-neon-stripe-reconciled-20261209]
     paths: ['.github/workflows/slg-oauth-staging-deploy.yml']
 permissions:
   contents: read
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration/slg-neon-stripe-reconciled-20261209'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -26,6 +26,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Refuse production or unrelated deployment sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == 'thelaunchera/Self-Love-Gym-' ]]
+          [[ "$GITHUB_REF" == 'refs/heads/main' || "$GITHUB_REF" == 'refs/heads/integration/slg-neon-stripe-reconciled-20261209' ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          test "$WORKER_NAME" = slg-api-oauth-staging
+          test -f cloudflare/slg-api/staging-entry.mjs
+          test -f cloudflare/slg-api/worker.js
+          test -f cloudflare/slg-api/free-app-preferences.mjs
       - name: Run no-send regression checks
         run: |
           node --test cloudflare/slg-api/stripe-oauth-neon.test.mjs cloudflare/slg-api/stripe-oauth-callback.test.mjs cloudflare/slg-api/stripe-oauth-refresh.test.mjs
@@ -90,6 +101,13 @@ jobs:
           STAGING_DATABASE_URL="$(cat "$RUNNER_TEMP/qa-db-url")" node "$RUNNER_TEMP/neon-live-qa.mjs"
           rm -f "$RUNNER_TEMP/qa-db-url"
           NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/staging-entry.mjs --bundle --format=esm --platform=browser --outfile="$RUNNER_TEMP/worker.mjs"
+          echo "Staging bundle from commit $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "$RUNNER_TEMP/worker.mjs" | awk '{print "Bundled module SHA-256: " $1}' | tee -a "$GITHUB_STEP_SUMMARY"
+          for route in '/studio/session' '/studio/products' '/apps/access' '/apps/preferences' '/stripe/oauth/callback'; do
+            grep -Fq "$route" "$RUNNER_TEMP/worker.mjs" || { echo "::error::Missing reconciled route $route"; exit 1; }
+          done
+          grep -Fq 'slg_private.auth_identity_map' "$RUNNER_TEMP/worker.mjs" || { echo '::error::Reconciled ownership query absent'; exit 1; }
+          jq -e '.bindings | all(.name != "DATABASE_URL" and .name != "RESEND_API_KEY" and .name != "STRIPE_APPS_LIVE_KEY" and .name != "SLG_ASSETS")' "$RUNNER_TEMP/metadata.json" >/dev/null
           curl -fsS -X PUT -H "$auth" -F "metadata=@$RUNNER_TEMP/metadata.json;type=application/json" -F "worker.mjs=@$RUNNER_TEMP/worker.mjs;type=application/javascript+module" "$base/scripts/$WORKER_NAME" | jq -e '.success' >/dev/null
           # Wait for the new version to reach the edge before checking its routes.
           for attempt in $(seq 1 15); do
