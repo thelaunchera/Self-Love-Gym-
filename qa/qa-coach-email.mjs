@@ -38,3 +38,10 @@ assert(css.includes('env(safe-area-inset-top)'), 'mobile header must respect the
 assert(css.includes('.email-automation-panel{min-height:0'), 'email automation layout must remove the empty minimum-height gap');
 
 console.log('Coach email disconnected/connected-state regression checks passed.');
+
+// Private media transport must target only the deployed Gym Worker and keep the release gate.
+const mediaTransport=client.slice(client.indexOf('async function coachR2Request('),client.indexOf('async function uploadCoachMediaR2('));
+assert(mediaTransport.includes("new URL(path, 'https://slg-coach-media.thelaunchera.workers.dev')"));
+assert(mediaTransport.includes("window.location.origin !== 'https://gym.thelaunchera.com'"));
+assert(mediaTransport.includes("redirect: 'error'") && mediaTransport.includes("credentials: 'omit'"));
+assert(client.includes("VITE_SLG_R2_MEDIA_ENABLED !== 'true'"));
