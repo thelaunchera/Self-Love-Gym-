@@ -202,6 +202,7 @@ export const visitConfirmation = {
     return data;
   },
   async list(): Promise<VisitStatus[]> {
+    if(neonLoginEnabled)return (await neonOperations()).visits.list();
     legacyOnly();
     const { data, error } = await supabase.rpc('list_coach_visit_statuses');
     if (error) throw error;
@@ -218,6 +219,7 @@ export const visitConfirmation = {
     if (error || data !== response) throw error || new Error('Could not confirm attendance.');
   },
   async mark(sessionId: string, status: 'Scheduled' | 'Attended' | 'NoShow'): Promise<void> {
+    if(neonLoginEnabled){await (await neonOperations()).visits.mark(sessionId,status);return;}
     legacyOnly();
     const { error } = await supabase.rpc('mark_coach_visit_attendance', { p_session_id: sessionId, p_status: status });
     if (error) throw error;
