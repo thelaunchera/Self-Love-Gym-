@@ -171,7 +171,7 @@ const {processApprovedEmails}=await import('./email-processor.js');
 const {eligibleEmail}=await import('./email-eligibility.js');
 const qaNow=Date.parse('2026-12-09T15:00:00Z');
 const qaItem={id:B,coach_id:A,lock_token:'2026-12-09T15:00:00Z',event_type:'session_reminder',event_key:'session_reminder:s1',recipient:'client@example.invalid',subject:'Reminder',body:'Fixture <script>\n\nhttps://gym.thelaunchera.com/apps/self-love-gym/?visit='+'a'.repeat(64),locale:'es'};
-const qaTarget={confirmed:true,active_membership:true,brand:'Fixture & Coach',email:'coach@example.invalid',preferences:{session_reminders:true,timezone:'America/New_York'},workspace:{clients:[{id:'c1',email:qaItem.recipient,status:'active'}],sessions:[{id:'s1',client_id:'c1',date:'2026-12-09',time:'12:00',status:'scheduled'}]}};
+const qaTarget={confirmed:true,active_membership:true,brand:'Fixture & Coach',email:'coach@example.invalid',preferences:{session_reminders:true,timezone:'America/New_York'},workspace:{clients:[{id:'c1',email:qaItem.recipient,status:'active',emailConsent:true,emailConsentAddress:qaItem.recipient,emailConsentAt:'2026-12-08T15:00:00Z'}],sessions:[{id:'s1',client_id:'c1',date:'2026-12-09',time:'12:00',status:'scheduled'}]}};
 assert.equal(eligibleEmail(qaItem,qaTarget,qaNow),true);
 assert.equal(eligibleEmail(qaItem,{...qaTarget,active_membership:false},qaNow),false);
 assert.equal(eligibleEmail(qaItem,{...qaTarget,already_sent:true},qaNow),false);
@@ -187,3 +187,12 @@ const neverCall=async()=>{throw Error('unexpected side effect');};
 assert.deepEqual(await processApprovedEmails({sql:neverCall,transport:neverCall}),{ok:false,deliveryEnabled:false});
 await assert.rejects(()=>processApprovedEmails({sql:neverCall,apiKey:'fixture',deliveryEnabled:true,render:renderCoachEmail,transport:neverCall}),/delivery_not_configured/);
 console.log('Eligibility, original bilingual renderer, and disabled processor guards passed');
+
+const {hasReminderConsent}=await import('./email-eligibility.js');
+const allowedClient=qaTarget.workspace.clients[0];
+assert.equal(hasReminderConsent(allowedClient,qaItem.recipient,qaNow),true);
+for(const patch of [{emailConsent:undefined},{emailConsent:false},{emailConsentAt:undefined},{emailConsentAt:'2027-01-01T00:00:00Z'},{emailConsentAddress:'other@example.invalid'},{email:'other@example.invalid'},{unsubscribed:true},{email_consent:false}]){
+ assert.equal(hasReminderConsent({...allowedClient,...patch},qaItem.recipient,qaNow),false);
+ assert.equal(eligibleEmail(qaItem,{...qaTarget,workspace:{...qaTarget.workspace,clients:[{...allowedClient,...patch}]}},qaNow),false);
+}
+console.log('Coach Desk explicit address-bound consent fixtures passed');
