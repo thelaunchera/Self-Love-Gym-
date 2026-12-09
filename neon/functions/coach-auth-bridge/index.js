@@ -1,4 +1,4 @@
-import { stripeExternalTestConfig, stripeExternalTestAuthorization } from './stripe-oauth-install.js';
+import { stripeExternalTestConfig, stripeExternalTestAuthorization, stripeLiveAuthorization } from './stripe-oauth-install.js';
 import { enrollCoach } from './enrollment.js';
 import { coachDataAction } from './coach-data.js';
 import { workspaceAction } from './workspace.js';
@@ -133,15 +133,18 @@ export default {
       if (!permissions.canAccessCoachDesk) return response(request,403,{ok:false,error:'coach_access_not_active'});
       const route = new URL(request.url).pathname;
       if(route==='/stripe/oauth/start'){
-        if(production || env('STRIPE_APPS_OAUTH_ENABLED')!=='true')return response(request,503,{ok:false,error:'oauth_unavailable'});
-        const installConfig=stripeExternalTestConfig(env('STRIPE_APPS_EXTERNAL_TEST_URL'));
-        if(!installConfig)return response(request,503,{ok:false,error:'oauth_unavailable'});
+        if(env('STRIPE_APPS_OAUTH_ENABLED')!=='true')return response(request,503,{ok:false,error:'oauth_unavailable'});
+        const mode=production?'live':'test';
+        if(env('STRIPE_APPS_LIVE_ENABLED')!==(production?'true':'false'))return response(request,503,{ok:false,error:'oauth_unavailable'});
         const bytes=crypto.getRandomValues(new Uint8Array(32));
         const state=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+        const installConfig=production?null:stripeExternalTestConfig(env('STRIPE_APPS_EXTERNAL_TEST_URL'));
+        const authorizationUrl=production?stripeLiveAuthorization(env('STRIPE_APPS_LIVE_INSTALL_URL'),state,env('STRIPE_APPS_CALLBACK_URL')):installConfig?stripeExternalTestAuthorization(installConfig,state):null;
+        if(!authorizationUrl)return response(request,503,{ok:false,error:'oauth_unavailable'});
         const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(state))),b=>b.toString(16).padStart(2,'0')).join('');
-        const rows=await sql`insert into slg_private.stripe_oauth_states(state_hash,coach_id,mode) values (${hash},${identity.legacy_user_id}::uuid,'test') returning state_hash`;
+        const rows=await sql`insert into slg_private.stripe_oauth_states(state_hash,coach_id,mode) values (${hash},${identity.legacy_user_id}::uuid,${mode}) returning state_hash`;
         if(rows.length!==1)return response(request,503,{ok:false,error:'oauth_unavailable'});
-        return response(request,200,{ok:true,authorizationUrl:stripeExternalTestAuthorization(installConfig,state),mode:'test'});
+        return response(request,200,{ok:true,authorizationUrl,mode});
       }
 
       if(route==='/workspace'||route==='/coach-data'){
