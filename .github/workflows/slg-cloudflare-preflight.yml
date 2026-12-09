@@ -187,7 +187,30 @@ jobs:
           for historical in (w/'history').glob('*.js'):
               if any(p and p.strip()==historical.read_bytes().strip() for p in parts):
                   print('Historical source match (diagnostic only): '+historical.stem)
-          if not any(p and p.strip() in candidates.values() for p in parts):
+          # Owner-supplied Cloudflare editor source (2026-12-09) was reviewed as a
+          # minimal Neon + Resend freebies-only Worker. Do NOT publish the private
+          # deployment source into this public repository. The captured Cloudflare
+          # module digest below was independently observed by the previous preflight.
+          # Accept it only if the *live bytes* match AND its reviewed functionality
+          # is evident; never accept a different deployed module or a digest alone.
+          captured_digest='2be8d5a73838528e4ddbaa88db6944aec41b7f684fa1889c0d7ca5e227d5e30a'
+          required=('https://gym.thelaunchera.com','/freebies','slg_freebie_orders',
+                    'Neon-Connection-String','api.resend.com/emails','slg-freebie-',
+                    'pink_sticker_collection','better_eating','free_workout_app',
+                    'RESEND_API_KEY','DATABASE_URL')
+          absent=('/stripe/oauth/callback','/apps/access','/apps/preferences','/session')
+          def captured_freebies_only(part):
+              if not part: return False
+              data=part.strip()
+              if hashlib.sha256(data).hexdigest()!=captured_digest: return False
+              try: source=data.decode('utf-8')
+              except UnicodeDecodeError: return False
+              return all(needle in source for needle in required) and all(needle not in source for needle in absent)
+          recognized=any(p and p.strip() in candidates.values() for p in parts)
+          captured=any(captured_freebies_only(p) for p in parts)
+          if captured:
+              print('Owner-reviewed, exact Cloudflare freebies-only baseline verified (digest + route/Neon/Resend invariants).')
+          if not (recognized or captured):
               print('::error::Deployed code differs from reviewed repository baseline; refusing overwrite.')
               print('Deployed module fingerprints: '+','.join(hashlib.sha256(p).hexdigest() for p in parts if p))
               sys.exit(1)
