@@ -1,0 +1,39 @@
+name: Coach media Auth preflight (read only)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/coach-media-auth-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check public Neon signing keys
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 20 'https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth/.well-known/jwks.json' | jq -e '.keys | any(.kty == "OKP" and .crv == "Ed25519" and (.kid | type == "string") and (has("d") | not))' >/dev/null
+          echo "Public Ed25519 signing key available"
+      - name: Test media ownership and transport fixtures
+        working-directory: workers/slg-coach-media
+        run: |
+          npm install --no-audit --no-fund
+          npx --yes tsx --test transport.test.mjs
+      - name: Read deployed binding names only
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          account=$(printf %s "$CF_ACCOUNT" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#')
+          [[ "$account" =~ ^[a-fA-F0-9]{32}$ ]]
+          test -n "$CF_TOKEN"
+          curl --fail --silent --show-error --max-time 20 -H "Authorization: Bearer $CF_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-coach-media/settings" | jq -e '.result.bindings | map(.name) as $names | ["NEON_DATABASE_URL","NEON_AUTH_ISSUER","NEON_AUTH_JWKS_URL","NEON_AUTH_AUDIENCE","COACH_MEDIA"] | map(. as $n | {name:$n,present:($names|index($n)!=null)}) | . as $checks | ($checks[]), (if all($checks[]; .present) then true else error("Required binding missing") end)'
