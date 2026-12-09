@@ -1,6 +1,7 @@
 import { refreshStripeOAuth } from './stripe-oauth-refresh.mjs';
 import { stripeOAuthCallback } from './stripe-oauth-callback.mjs';
 import { stripeOAuthRepository } from './stripe-oauth-neon.mjs';
+import { handleFreeAppPreferences } from './free-app-preferences.mjs';
 const origin="https://gym.thelaunchera.com";
 function productionDatabase(env){
  const u=new URL(env.DATABASE_URL);
@@ -131,6 +132,20 @@ export default {async fetch(req,env){
    const rows=await sql(env,`SELECT e.status FROM public.slg_app_entitlements e JOIN slg_private.auth_identity_map m ON m.legacy_user_id=e.user_id JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND lower(btrim(a.email))=lower(btrim(u.email)) AND e.app_id=$2 AND e.status IN ('active','trialing') AND (e.current_period_end IS NULL OR e.current_period_end>now())`,[id,appId]);
    return json({ok:true,allowed:rows.length===1,accessMode:"paid",status:rows.length===1?rows[0].status:"inactive"});
   }catch{return json({error:"Access unavailable"},503);}
+ }
+ if(path==="/apps/preferences"){
+  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+  if(req.method!=="POST")return json({error:"Method not allowed"},405);
+  if(env.ENABLE_PUBLIC_APP_AUTH!=="true")return json({error:"Access unavailable"},503);
+  try{
+   const authBase="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
+   if(env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER?.replace(/\/$/,"")!==authBase)return json({error:"Access unavailable"},503);
+   const id=await validateJwt(req,env,true);
+   if(!id)return json({error:"Unauthorized"},401);
+   const result=await handleFreeAppPreferences(req,id,(query,params)=>sql(env,query,params));
+   return json(result.body,result.status);
+  }catch{return json({error:"Preferences unavailable"},503);}
  }
  if(path!=="/freebies")return json({error:"Not found"},404);
  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
