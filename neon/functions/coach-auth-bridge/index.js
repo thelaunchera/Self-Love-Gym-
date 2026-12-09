@@ -1,3 +1,4 @@
+import { authorizeAutomation } from './automation-auth.js';
 import { publicVisitAction } from './public-visit.js';
 import { enrollCoach } from './enrollment.js';
 import { coachDataAction } from './coach-data.js';
@@ -69,6 +70,16 @@ async function getCoachPermissions(legacyId, email, legacyEmailConfirmed) {
 
 export default {
   async fetch(request) {
+    // Readiness only: never claim queue items or contact Resend from this route.
+    if(new URL(request.url).pathname==='/automation/email/readiness'){
+      const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
+      if(request.method!=='POST')return reply(405,{ok:false});
+      if(request.headers.has('origin'))return reply(403,{ok:false});
+      const secret=env('SLG_NEON_AUTOMATION_TOKEN');
+      if(secret.length<32||secret.length>512)return reply(503,{ok:false});
+      if(!(await authorizeAutomation(request,secret)))return reply(401,{ok:false});
+      return reply(200,{ok:true,databaseConfigured:!!sql,deliveryEnabled:false});
+    }
     if (request.method === 'OPTIONS') {
       const origin = request.headers.get('origin') || '';
       if (!ALLOWED_ORIGINS.has(origin)) return new Response(null,{status:403});
