@@ -92,3 +92,18 @@ assert.deepEqual(observed[1].args,[capability,'Confirmed']);
 assert.equal((await publicVisitAction(async()=>[{visit:null}],{action:'get',token:capability}))[0],404);
 assert.equal((await publicVisitAction(async()=>{throw Object.assign(Error('expired'),{code:'P0001'});},{action:'respond',token:capability,choice:'CannotAttend'}))[0],404);
 console.log('Public invitation capability validation and response fixtures passed');
+
+calls.length=0;
+assert.equal((await coachDataAction(sql,A,'email-queue-approve',{id:B,coach_id:B}))[0],400);
+assert.equal((await coachDataAction(sql,A,'email-queue-approve',{id:'invalid'}))[0],400);
+assert.equal(calls.length,0);
+assert.equal((await coachDataAction(sql,A,'email-queue-approve',{id:B}))[0],409);
+assert.deepEqual(calls[0].args,[A,A,B]);
+assert.ok(calls[0].query.includes('q.coach_id=u.id'));
+assert.ok(calls[0].query.includes('q.sent_at is null and q.provider_message_id is null'));
+assert.ok(calls[0].query.includes('lower(btrim(q.recipient))<>lower(btrim(u.email))'));
+const approved=await coachDataAction(async()=>[{id:B,approved_at:'2026-12-09T00:00:00Z'}],A,'email-queue-approve',{id:B});
+assert.equal(approved[0],200);
+assert.equal(approved[1].id,B);
+assert.equal(approved[1].sent,undefined);
+console.log('Email approval scope and delivery separation fixtures passed');
