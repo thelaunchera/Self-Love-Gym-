@@ -6,9 +6,9 @@
 (() => {
  "use strict";
  const AUTH="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
- const allowedHosts=host=>host==="gym.thelaunchera.com"||host.endsWith(".workers.dev");
+ const allowedHosts=host=>host==="gym.thelaunchera.com"||host==="slg-api.thelaunchera.workers.dev";
  async function requestAuth(path,body){
-  const response=await fetch(AUTH+path,{method:body?"POST":"GET",credentials:"include",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:body?{"Content-Type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});
+  const response=await fetch(AUTH+path,{method:body?"POST":"GET",credentials:"include",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(15000),headers:body?{"Content-Type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});
   if(!response.ok)throw Error("Neon authentication unavailable ("+response.status+")");
   return response;
  }
@@ -27,9 +27,9 @@
     const response=await requestAuth("/get-session");
     const result=await response.json();
     if(!result?.user||!result?.session)return {data:{session:null},error:null};
-    if(result.user.emailVerified!==true||result.session.userId!==result.user.id||Date.parse(result.session.expiresAt)<=Date.now())throw Error("Verified Neon session required");
+    if(result.user.emailVerified!==true||result.session.userId!==result.user.id||!Number.isFinite(Date.parse(result.session.expiresAt))||Date.parse(result.session.expiresAt)<=Date.now())throw Error("Verified Neon session required");
     const token=response.headers.get("set-auth-jwt");
-    if(!token)throw Error("Verified session token unavailable");
+    if(typeof token!=="string"||!/^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+$/.test(token))throw Error("Verified session token unavailable");
     const session={access_token:token,user:{id:result.user.id,email:result.user.email,email_confirmed_at:result.user.emailVerified?result.user.createdAt||new Date().toISOString():null,user_metadata:{full_name:result.user.name||""}}};
     return {data:{session},error:null};
    },
