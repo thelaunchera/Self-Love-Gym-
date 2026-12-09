@@ -66,7 +66,7 @@ jobs:
             exit 1
           fi
           rm -f "$RUNNER_TEMP/cf-media-probe.json"
-          worker_status=$(curl -sS -o "$RUNNER_TEMP/cf-worker-probe.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/workers/scripts/slg-coach-media")
+          worker_status=$(curl -sS -o "$RUNNER_TEMP/cf-worker-probe.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/workers/scripts/slg-coach-media/settings")
           if [[ "$worker_status" == 200 ]] && jq -e '.success == true' "$RUNNER_TEMP/cf-worker-probe.json" >/dev/null; then
             echo "Existing slg-coach-media Worker found; controlled update is possible."
           elif [[ "$worker_status" == 404 ]]; then
