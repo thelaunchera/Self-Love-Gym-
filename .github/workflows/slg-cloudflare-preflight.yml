@@ -208,6 +208,11 @@ jobs:
               return all(needle in source for needle in required) and all(needle not in source for needle in absent)
           recognized=any(p and p.strip() in candidates.values() for p in parts)
           captured=any(captured_freebies_only(p) for p in parts)
+          if not captured and any(hashlib.sha256(p.strip()).hexdigest()==captured_digest for p in parts if p):
+              for part in parts:
+                  if not part or hashlib.sha256(part.strip()).hexdigest()!=captured_digest: continue
+                  source=part.strip().decode('utf-8',errors='replace')
+                  print('Baseline structure flags (not source): missing='+','.join(x for x in required if x not in source)+'; extra_routes='+','.join(x for x in absent if x in source))
           if captured:
               print('Owner-reviewed, exact Cloudflare freebies-only baseline verified (digest + route/Neon/Resend invariants).')
           if not (recognized or captured):
