@@ -20,6 +20,17 @@ export async function handleFreeAppPreferences(req,userId,query){
  WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified'
  AND u."emailVerified"=true AND lower(btrim(a.email))=lower(btrim(u.email))`,[userId]);
  if(map.length>1)throw Error("Ambiguous identity mapping");
+ // A verified email owner may revoke marketing for that address even while
+ // an old Supabase-to-Neon identity mapping is still awaiting certification.
+ // Never use this email-only match to grant app access or enable marketing.
+ if(action==="preferences"&&!consent){
+  await query(`UPDATE public.slg_app_email_preferences p
+   SET marketing_consent=false,followups_enabled=false,
+       unsubscribed_at=COALESCE(p.unsubscribed_at,now()),updated_at=now()
+   FROM auth.users a, neon_auth."user" u
+   WHERE p.user_id=a.id AND p.app_id=$2 AND u.id=$1::uuid
+   AND u."emailVerified"=true AND lower(btrim(a.email))=lower(btrim(u.email))`,[userId,appId]);
+ }
  const legacy=map.length===1;
  const table=legacy?"public.slg_app_email_preferences":"public.slg_neon_app_email_preferences";
  const idColumn=legacy?"user_id":"neon_user_id";
