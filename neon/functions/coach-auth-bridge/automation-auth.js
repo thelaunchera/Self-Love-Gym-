@@ -6,8 +6,8 @@ export async function authorizeAutomation(request,secret){
  const supplied=request.headers.get('x-slg-automation-token')||'';
  if(supplied.length<32||supplied.length>512)return false;
  const enc=new TextEncoder();
- const a=new Uint8Array(await crypto.subtle.digest('SHA-256',enc(secret)));
- const b=new Uint8Array(await crypto.subtle.digest('SHA-256',enc(supplied)));
+ const a=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(secret)));
+ const b=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(supplied)));
  let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];
  return diff===0;
 }
