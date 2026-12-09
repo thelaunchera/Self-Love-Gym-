@@ -112,6 +112,21 @@ export default {async fetch(req,env){
    return json(result,result.status==="refreshed"?200:result.status==="not_claimed"?409:result.status==="reauthorize"?409:503);
   }catch{return json({error:"Connection unavailable"},503);}
  }
+ if(path==="/studio/session"){
+  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+  if(req.method!=="POST")return json({error:"Method not allowed"},405);
+  if(env.ENABLE_STUDIO_AUTH!=="true")return json({error:"Studio unavailable"},503);
+  try{
+   const authBase="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
+   if(env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER?.replace(/\/$/,"")!==authBase)return json({error:"Studio unavailable"},503);
+   const id=await validateJwt(req,env,true);
+   if(!id)return json({error:"Unauthorized"},401);
+   const rows=await sql(env,`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
+   if(rows.length!==1)return json({error:"Forbidden"},403);
+   return json({ok:true,ownerId:rows[0].ownerId});
+  }catch{return json({error:"Studio unavailable"},503);}
+ }
  if(path==="/apps/access"){
   if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
