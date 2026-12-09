@@ -328,6 +328,7 @@ export const coachEmailQueue = {
     await coachEmailRequest({ action: 'queue-update', ...item, message: item.body });
   },
   async approve(id: string) {
+    if(neonLoginEnabled){await (await neonOperations()).queue.approve(id);return;}
     await coachEmailRequest({ action: 'queue-approve', id });
   },
   async cancel(id: string) {
