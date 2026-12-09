@@ -211,17 +211,18 @@ jobs:
           absent=('/stripe/oauth/callback','/apps/access','/apps/preferences','/session')
           def captured_freebies_only(part):
               if not part: return False
-              data=part.strip()
+              # Cloudflare content/v2 fingerprint is of raw module bytes; do not strip.
+              data=part
               if hashlib.sha256(data).hexdigest()!=captured_digest: return False
               try: source=data.decode('utf-8')
               except UnicodeDecodeError: return False
               return all(needle in source for needle in required) and all(needle not in source for needle in absent)
           recognized=any(p and p.strip() in candidates.values() for p in parts)
           captured=any(captured_freebies_only(p) for p in parts)
-          if not captured and any(hashlib.sha256(p.strip()).hexdigest()==captured_digest for p in parts if p):
+          if not captured and any(hashlib.sha256(p).hexdigest()==captured_digest for p in parts if p):
               for part in parts:
-                  if not part or hashlib.sha256(part.strip()).hexdigest()!=captured_digest: continue
-                  source=part.strip().decode('utf-8',errors='replace')
+                  if not part or hashlib.sha256(part).hexdigest()!=captured_digest: continue
+                  source=part.decode('utf-8',errors='replace')
                   print('Baseline structure flags (not source): missing='+','.join(x for x in required if x not in source)+'; extra_routes='+','.join(x for x in absent if x in source))
           if captured:
               print('Owner-reviewed, exact Cloudflare freebies-only baseline verified (digest + route/Neon/Resend invariants).')
