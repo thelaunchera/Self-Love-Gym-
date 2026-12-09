@@ -52,6 +52,9 @@ type Client = {
   checkInDay: string;
   email?: string;
   phone?: string;
+  emailConsent?: boolean;
+  emailConsentAt?: string;
+  emailConsentAddress?: string;
 };
 type Session = {
   id: string;
@@ -1004,6 +1007,7 @@ function LegacyCoachApp() {
         checkInDay: current?.checkInDay ?? 'Monday',
         email: current?.email ?? '',
         phone: current?.phone ?? '',
+        emailConsent: current?.emailConsent === true && current.emailConsentAddress === current.email?.trim().toLowerCase() && current.emailConsentAt ? 'yes' : 'no',
       });
     } else if (kind === 'session') {
       const current = item as Session | undefined;
@@ -1108,7 +1112,12 @@ function LegacyCoachApp() {
     const recordId = form.id || uid();
     const next: Workspace = structuredClone(workspace);
     if (modal === 'client') {
+      const previous = next.clients.find(row => row.id === form.id);
+      const consentAddress = form.email.trim().toLowerCase();
+      const consent = form.emailConsent === 'yes' && !!consentAddress;
+      const unchangedConsent = previous?.emailConsent === true && previous.emailConsentAddress === consentAddress && !!previous.emailConsentAt;
       const item: Client = {
+        ...previous,
         id: recordId,
         name: form.name.trim(),
         focus: form.focus.trim(),
@@ -1117,6 +1126,9 @@ function LegacyCoachApp() {
         checkInDay: form.checkInDay,
         email: form.email.trim(),
         phone: form.phone.trim(),
+        emailConsent: consent,
+        emailConsentAt: consent ? (unchangedConsent ? previous?.emailConsentAt : new Date().toISOString()) : undefined,
+        emailConsentAddress: consent ? consentAddress : undefined,
       };
       next.clients = form.id
         ? next.clients.map(row => (row.id === form.id ? item : row))
@@ -2460,7 +2472,15 @@ function LegacyCoachApp() {
                       </select>
                     </label>
                   </div>
-                  <div className="form-grid"><label>Email for messages<input type="email" maxLength={120} value={form.email} onChange={event => setForm({ ...form, email: event.target.value })} placeholder="client@example.com" /></label><label>Mobile phone<input type="tel" maxLength={40} value={form.phone} onChange={event => setForm({ ...form, phone: event.target.value })} placeholder="+1 555 000 0000" /></label></div>
+                  <div className="form-grid"><label>Email for messages<input type="email" maxLength={120} value={form.email} onChange={event => setForm({ ...form, email: event.target.value, emailConsent: event.target.value.trim().toLowerCase() === form.email.trim().toLowerCase() ? form.emailConsent : 'no' })} placeholder="client@example.com" /></label><label>Mobile phone<input type="tel" maxLength={40} value={form.phone} onChange={event => setForm({ ...form, phone: event.target.value })} placeholder="+1 555 000 0000" /></label></div>
+                  <label>
+                    {language === 'es' ? 'Permiso para recordatorios por correo' : 'Email reminder permission'}
+                    <select value={form.emailConsent || 'no'} disabled={!form.email?.trim()} onChange={event => setForm({ ...form, emailConsent: event.target.value })}>
+                      <option value="no">{language === 'es' ? 'No autorizado / retirado' : 'Not authorized / withdrawn'}</option>
+                      <option value="yes">{language === 'es' ? 'El cliente autorizó los recordatorios' : 'Client authorized reminders'}</option>
+                    </select>
+                    <small>{language === 'es' ? 'Selecciona autorizado solo si el cliente dio permiso para esta dirección. No incluye publicidad.' : 'Select authorized only if the client gave permission for this address. This does not include marketing.'}</small>
+                  </label>
                   <label>
                     Check-in day
                     <select
