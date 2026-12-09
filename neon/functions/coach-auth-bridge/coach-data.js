@@ -85,6 +85,16 @@ export async function coachDataAction(sql,owner,action,data){
   const rows=await sql`update public.coach_email_queue set recipient=${data.recipient.trim().toLowerCase()},subject=${data.subject.trim()},body=${data.body.trim()},locale=${data.locale},status='needs_review',approved_at=null,approved_by=null,last_error=null,locked_at=null where coach_id=${owner}::uuid and id=${data.id}::uuid and status in ('pending','needs_review','failed') returning id`;
   return rows.length===1?ok({id:rows[0].id}):fail(409,'draft_not_editable');
  }
+ case 'email-queue-approve': {
+  if(!object(data)||Object.keys(data).some(k=>k!=='id')||typeof data.id!=='string'||!uuid.test(data.id))return fail(400,'invalid_draft');
+  // Approval records intent only; no provider call or delivery confirmation.
+  const rows=await sql`update public.coach_email_queue q set status='pending',approved_at=now(),approved_by=${owner}::uuid,next_attempt_at=now(),attempt_count=0,locked_at=null,last_error=null
+   from auth.users u where u.id=${owner}::uuid and q.coach_id=u.id and q.id=${data.id}::uuid
+   and q.status in ('pending','needs_review','failed') and q.sent_at is null and q.provider_message_id is null
+   and length(btrim(q.recipient))<=320 and btrim(q.recipient) ~ '^[^[:space:]@<>]+@[^[:space:]@<>]+[.][^[:space:]@<>]+$'
+   and lower(btrim(q.recipient))<>lower(btrim(u.email)) returning q.id,q.approved_at`;
+  return rows.length===1?ok({id:rows[0].id,approved_at:rows[0].approved_at}):fail(409,'draft_not_approvable');
+ }
  case 'email-queue-cancel': {
   if(!object(data)||Object.keys(data).some(k=>k!=='id')||typeof data.id!=='string'||!uuid.test(data.id))return fail(400,'invalid_draft');
   const rows=await sql`update public.coach_email_queue set status='cancelled',approved_at=null,approved_by=null,locked_at=null,last_error=null where coach_id=${owner}::uuid and id=${data.id}::uuid and status in ('pending','needs_review','failed') returning id`;
