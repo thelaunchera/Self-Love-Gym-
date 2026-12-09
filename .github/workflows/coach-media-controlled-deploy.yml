@@ -77,7 +77,7 @@ jobs:
             exit 1
           fi
           rm -f "$RUNNER_TEMP/cf-media-probe.json" "$RUNNER_TEMP/cf-worker-probe.json"
-      - name: Publish gated Worker without changing existing routes or secrets
+      - name: Publish gated Worker with read-only identity probe and preserved secrets
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
