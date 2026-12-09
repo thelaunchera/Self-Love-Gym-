@@ -94,6 +94,13 @@ export async function coachDataAction(sql,owner,action,data){
   const items=await sql`select id,event_type,recipient,subject,body,locale,status,scheduled_at,created_at,approved_at,approved_by,attempt_count,last_error,locked_at from public.coach_email_queue where coach_id=${owner}::uuid and status in ('pending','needs_review','failed','sending') order by created_at desc limit 100`;
   return ok({items});
  }
+ case 'payment-status': {
+  const rows=await sql`select stripe_account_id,livemode,connection_status,last_sync_at from public.coach_owned_stripe_connections where coach_id=${owner}::uuid limit 2`;
+  if(rows.length>1)return fail(503,'ambiguous_payment_connection');
+  const c=rows[0];
+  // Stored connection metadata is not proof of a live Stripe provider connection.
+  return ok({connected:false,configured:!!c,accountId:c?.stripe_account_id??null,livemode:c?.livemode??null,connectionStatus:c?.connection_status??'not_connected',lastSyncAt:c?.last_sync_at??null,webhookUrl:null,readOnly:true});
+ }
  case 'payment-list': {
   const [links,payments]=await Promise.all([
    sql`select id,coach_id,client_id,membership_id,stripe_payment_link_id,stripe_product_id,stripe_price_id,url,name,amount_cents,currency,billing_interval,active,created_at,updated_at,manual_payment_id from public.coach_owned_payment_links where coach_id=${owner}::uuid order by created_at desc`,
