@@ -67,6 +67,18 @@ async function validateJwt(req,env,production=false){
  return rows.length===1&&rows[0].id===claims.sub?claims.sub:null;
 }
 
+function appAuthRuntime(env){
+ const staging=env.SLG_APP_AUTH_RUNTIME==="staging";
+ if(staging){
+  if(env.DATABASE_URL||env.RESEND_API_KEY||env.STRIPE_APPS_LIVE_KEY||env.STRIPE_APPS_LIVE_ENABLED!=="false"||env.STRIPE_APPS_OAUTH_ENABLED!=="false")throw Error("Staging isolation guard");
+  const u=new URL(env.STAGING_DATABASE_URL);
+  if(!["postgres:","postgresql:"].includes(u.protocol)||u.hostname.replace("-pooler.",".")!=="ep-sweet-dream-be6npets.c-9.us-east-2.aws.neon.tech"||u.pathname!=="/neondb"||typeof env.STAGING_SQL_DRIVER!=="function")throw Error("Staging database unavailable");
+  return {authBase:"https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth",queryDb:(q,p)=>stagingSql(env,q,p),production:false};
+ }
+ if(env.STAGING_DATABASE_URL||env.SLG_APP_AUTH_RUNTIME&&env.SLG_APP_AUTH_RUNTIME!=="production")throw Error("Invalid application runtime");
+ return {authBase:"https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth",queryDb:(q,p)=>sql(env,q,p),production:true};
+}
+
 export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
  const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"content-type, apikey, authorization","Cache-Control":"no-store","Vary":"Origin"};
@@ -125,11 +137,11 @@ export default {async fetch(req,env){
   if(req.method!=="POST")return json({error:"Method not allowed"},405);
   if(env.ENABLE_STUDIO_AUTH!=="true")return json({error:"Studio unavailable"},503);
   try{
-   const authBase="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
+   const {authBase,queryDb,production}=appAuthRuntime(env);
    if(env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER?.replace(/\/$/,"")!==authBase)return json({error:"Studio unavailable"},503);
-   const id=await validateJwt(req,env,true);
+   const id=await validateJwt(req,env,production);
    if(!id)return json({error:"Unauthorized"},401);
-   const rows=await sql(env,`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
+   const rows=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
    if(rows.length!==1)return json({error:"Forbidden"},403);
    return json({ok:true,ownerId:rows[0].ownerId});
   }catch{return json({error:"Studio unavailable"},503);}
@@ -140,18 +152,18 @@ export default {async fetch(req,env){
   if(req.method!=="POST")return json({error:"Method not allowed"},405);
   if(env.ENABLE_STUDIO_AUTH!=="true")return json({error:"Studio unavailable"},503);
   try{
-   const authBase="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
+   const {authBase,queryDb,production}=appAuthRuntime(env);
    if(env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER?.replace(/\/$/,"")!==authBase)return json({error:"Studio unavailable"},503);
-   const id=await validateJwt(req,env,true);
+   const id=await validateJwt(req,env,production);
    if(!id)return json({error:"Unauthorized"},401);
-   const rows=await sql(env,`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
+   const rows=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
    if(rows.length!==1)return json({error:"Forbidden"},403);
    const raw=await req.text();
    if(raw.length>2048)return json({error:"Request too large"},413);
    let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid request"},400);}
    if(body?.productId!=="better-eating")return json({error:"Invalid product"},400);
    if(body.action==="read"){
-    const products=await sql(env,"SELECT id,name,price_usd,access_mode,billing_period,public_status,updated_at FROM public.slg_product_settings WHERE id=$1",[body.productId]);
+    const products=await queryDb("SELECT id,name,price_usd,access_mode,billing_period,public_status,updated_at FROM public.slg_product_settings WHERE id=$1",[body.productId]);
     return products.length===1?json({ok:true,product:products[0]}):json({error:"Product unavailable"},404);
    }
    // Draft pricing only. Never change live access mode or activate checkout here.
@@ -164,18 +176,18 @@ export default {async fetch(req,env){
   if(req.method!=="POST")return json({error:"Method not allowed"},405);
   if(env.ENABLE_PUBLIC_APP_AUTH!=="true")return json({error:"Access unavailable"},503);
   try{
-   const authBase="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
+   const {authBase,queryDb,production}=appAuthRuntime(env);
    if(env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER?.replace(/\/$/,"")!==authBase)return json({error:"Access unavailable"},503);
-   const id=await validateJwt(req,env,true);
+   const id=await validateJwt(req,env,production);
    if(!id)return json({error:"Unauthorized"},401);
    const body=await req.json(),appId=body?.appId;
    if(!["self-love-gym-free","better-eating"].includes(appId))return json({error:"Invalid app"},400);
-   const products=await sql(env,"SELECT access_mode FROM public.slg_product_settings WHERE id=$1 AND public_status='published' AND access_requires_auth=true",[appId]);
+   const products=await queryDb("SELECT access_mode FROM public.slg_product_settings WHERE id=$1 AND public_status='published' AND access_requires_auth=true",[appId]);
    if(products.length!==1)return json({error:"App unavailable"},404);
    const mode=products[0].access_mode;
    if(mode==="free")return json({ok:true,allowed:true,accessMode:"free"});
    if(mode!=="paid")return json({error:"App unavailable"},503);
-   const rows=await sql(env,`SELECT e.status FROM public.slg_app_entitlements e JOIN slg_private.auth_identity_map m ON m.legacy_user_id=e.user_id JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND lower(btrim(a.email))=lower(btrim(u.email)) AND e.app_id=$2 AND e.status IN ('active','trialing') AND (e.current_period_end IS NULL OR e.current_period_end>now())`,[id,appId]);
+   const rows=await queryDb(`SELECT e.status FROM public.slg_app_entitlements e JOIN slg_private.auth_identity_map m ON m.legacy_user_id=e.user_id JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND lower(btrim(a.email))=lower(btrim(u.email)) AND e.app_id=$2 AND e.status IN ('active','trialing') AND (e.current_period_end IS NULL OR e.current_period_end>now())`,[id,appId]);
    return json({ok:true,allowed:rows.length===1,accessMode:"paid",status:rows.length===1?rows[0].status:"inactive"});
   }catch{return json({error:"Access unavailable"},503);}
  }
@@ -185,11 +197,11 @@ export default {async fetch(req,env){
   if(req.method!=="POST")return json({error:"Method not allowed"},405);
   if(env.ENABLE_PUBLIC_APP_AUTH!=="true")return json({error:"Access unavailable"},503);
   try{
-   const authBase="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
+   const {authBase,queryDb,production}=appAuthRuntime(env);
    if(env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER?.replace(/\/$/,"")!==authBase)return json({error:"Access unavailable"},503);
-   const id=await validateJwt(req,env,true);
+   const id=await validateJwt(req,env,production);
    if(!id)return json({error:"Unauthorized"},401);
-   const result=await handleFreeAppPreferences(req,id,(query,params)=>sql(env,query,params));
+   const result=await handleFreeAppPreferences(req,id,(query,params)=>queryDb(query,params));
    return json(result.body,result.status);
   }catch{return json({error:"Preferences unavailable"},503);}
  }
