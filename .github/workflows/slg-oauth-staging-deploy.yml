@@ -128,6 +128,16 @@ jobs:
             if [[ "$attempt" == 6 ]]; then exit 1; fi
             sleep 3
           done
+          for route in /studio/session /studio/products /apps/access /apps/preferences; do
+            for method in OPTIONS GET POST; do
+              case "$method" in OPTIONS) expected=204;; GET) expected=405;; POST) expected=503;; esac
+              actual=$(curl -sS -o /dev/null -w '%{http_code}' -X "$method" -H 'Origin: https://gym.thelaunchera.com' "$url$route" || true)
+              echo "$route $method HTTP $actual"
+              [[ "$actual" == "$expected" ]]
+            done
+            actual=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://invalid.example' "$url$route")
+            [[ "$actual" == 403 ]]
+          done
           echo "CERTIFIED: deployed staging Worker queried Neon staging and all three OAuth/identity tables." 
           echo "CERTIFIED: deployed staging Worker queried Neon staging and all three OAuth/identity tables." >> "$GITHUB_STEP_SUMMARY"
           echo "OAuth remains disabled; no Stripe requests. Disposable Neon QA fixtures cleaned up." >> "$GITHUB_STEP_SUMMARY"
