@@ -153,7 +153,17 @@ jobs:
           node qa/qa-cloudflare-worker-mocked.mjs
           node qa/billing-regression.mjs
           node --test cloudflare/slg-api/stripe-oauth-neon.test.mjs cloudflare/slg-api/stripe-oauth-refresh.test.mjs cloudflare/slg-api/stripe-oauth-callback.test.mjs
-          curl -fsS -D "$work/headers" -H "$auth" "$base/content/v2" -o "$work/deployed"
+          # The Cloudflare content endpoint intermittently responds 5xx even when
+          # settings/auth and the Worker itself remain healthy. Never treat a
+          # failed or truncated response as an approved baseline.
+          retrieved=false
+          for attempt in 1 2 3 4 5; do
+            status=$(curl -sS --max-time 30 -D "$work/headers" -H "$auth" "$base/content/v2" -o "$work/deployed" -w '%{http_code}') || status=000
+            if [[ "$status" == 200 ]] && [[ -s "$work/deployed" ]]; then retrieved=true; break; fi
+            echo "::warning::Cloudflare content/v2 HTTP $status (attempt $attempt/5)"
+            case "$status" in 500|502|503|504|000) sleep $((attempt*2));; *) break;; esac
+          done
+          [[ "$retrieved" == true ]] || { echo "::error::Cloudflare source unavailable: no deployment attempted."; exit 1; }
           echo "Cloudflare deployed content retrieved using content/v2."
           git show fca40f845a1ee77e101e8bb7463ab63fe369f356:cloudflare/slg-api/worker.js > "$work/baseline.js"
           # Cloudflare serves the bundled module, not necessarily the repository source.
