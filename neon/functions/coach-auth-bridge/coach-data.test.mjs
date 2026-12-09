@@ -130,3 +130,16 @@ calls.length=0;
 await holdEmailForReview(sql,item);
 assert.deepEqual(calls[0].args,[B,A,item.lock_token]);
 console.log('Neon queue lock, approval and atomic receipt fixtures passed');
+
+const {authorizeAutomation}=await import('./automation-auth.js');
+const fixtureSecret='a'.repeat(64);
+const serverRequest=(headers={},method='POST')=>new Request('https://example.invalid/automation/email/readiness',{method,headers});
+assert.equal(await authorizeAutomation(serverRequest({'x-slg-automation-token':fixtureSecret}),fixtureSecret),true);
+assert.equal(await authorizeAutomation(serverRequest({'x-slg-automation-token':'b'.repeat(64)}),fixtureSecret),false);
+assert.equal(await authorizeAutomation(serverRequest(),fixtureSecret),false);
+assert.equal(await authorizeAutomation(serverRequest({'x-slg-automation-token':fixtureSecret}),''),false);
+for(const headers of [{origin:'https://gym.thelaunchera.com'},{cookie:'fixture=1'},{authorization:'Bearer fixture'}]){
+ assert.equal(await authorizeAutomation(serverRequest({...headers,'x-slg-automation-token':fixtureSecret}),fixtureSecret),false);
+}
+assert.equal(await authorizeAutomation(serverRequest({'x-slg-automation-token':fixtureSecret},'GET'),fixtureSecret),false);
+console.log('Automation authentication fixtures passed; no database or provider requests');
