@@ -39,3 +39,32 @@ await coachDataAction(sql,A,'email-queue-cancel',{id:B});
 assert.equal(calls.length,2);
 for(const call of calls){assert.match(call.query,/where coach_id=\?::uuid and id=\?::uuid/);assert.deepEqual(call.args.slice(-2),[A,B]);assert.match(call.query,/status in \('pending','needs_review','failed'\)/);}
 console.log('Neon email draft controls passed');
+
+calls.length=0;
+assert.equal((await coachDataAction(sql,A,'visit-list',{coach_id:B}))[0],400);
+assert.equal((await coachDataAction(sql,A,'visit-mark',{sessionId:'s',status:'Attended',coach_id:B}))[0],400);
+assert.equal((await coachDataAction(sql,A,'visit-mark',{sessionId:'s',status:'bad'}))[0],400);
+assert.equal(calls.length,0);
+for(const owner of [A,B]){
+ calls.length=0;
+ assert.equal((await coachDataAction(sql,owner,'visit-list'))[0],200);
+ assert.deepEqual(calls[0].args,[owner]);
+ assert.match(calls[0].query,/where coach_id=\?::uuid/);
+ assert.ok(!calls[0].query.includes('token_hash'));
+ assert.equal((await coachDataAction(sql,owner,'visit-mark',{sessionId:'s',status:'Attended'}))[0],404);
+ assert.deepEqual(calls[1].args,['Attended',owner,'s']);
+ assert.match(calls[1].query,/where coach_id=\?::uuid and session_id=\?/);
+}
+console.log('Visit status and attendance owner-scope fixtures passed');
+
+// Stripe metadata reads must be owner scoped and must never assert live connectivity.
+for(const owner of [A,B]){
+ const queries=[];
+ const fake=async(strings,...args)=>{queries.push({query:strings.join('?'),args});return [{stripe_account_id:'acct_qa',livemode:false,connection_status:'connected',last_sync_at:null,api_key_ciphertext:'never_return'}];};
+ const [code,result]=await coachDataAction(fake,owner,'payment-status');
+ assert.equal(code,200);assert.equal(result.connected,false);assert.equal(result.configured,true);assert.equal(result.readOnly,true);assert.equal(result.webhookUrl,null);
+ assert.deepEqual(queries[0].args,[owner]);assert.match(queries[0].query,/where coach_id=\?::uuid/);
+ assert.doesNotMatch(queries[0].query,/ciphertext|select \*/i);assert.ok(!JSON.stringify(result).includes('never_return'));
+}
+assert.equal((await coachDataAction(async()=>[{},{}],A,'payment-status'))[0],503);
+console.log('Stripe connection metadata owner-scope fixtures passed');
