@@ -1,0 +1,65 @@
+name: Neon audience diagnostic QA
+on:
+  pull_request:
+    paths:
+      - 'public/neon-auth-diagnostic/**'
+      - '.github/workflows/neon-audience-diagnostic-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install isolated browser QA
+        run: |
+          mkdir -p /tmp/neon-qa
+          cd /tmp/neon-qa
+          npm install playwright
+          npx playwright install --with-deps webkit chromium
+      - name: Verify public signing keys
+        run: |
+          set -o pipefail
+          curl -fsS --max-time 20 'https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth/.well-known/jwks.json' | jq -e '.keys | any(.kty=="OKP" and .crv=="Ed25519" and (has("d")|not))' >/dev/null
+      - name: Browser fail-closed and signed fixture checks
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory public >/tmp/neon-http.log 2>&1 &
+          cd /tmp/neon-qa
+          cat > check.cjs <<'JS'
+          const {chromium,webkit}=require('playwright');
+          const {generateKeyPairSync,sign}=require('node:crypto');
+          const assert=require('node:assert/strict');
+          const auth='https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth';
+          const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+          const jwk={...publicKey.export({format:'jwk'}),kid:'fixture'};
+          const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+          const body=enc({alg:'EdDSA',kid:'fixture'})+'.'+enc({iss:auth,aud:'fixture-audience',exp:Math.floor(Date.now()/1000)+120});
+          const token=body+'.'+sign(null,Buffer.from(body),privateKey).toString('base64url');
+          (async()=>{for(const engine of [chromium,webkit]){
+            const browser=await engine.launch();
+            try{
+              const page=await browser.newPage();
+              let mode='missing';
+              await page.route(auth+'/**',async route=>{
+                const headers={'access-control-allow-origin':'http://127.0.0.1:8765','access-control-allow-credentials':'true','access-control-expose-headers':'set-auth-jwt'};
+                if(route.request().url().endsWith('/get-session')){
+                  if(mode!=='missing')headers['set-auth-jwt']=mode==='invalid'?body+'.'+Buffer.alloc(64).toString('base64url'):token;
+                  await route.fulfill({json:{user:{emailVerified:true}},headers});
+                }else await route.fulfill({json:{keys:[jwk]},headers});
+              });
+              await page.goto('http://127.0.0.1:8765/neon-auth-diagnostic/');
+              for(const [m,expected] of [['missing','Existing verified Neon session required'],['valid','fixture-audience'],['invalid','Signature or claims invalid']]){
+                mode=m;await page.locator('#check').click();
+                await page.waitForFunction(expected=>document.querySelector('#result').textContent.includes(expected),expected);
+                assert(!(await page.locator('#result').textContent()).includes(token));
+              }
+              console.log(engine.name()+' fixture checks passed');
+            }finally{await browser.close()}
+          }})().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node check.cjs

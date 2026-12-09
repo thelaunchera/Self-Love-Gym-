@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Gym Auth diagnostic</title>
+<style>body{font:16px system-ui;background:#fff7fa;color:#30232b;max-width:32rem;margin:3rem auto;padding:1rem}button{padding:12px;border:1px solid #ccc;border-radius:8px;background:white}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<h1>Gym Auth diagnostic</h1><p>Uses an existing verified Neon session. No token is displayed or stored.</p><button id="check">Check existing session</button><pre id="result" role="status"></pre>
+<script type="module">
+const auth='https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth';
+const out=document.querySelector('#result');
+function decode(s){return Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0))}
+function json(s){return JSON.parse(new TextDecoder().decode(decode(s)))}
+document.querySelector('#check').onclick=async()=>{
+out.textContent='Checking…';
+try{
+const r=await fetch(auth+'/get-session',{credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+if(!r.ok)throw Error('Session unavailable');
+const session=await r.json();
+const token=r.headers.get('set-auth-jwt');
+if(!token||session?.user?.emailVerified!==true)throw Error('Existing verified Neon session required');
+const parts=token.split('.');if(parts.length!==3)throw Error('Invalid JWT');
+const h=json(parts[0]),p=json(parts[1]);
+if(h.alg!=='EdDSA'||typeof h.kid!=='string')throw Error('Unexpected signing algorithm');
+const k=await fetch(auth+'/.well-known/jwks.json',{cache:'no-store',credentials:'omit',redirect:'error'});
+if(!k.ok)throw Error('Signing keys unavailable');
+const keys=(await k.json()).keys.filter(x=>x.kid===h.kid&&x.kty==='OKP'&&x.crv==='Ed25519'&&!x.d);
+if(keys.length!==1)throw Error('Signing key unavailable');
+const key=await crypto.subtle.importKey('jwk',keys[0],{name:'Ed25519'},false,['verify']);
+const valid=await crypto.subtle.verify('Ed25519',key,decode(parts[2]),new TextEncoder().encode(parts[0]+'.'+parts[1]));
+if(!valid||p.iss!==auth||!Number.isFinite(p.exp)||p.exp<=Date.now()/1000||!(typeof p.aud==='string'||Array.isArray(p.aud)&&p.aud.every(x=>typeof x==='string')))throw Error('Signature or claims invalid');
+out.textContent=JSON.stringify({iss:p.iss,aud:p.aud,signature:'verified'},null,2);
+}catch(e){out.textContent='Diagnostic unavailable: '+(e instanceof Error?e.message:'Unknown error')}
+};
+</script></html>
