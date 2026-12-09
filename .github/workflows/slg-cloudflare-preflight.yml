@@ -1,6 +1,8 @@
 name: SLG Cloudflare preflight
 on:
   workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/slg-cloudflare-preflight.yml']
   push:
     branches: [main]
     paths: ['.github/workflows/slg-cloudflare-preflight.yml']
@@ -29,3 +31,19 @@ jobs:
           echo 'Existing Worker names:' >> "$GITHUB_STEP_SUMMARY"
           jq -r '.result[].id' "$RUNNER_TEMP/scripts.json" >> "$GITHUB_STEP_SUMMARY"
           echo 'Read only: no Worker was created, edited or deployed.'
+
+      - name: Verify existing production SLG API bindings without revealing values
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          url="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api/settings"
+          status=$(curl -sS --max-time 25 -o "$RUNNER_TEMP/slg-settings.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$url")
+          echo "Existing slg-api settings HTTP $status"
+          test "$status" = 200
+          jq -e '.success and (.result.bindings|type=="array")' "$RUNNER_TEMP/slg-settings.json" >/dev/null
+          jq -r '.result.bindings[] | [.name,.type] | @tsv' "$RUNNER_TEMP/slg-settings.json"
+          jq -r '.result.bindings[] | [.name,.type] | @tsv' "$RUNNER_TEMP/slg-settings.json" >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$RUNNER_TEMP/slg-settings.json"
