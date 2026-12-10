@@ -112,7 +112,30 @@ async function run(engine,options,label){
   console.log(label+': authenticated original UI, logout, 403 rejection, restored navigation, and zero Supabase calls verified under mocks.');
  }finally{await context.close();await browser.close();}
 }
+async function liveUnauthenticatedSmoke(engine,options,label){
+ const browser=await engine.launch({headless:true});
+ const context=await browser.newContext(options);
+ const page=await context.newPage(),errors=[],forbidden=[];
+ page.on('pageerror',e=>errors.push(String(e)));
+ page.on('request',r=>{if(r.url().includes('supabase.co')||r.url().includes('api.stripe.com'))forbidden.push(r.url())});
+ try{
+  const response=await page.goto('https://slg-api-oauth-staging.thelaunchera.workers.dev/studio-preview/',{waitUntil:'domcontentloaded',timeout:30000});
+  assert.equal(response?.status(),200,'Published isolated Studio must respond HTTP 200');
+  await page.locator('#login-form').waitFor({state:'visible',timeout:15000});
+  assert.equal(await page.locator('#app').isVisible(),false,'No admin interface for unauthenticated browser');
+  assert.equal(await page.locator('#page-integrations').count(),1,'Original Studio Integrations remains present');
+  assert.equal(await page.locator('#studio-back').count(),1,'Mobile back navigation remains present');
+  await page.waitForFunction(()=>document.querySelector('#login-error')?.textContent?.trim().length>0,null,{timeout:15000});
+  const notice=await page.locator('#login-error').textContent();
+  assert(!/Failed to fetch|NetworkError|CORS/i.test(notice||''),'Neon Auth bootstrap is reachable from isolated preview');
+  assert.deepEqual(forbidden,[],'Unauthenticated live Studio must not call Supabase or Stripe APIs');
+  assert.deepEqual(errors,[],'Live Studio bootstrap must not have uncaught JS errors');
+  console.log(label+': real staging URL HTTP 200, original Studio rendered, auth gate visible, zero Supabase or Stripe calls; no OTP sent.');
+ }finally{await context.close();await browser.close()}
+}
 try{
  await run(chromium,{viewport:{width:1350,height:900}},'chromium-desktop');
  await run(webkit,{...devices['iPhone 13']},'webkit-iphone');
+ await liveUnauthenticatedSmoke(chromium,{viewport:{width:1350,height:900}},'live-chromium');
+ await liveUnauthenticatedSmoke(webkit,{...devices['iPhone 13']},'live-webkit-iphone');
 }finally{await new Promise(resolve=>server.close(resolve))}
