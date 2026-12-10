@@ -109,6 +109,25 @@ jobs:
           node qa/qa-coach-email.mjs
           node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
           node scripts/qa-slg-route-integrity.mjs
+      - name: Verify live Gym free-app authorization gates (no writes)
+        timeout-minutes: 2
+        run: |
+          set -eu
+          base='https://slg-api.thelaunchera.workers.dev'
+          origin='https://gym.thelaunchera.com'
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          for route in access preferences; do
+            cors=$(curl --silent --show-error --max-time 20 --retry 1 -o /dev/null -D "$tmp/headers" -w '%{http_code}' -X OPTIONS "$base/apps/$route" -H "Origin: $origin" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type')
+            status=$(curl --silent --show-error --max-time 20 --retry 1 -o "$tmp/body" -w '%{http_code}' -X POST "$base/apps/$route" -H "Origin: $origin" -H 'Content-Type: application/json' --data '{}')
+            denied=$(curl --silent --show-error --max-time 20 --retry 1 -o /dev/null -w '%{http_code}' -X POST "$base/apps/$route" -H 'Origin: https://invalid.example' -H 'Content-Type: application/json' --data '{}')
+            echo "Gym /apps/$route: preflight=$cors unsigned=$status foreign-origin=$denied"
+            test "$cors" = 204
+            grep -qi '^access-control-allow-origin: https://gym.thelaunchera.com' "$tmp/headers"
+            test "$status" = 401
+            node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(r.error!=="Unauthorized")process.exit(1)' "$tmp/body"
+            test "$denied" = 403
+          done
       - name: Verify preinstalled Chromium and WebKit
         timeout-minutes: 2
         run: |

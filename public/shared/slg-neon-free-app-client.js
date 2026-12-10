@@ -9,7 +9,7 @@
  const allowedHosts=host=>host==="gym.thelaunchera.com"||host==="slg-api.thelaunchera.workers.dev";
  async function requestAuth(path,body){
   const response=await fetch(AUTH+path,{method:body?"POST":"GET",credentials:"include",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(15000),headers:body?{"Content-Type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});
-  if(!response.ok)throw Error("Neon authentication unavailable ("+response.status+")");
+  if(!response.ok && !(path==="/get-session" && body===undefined && response.status===401))throw Error("Neon authentication unavailable ("+response.status+")");
   return response;
  }
  function createClient(apiBase){
@@ -25,8 +25,10 @@
    },
    async getSession(){
     const response=await requestAuth("/get-session");
+    if(response.status===401)return {data:{session:null},error:null};
     const result=await response.json();
-    if(!result?.user||!result?.session)return {data:{session:null},error:null};
+    if(result===null || (result?.user===null && result?.session===null))return {data:{session:null},error:null};
+    if(!result?.user||!result?.session)throw Error("Invalid Neon session response");
     if(result.user.emailVerified!==true||result.session.userId!==result.user.id||!Number.isFinite(Date.parse(result.session.expiresAt))||Date.parse(result.session.expiresAt)<=Date.now())throw Error("Verified Neon session required");
     const token=response.headers.get("set-auth-jwt");
     if(typeof token!=="string"||!/^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+$/.test(token))throw Error("Verified session token unavailable");

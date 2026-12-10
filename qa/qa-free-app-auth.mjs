@@ -15,7 +15,9 @@ new Script(auth, { filename: "slg-free-app-auth.js" });
 const neonClient=readFileSync("public/shared/slg-neon-free-app-client.js","utf8");
 new Script(neonClient,{filename:"slg-neon-free-app-client.js"});
 assert(auth.includes('script?.dataset.authProvider==="neon"') && auth.includes('state.client.auth.sendOtp(email)'),"Neon OTP must use an explicit opt-in and preserve the existing auth path");
-for(const page of [workout,eating])assert(page.includes("../shared/slg-neon-free-app-client.js?v=1"),"Both app pages must ship the shared optional Neon client");
+assert(workout.includes("../shared/slg-neon-free-app-client.js?v=2") && workout.includes('data-auth-provider="neon"') && workout.includes('data-api-base="https://slg-api.thelaunchera.workers.dev/"'),"Workout must explicitly select Neon and the existing Gym Worker");
+assert(eating.includes("../shared/slg-neon-free-app-client.js?v=1") && !eating.includes('data-auth-provider="neon"'),"Better Eating remains on its current provider");
+assert(workoutWorker.includes("slg-neon-free-app-client.js?v=2"),"Workout PWA must cache the current Neon client");
 new Script(workoutApp, { filename: "self-love-gym-workout.js" });
 assert(auth.includes("/functions/v1/slg-app-auth-link"), "Free-app sign-in must use the dedicated auth-link Edge Function");
 assert(!auth.includes("signInWithOtp"), "Free-app sign-in must not use Supabase's built-in OTP email sender");
@@ -86,14 +88,14 @@ assert(auth.includes('id="slg-auth-overlay" hidden') && auth.includes('restoring
 // Execute the shared Neon client in fresh browser-like contexts, with a
 // simulated provider cookie. No network, real OTP, or persisted bearer token.
 {
- const provider={signedIn:false,otpRequests:0,signouts:0,fail:false};
+ const provider={signedIn:false,otpRequests:0,signouts:0,fail:false,malformed:false};
  const user={id:"fixture-user",email:"fixture@example.invalid",emailVerified:true,name:"Fixture"};
  const mockFetch=async(url,options)=>{
   assert.equal(options.credentials,"include","Auth must use provider session cookies");
   const route=new URL(url).pathname.replace("/neondb/auth","");
   if(provider.fail)throw Error("Temporary connection failure");
   const json=(body,headers={})=>new Response(JSON.stringify(body),{status:200,headers});
-  if(route==="/get-session")return provider.signedIn?json({user,session:{userId:user.id,expiresAt:new Date(Date.now()+3600000).toISOString()}},{"set-auth-jwt":"fixture.jwt.token"}):json(null);
+  if(route==="/get-session")return provider.malformed?json({unexpected:true}):provider.signedIn?json({user,session:{userId:user.id,expiresAt:new Date(Date.now()+3600000).toISOString()}},{"set-auth-jwt":"fixture.jwt.token"}):new Response(JSON.stringify({error:"Unauthorized"}),{status:401});
   if(route==="/email-otp/send-verification-otp"){provider.otpRequests++;return json({ok:true});}
   if(route==="/sign-in/email-otp"){assert.equal(JSON.parse(options.body).otp,"123456");provider.signedIn=true;return json({ok:true});}
   if(route==="/sign-out"){provider.signouts++;provider.signedIn=false;return json({ok:true});}
@@ -113,6 +115,10 @@ assert(auth.includes('id="slg-auth-overlay" hidden') && auth.includes('restoring
   assert.equal((await reopened.auth.getSession()).data.session.user.id,user.id,app+" must restore provider session");
   assert.equal(provider.otpRequests,1,app+" must not trigger another OTP");
  }
+ provider.malformed=true;
+ await assert.rejects(freshClient().auth.getSession(),/Invalid Neon session response/);
+ assert.equal(provider.otpRequests,1,"Malformed response must not request OTP");
+ provider.malformed=false;
  provider.fail=true;
  await assert.rejects(freshClient().auth.getSession(),/Temporary connection failure/);
  assert.equal(provider.otpRequests,1,"Temporary outage must not request OTP");
