@@ -3,6 +3,7 @@ import { refreshStripeOAuth } from './stripe-oauth-refresh.mjs';
 import { stripeOAuthCallback } from './stripe-oauth-callback.mjs';
 import { stripeOAuthRepository } from './stripe-oauth-neon.mjs';
 import { handleFreeAppPreferences } from './free-app-preferences.mjs';
+import { handleStudioFirstPartyAuth } from './studio-first-party-auth.mjs';
 const origin="https://gym.thelaunchera.com";
 function productionDatabase(env){
  const u=new URL(env.DATABASE_URL);
@@ -102,6 +103,11 @@ function appAuthRuntime(env){
 
 export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
+ if(path==="/studio-auth"||path.startsWith("/studio-auth/"))return handleStudioFirstPartyAuth(req,env,{isOwnerEmail:async email=>{
+  const rows=await sql(env,`SELECT 1 AS verified FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email)) AND lower(btrim(u.email))=$1`,[email]);
+  return rows.length===1;
+ }});
+
  const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"content-type, apikey, authorization","Cache-Control":"no-store","Vary":"Origin"};
  const json=(body,status=200)=>Response.json(body,{status,headers});
  if(path==="/"&&req.method==="GET")return json({service:"Self Love Gym API",version:"1.1.1"});
