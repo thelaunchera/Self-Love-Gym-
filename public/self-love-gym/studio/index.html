@@ -975,6 +975,7 @@ async function refresh(){
 
 let studioPushBusy=false;
 async function studioPush(action,status){
+ if(STUDIO_NEON_PREVIEW){status.textContent="Push unavailable in Neon staging.";return;}
  if(studioPushBusy)return;studioPushBusy=true;
  try{
  if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window))throw Error("Install this Studio on your Home Screen and open it there.");
@@ -992,6 +993,7 @@ async function studioPush(action,status){
 }
 
 async function runPushDiagnostic(btn,status){
+ if(STUDIO_NEON_PREVIEW){status.textContent="Push diagnostic unavailable in Neon staging.";return;}
  btn.disabled=true;status.textContent="Checking VAPID…";
  try{const {data,error}=await client.auth.getSession();if(error||!data.session||data.session.user.id!=="0892001d-f30b-4a6c-977c-53491e45eda5")throw Error("Sign in again as owner.");
  const res=await fetch(URL+"/functions/v1/slg-push-notifications",{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+data.session.access_token,"Content-Type":"application/json"},body:JSON.stringify({action:"status"})});
@@ -1018,9 +1020,10 @@ async function getVerifiedNeonSession(){
 }
 async function studioNeonCall(route,body={}){
  if(!studioNeonJwt||!studioNeonSession)throw Error("Please log back in.");
- const response=await fetch(STUDIO_NEON_WORKER+route,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json","Authorization":"Bearer "+studioNeonJwt},body:JSON.stringify(body)});
+ let response=await fetch(STUDIO_NEON_WORKER+route,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json","Authorization":"Bearer "+studioNeonJwt},body:JSON.stringify(body)});
+ if(response.status===401){try{await refreshStudioNeonSession();response=await fetch(STUDIO_NEON_WORKER+route,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json","Authorization":"Bearer "+studioNeonJwt},body:JSON.stringify(body)})}catch{await studioNeonReauth();throw Error("Neon session expired. Log back in.")}}
  const result=await response.json().catch(()=>({}));
- if(response.status===401)throw Error("Neon session expired. Log back in.");
+ if(response.status===401){await studioNeonReauth();throw Error("Neon session expired. Log back in.");}
  if(response.status===403)throw Error("Studio administrator access not verified for this account.");
  if(!response.ok||!result?.ok)throw Error(result?.error||"Studio API unavailable (HTTP "+response.status+").");
  return result;
@@ -1030,71 +1033,27 @@ async function verifyNeonOwner(){
  studioNeonSession=session.user;studioNeonJwt=session.jwt;
  try{
   const authorized=await studioNeonCall("/studio/session");
-  if(!authorized?.ownerId)throw Error("Studio administrator access not verified.");
-  const products=await Promise.all(["self-love-gym-free","better-eating","self-love-gym-coach-desk"].map(productId=>studioNeonCall("/studio/products",{action:"read",productId})));
-  const panel=document.createElement("section");panel.className="panel";panel.id="neon-preview-products";
-  const heading=document.createElement("h2");heading.textContent=studioLang==="es"?"Productos · ensayo Neon":"Products · Neon staging";panel.append(heading);
-  for(const {product} of products){
-   const es=studioLang==="es",card=make("section","panel");card.append(make("h3","",product.name),make("p","",(es?"Precio activo en ensayo: ":"Active staging price: ")+"$"+Number(product.price_usd).toFixed(2)+" · "+product.access_mode));panel.append(card);
-   if(!["better-eating","self-love-gym-coach-desk"].includes(product.id))continue;
-   const status=make("p","");status.setAttribute("role","status");card.append(status);
-   try{
-    const {draft}=await studioNeonCall("/studio/products",{action:"read_draft",productId:product.id});
-    const modeLabel=make("label","",es?"Modalidad del borrador":"Draft access mode"),mode=make("select","");
-    for(const key of (product.id==="better-eating"?["free","paid"]:["paid"])){const opt=make("option","",key==="free"?(es?"Gratis":"Free"):(es?"De pago":"Paid"));opt.value=key;mode.append(opt)}
-    mode.value=draft?.access_mode??product.access_mode;
-    const priceLabel=make("label","",es?"Precio del borrador (USD)":"Draft price (USD)"),price=make("input","");price.type="text";price.inputMode="decimal";price.value=Number(draft?.price_usd??product.price_usd).toFixed(2);
-    const sync=()=>{price.disabled=mode.value==="free";if(price.disabled)price.value="0.00"};mode.addEventListener("change",sync);sync();modeLabel.append(mode);priceLabel.append(price);
-    const save=make("button","btn",es?"Guardar borrador":"Save draft");save.type="button";card.append(modeLabel,priceLabel,make("p","mini-note",es?"No modifica Stripe ni el catálogo activo.":"Does not change Stripe or the active catalog."),save);
-    status.textContent=draft?(es?"Borrador guardado":"Saved draft"):(es?"Sin borrador":"No draft");
-    save.addEventListener("click",async()=>{save.disabled=mode.disabled=price.disabled=true;try{const raw=price.value.trim().replace(",",".");if(!/^\d{1,8}(\.\d{1,2})?$/.test(raw))throw Error("Invalid price");const [whole,fraction=""]=raw.split(".");const priceCents=Number(whole)*100+Number(fraction.padEnd(2,"0"));const {draft:updated}=await studioNeonCall("/studio/products",{action:"save_draft",productId:product.id,priceCents,accessMode:mode.value});if(updated?.product_id!==product.id)throw Error("Invalid draft");mode.value=updated.access_mode;price.value=Number(updated.price_usd).toFixed(2);status.textContent=es?"Borrador guardado en Neon":"Draft saved in Neon"}catch{status.textContent=es?"No se pudo guardar. Revisa el precio e inténtalo nuevamente.":"Could not save. Check the price and retry."}finally{save.disabled=mode.disabled=false;sync()}});
-   }catch{status.textContent=es?"Borrador no disponible.":"Draft unavailable."}
-  }
-  const summary=document.createElement("section");const title=document.createElement("h2");title.textContent=studioLang==="es"?"Resumen administrativo":"Administrative overview";summary.append(title);panel.append(summary);
-  try{
-   const {counts}=await studioNeonCall("/studio/overview");
-   const labels=studioLang==="es"?{inquiries:"Solicitudes",freebies:"Freebies",notifications:"Notificaciones",editorial:"Calendario editorial"}:{inquiries:"Inquiries",freebies:"Freebies",notifications:"Notifications",editorial:"Editorial calendar"};
-   for(const [key,label] of Object.entries(labels)){if(!Number.isSafeInteger(counts?.[key])||counts[key]<0)throw Error("Invalid overview");const item=document.createElement("p");item.textContent=label+": "+counts[key];summary.append(item)}
-  }catch(error){const status=document.createElement("p");status.setAttribute("role","alert");status.textContent=studioLang==="es"?"Resumen no disponible. Vuelve a iniciar sesión o inténtalo más tarde.":"Overview unavailable. Log back in or try again later.";summary.append(status)}
-  const inbox=document.createElement("details");const inboxTitle=document.createElement("summary");inboxTitle.textContent=studioLang==="es"?"Solicitudes de clientes":"Customer inquiries";inbox.append(inboxTitle);panel.append(inbox);
-  const inboxStatus=document.createElement("p");inboxStatus.setAttribute("role","status");inbox.append(inboxStatus);
-  inbox.addEventListener("toggle",async()=>{if(!inbox.open||inbox.dataset.loaded==="1"||inbox.dataset.loading==="1")return;inbox.dataset.loading="1";inboxStatus.textContent=studioLang==="es"?"Cargando…":"Loading…";try{
-   const {inquiries}=await studioNeonCall("/studio/inquiries");if(!Array.isArray(inquiries))throw Error("Invalid inquiries");
-   const list=make("div","");for(const inquiry of inquiries){const entry=make("details","panel");const label=make("summary","");const updateLabel=()=>{label.textContent=[inquiry.full_name,inquiry.topic,inquiry.status].filter(Boolean).join(" · ")};updateLabel();entry.append(label);for(const value of [inquiry.email,inquiry.phone,inquiry.message,inquiry.created_at])if(value)entry.append(make("p","",String(value)));
-   const es=studioLang==="es",stateLabel=make("label","",es?"Estado":"Status"),state=make("select","");for(const [index,key] of ["new","contacted","in_progress","resolved"].entries()){const option=make("option","",(es?["Nueva","Contactada","En progreso","Resuelta"]:["New","Contacted","In progress","Resolved"])[index]);option.value=key;state.append(option)}state.value=inquiry.status;stateLabel.append(state);
-   const notesLabel=make("label","",es?"Notas administrativas":"Administrative notes"),notes=make("textarea","");notes.maxLength=4000;notes.value=inquiry.admin_notes??"";notesLabel.append(notes);
-   const save=make("button","btn",es?"Guardar":"Save");save.type="button";const feedback=make("p","");feedback.setAttribute("role","status");const followLabel=make("label","",es?"Fecha de seguimiento (hora local)":"Follow-up date (local time)"),follow=make("input","");follow.type="datetime-local";follow.step="60";const localDate=value=>{if(!value)return "";const d=new Date(value);if(!Number.isFinite(d.getTime()))return "";return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)};follow.value=localDate(inquiry.follow_up_at);let originalFollow=follow.value;followLabel.append(follow);entry.append(stateLabel,notesLabel,followLabel,save,feedback);
-   save.addEventListener("click",async()=>{save.disabled=state.disabled=notes.disabled=follow.disabled=true;try{const {inquiry:updated}=await studioNeonCall("/studio/inquiries/update",{id:String(inquiry.id),status:state.value,admin_notes:notes.value,...(follow.value!==originalFollow?{follow_up_at:follow.value?new Date(follow.value).toISOString():null}:{})});if(String(updated?.id)!==String(inquiry.id))throw Error("Invalid update");Object.assign(inquiry,updated);follow.value=localDate(inquiry.follow_up_at);originalFollow=follow.value;state.value=inquiry.status;notes.value=inquiry.admin_notes??"";updateLabel();feedback.textContent=es?"Guardado":"Saved"}catch{feedback.textContent=es?"No se pudo guardar. Inténtalo nuevamente.":"Could not save. Try again."}finally{save.disabled=state.disabled=notes.disabled=follow.disabled=false}});list.append(entry)}inbox.append(list);inbox.dataset.loaded="1";inboxStatus.textContent=String(inquiries.length)+(studioLang==="es"?" solicitudes":" inquiries");
-  }catch{inboxStatus.textContent=studioLang==="es"?"No se pudieron cargar las solicitudes. Cierra y vuelve a abrir esta sección.":"Unable to load inquiries. Close and reopen this section."}finally{delete inbox.dataset.loading}});
-  const freebiePanel=document.createElement("details");const freebieTitle=document.createElement("summary");freebieTitle.textContent="Freebies";freebiePanel.append(freebieTitle);panel.append(freebiePanel);
-  const freebieStatus=document.createElement("p");freebieStatus.setAttribute("role","status");freebiePanel.append(freebieStatus);
-  freebiePanel.addEventListener("toggle",async()=>{if(!freebiePanel.open||freebiePanel.dataset.loaded==="1"||freebiePanel.dataset.loading==="1")return;freebiePanel.dataset.loading="1";freebieStatus.textContent=studioLang==="es"?"Cargando…":"Loading…";try{
-   const {freebies}=await studioNeonCall("/studio/freebies");if(!Array.isArray(freebies))throw Error("Invalid freebies");
-   const list=document.createElement("div");for(const record of freebies){const entry=document.createElement("details");const label=document.createElement("summary");label.textContent=[record.freebie_key,record.delivery_status,record.full_name].filter(Boolean).join(" · ");entry.append(label);const fields=studioLang==="es"?[["Correo",record.email],["Idioma",record.locale],["Solicitado",record.created_at],["Entregado",record.delivered_at]]:[["Email",record.email],["Language",record.locale],["Requested",record.created_at],["Delivered",record.delivered_at]];for(const [key,value] of fields){const line=document.createElement("p");line.textContent=key+": "+(value??"—");entry.append(line)}list.append(entry)}freebiePanel.append(list);freebiePanel.dataset.loaded="1";freebieStatus.textContent=String(freebies.length)+(studioLang==="es"?" solicitudes":" requests");
-  }catch{freebieStatus.textContent=studioLang==="es"?"No se pudieron cargar los freebies. Cierra y vuelve a abrir esta sección.":"Unable to load freebies. Close and reopen this section."}finally{delete freebiePanel.dataset.loading}});
-  const notices=document.createElement("details");const noticeTitle=document.createElement("summary");noticeTitle.textContent=studioLang==="es"?"Notificaciones":"Notifications";notices.append(noticeTitle);panel.append(notices);
-  const noticeStatus=document.createElement("p");noticeStatus.setAttribute("role","status");notices.append(noticeStatus);
-  notices.addEventListener("toggle",async()=>{if(!notices.open||notices.dataset.loaded==="1"||notices.dataset.loading==="1")return;notices.dataset.loading="1";noticeStatus.textContent=studioLang==="es"?"Cargando…":"Loading…";try{
-   const {notifications}=await studioNeonCall("/studio/notifications");if(!Array.isArray(notifications))throw Error("Invalid notifications");
-   const list=document.createElement("div");
-   const updateCount=()=>{const unread=notifications.filter(n=>!n.read_at).length;noticeStatus.textContent=String(unread)+(studioLang==="es"?" pendientes":" unread");noticeTitle.textContent=(studioLang==="es"?"Notificaciones":"Notifications")+" ("+unread+")"};
-   for(const record of notifications){const entry=document.createElement("details");const label=document.createElement("summary");const updateLabel=()=>{label.textContent=(record.read_at?(studioLang==="es"?"Leída":"Read"):(studioLang==="es"?"Pendiente":"Unread"))+" · "+String(record.title??"")};updateLabel();entry.append(label);for(const value of [record.kind,record.body,record.created_at]){if(value){const line=document.createElement("p");line.textContent=String(value);entry.append(line)}}
-    const readDate=make("p","",record.read_at?String(record.read_at):"");entry.append(readDate);
-    if(!record.read_at){const button=make("button","btn",studioLang==="es"?"Marcar como leída":"Mark as read");button.type="button";const status=make("p","");status.setAttribute("role","status");entry.append(button,status);button.addEventListener("click",async()=>{button.disabled=true;try{const {notification}=await studioNeonCall("/studio/notifications/read",{id:String(record.id)});if(String(notification?.id)!==String(record.id)||!notification.read_at)throw Error("Invalid update");record.read_at=notification.read_at;readDate.textContent=String(record.read_at);updateLabel();updateCount();button.remove();status.textContent=studioLang==="es"?"Guardado":"Saved"}catch{status.textContent=studioLang==="es"?"No se pudo guardar. Inténtalo nuevamente.":"Could not save. Try again.";button.disabled=false}})}
-    list.append(entry)}notices.append(list);notices.dataset.loaded="1";updateCount();
-  }catch{noticeStatus.textContent=studioLang==="es"?"No se pudieron cargar las notificaciones. Cierra y vuelve a abrir esta sección.":"Unable to load notifications. Close and reopen this section."}finally{delete notices.dataset.loading}});
-  const calendar=document.createElement("details");calendar.append(make("summary","",studioLang==="es"?"Calendario editorial":"Editorial calendar"));panel.append(calendar);
-  const calendarStatus=make("p","");calendarStatus.setAttribute("role","status");calendar.append(calendarStatus);
-  calendar.addEventListener("toggle",async()=>{if(!calendar.open||calendar.dataset.loaded==="1"||calendar.dataset.loading==="1")return;calendar.dataset.loading="1";calendarStatus.textContent=studioLang==="es"?"Cargando…":"Loading…";try{
-   const {editorial}=await studioNeonCall("/studio/editorial");if(!Array.isArray(editorial?.posts))throw Error("Invalid editorial snapshot");
-   const list=make("div","");const posts=editorial.posts.slice().sort((a,b)=>String(a.date||"9999").localeCompare(String(b.date||"9999")));
-   for(const p of posts){const item=make("details","panel");item.append(make("summary","",(p.date||(studioLang==="es"?"Sin fecha":"Undated"))+" · "+String(p.title??"")),make("p","mini-note",[p.format,p.status].filter(Boolean).join(" · ")));for(const [label,value] of [["Caption",p.caption],["CTA",p.cta],[studioLang==="es"?"Tema":"Pillar",p.pillar]])if(value){item.append(make("strong","",label));const t=make("p","",String(value));t.style.whiteSpace="pre-wrap";t.style.overflowWrap="anywhere";item.append(t)}for(const [label,url] of [["Notion",p.url],[studioLang==="es"?"Material":"Asset",p.asset]])if(typeof url==="string"&&/^https:\/\//i.test(url)){const a=make("a","",label);a.href=url;a.target="_blank";a.rel="noopener noreferrer";item.append(a)}list.append(item)}
-   calendar.append(list);calendar.dataset.loaded="1";calendarStatus.textContent=posts.length+" · "+(studioLang==="es"?"Actualizado: ":"Updated: ")+formatDate(editorial.refreshed_at);
-  }catch{calendarStatus.textContent=studioLang==="es"?"Calendario no disponible. Cierra y vuelve a abrir esta sección.":"Calendar unavailable. Close and reopen this section."}finally{delete calendar.dataset.loading}});
-  const note=document.createElement("p");note.textContent=studioLang==="es"?"Ensayo de solo lectura. La edición y los detalles administrativos siguen pendientes.":"Read-only staging. Editing and administrative record details remain pending.";panel.append(note);
-  const logout=document.createElement("button");logout.className="btn";logout.textContent=studioLang==="es"?"Cerrar sesión":"Log out";logout.addEventListener("click",async()=>{try{await neonAuthRequest("/sign-out",{});studioNeonSession=null;studioNeonJwt=null;panel.remove();$("login-form").hidden=false;studioNeonOtpStep(false);setError("login-error","")}catch(e){setError("login-error",e.message)}});panel.append(logout);
-  document.getElementById("neon-preview-products")?.remove();$("login-form").after(panel);$("login-form").hidden=true;setError("login-error","");return true;
- }catch(error){studioNeonJwt=null;studioNeonSession=null;throw error}
+  if(!authorized?.ownerId||!/^([0-9a-f]{8}-){4}[0-9a-f]{12}$/i.test(String(authorized.ownerId)))throw Error("Studio administrator access not verified.");
+  activeUser={id:String(authorized.ownerId),email:session.user.email||""};ownerReady=true;
+  try{localStorage.setItem("slgAnalyticsOptOut","1")}catch{}
+  $("push-diagnostic").hidden=true;$("push-diagnostic-status").textContent="";
+  $("signin").hidden=true;$("app").hidden=false;$("admin-email").textContent=activeUser.email;
+  $("current-date").textContent=new Intl.DateTimeFormat("en-US",{month:"long",day:"numeric",timeZone:"America/New_York"}).format(new Date());
+  $("studio-neon-mode")?.remove();
+  const banner=make("p","mini-note",studioLang==="es"?"Neon · entorno de ensayo. Pagos, analíticas, correos y push no disponibles.":"Neon staging. Payments, analytics, email and push are unavailable.");
+  banner.id="studio-neon-mode";banner.setAttribute("role","status");$("workspace-alert").before(banner);
+  studioTrail=[];setPage(recoverStudioPage(),true);await refresh();return true;
+ }catch(error){studioNeonJwt=null;studioNeonSession=null;ownerReady=false;activeUser=null;$("app").hidden=true;$("signin").hidden=false;throw error}
+}
+async function refreshStudioNeonSession(){
+ if(!STUDIO_NEON_PREVIEW||!studioNeonSession||!ownerReady)throw Error("Log back in.");
+ const previous=studioNeonSession.id,session=await getVerifiedNeonSession();
+ if(session.user.id!==previous)throw Error("Neon session changed; log back in.");
+ studioNeonSession=session.user;studioNeonJwt=session.jwt;return session;
+}
+async function studioNeonReauth(){
+ studioNeonJwt=null;studioNeonSession=null;ownerReady=false;activeUser=null;studioTrail=[];$("app").hidden=true;$("signin").hidden=false;
+ studioNeonOtpStep(false);setError("login-error",studioLang==="es"?"Sesión vencida. Solicita otro código para volver a entrar.":"Session expired. Request a new code to log back in.");
 }
 function studioNeonOtpStep(waiting){
  $("studio-otp-step").hidden=!waiting;$("login-back").hidden=!waiting;
@@ -1132,7 +1091,7 @@ $("login-form").addEventListener("submit",async e=>{
  finally{$("login-submit").disabled=false;$("login-otp").value="";}
 });
 $("login-back").addEventListener("click",()=>{studioNeonOtpStep(false);setError("login-error","");$("login-email").focus()});
-async function signOut(){try{localStorage.removeItem(studioResumeKey())}catch{}if(studioNeonSession){try{await neonAuthRequest("/sign-out",{})}catch{}}studioNeonSession=null;studioNeonJwt=null;await client.auth.signOut();studioNeonOtpStep(false);ownerReady=false;studioTrail=[];editorialCache=null;editorialAt=0;editorialRun++;$("editorial-list").replaceChildren();rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
+async function signOut(){try{localStorage.removeItem(studioResumeKey())}catch{}if(studioNeonSession){try{await neonAuthRequest("/sign-out",{})}catch{}}studioNeonSession=null;studioNeonJwt=null;if(!STUDIO_NEON_PREVIEW)await client.auth.signOut();$("studio-neon-mode")?.remove();studioNeonOtpStep(false);ownerReady=false;studioTrail=[];editorialCache=null;editorialAt=0;editorialRun++;$("editorial-list").replaceChildren();rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
 $("signout").addEventListener("click",signOut);$("mobile-logout").addEventListener("click",signOut);
 $("refresh").addEventListener("click",refresh);$("view-all").addEventListener("click",()=>setPage("inquiries"));
 $("filter-search").addEventListener("input",renderList);$("filter-status").addEventListener("change",renderList);
@@ -1150,6 +1109,7 @@ const safeText=(tag,cls,txt)=>make(tag,cls,txt);
 let analyticsDays=30;
 const tr=(en,es)=>studioLang==="es"?es:en;
 function renderAnalyticsOwnerFilter(){
+ if(STUDIO_NEON_PREVIEW)return;
  const target=$("analytics-owner-filter");if(!target)return;target.replaceChildren();
  let excluded=false;try{excluded=localStorage.getItem("slgAnalyticsOptOut")==="1"}catch{}
  const note=make("p","mini-note",excluded?tr("This device is excluded from public traffic counts.","Este dispositivo está excluido de las estadísticas del sitio público.") :tr("Your visits from this device may be included in public traffic counts.","Las visitas desde este dispositivo podrían incluirse en las estadísticas del sitio público."));
@@ -1175,6 +1135,7 @@ function analyticsRows(id,items,labelKey,valueKey,formatLabel){
  for(const item of items){const row=make("div","analytics-row");const label=formatLabel?formatLabel(item[labelKey]):String(item[labelKey]||"—");row.append(make("span","",label),make("strong","",Number(item[valueKey]||0).toLocaleString(studioLang==="es"?"es-419":"en-US")));target.append(row)}
 }
 async function loadAnalytics(){
+ if(STUDIO_NEON_PREVIEW){$("analytics-updated").textContent=tr("Analytics unavailable in Neon staging.","Estadísticas no disponibles en Neon ensayo.");$("analytics-summary").replaceChildren();return;}
  $("analytics-updated").textContent=tr("Loading live data…","Cargando datos…");
  try{
   const {data,error}=await client.rpc("slg_studio_analytics",{p_days:analyticsDays});
@@ -1313,7 +1274,7 @@ function betterEatingStatus(mode){
  return mode==="paid"?(studioLang==="es"?"BORRADOR DE PRECIO · CHECKOUT DESACTIVADO":"PAID PRICE DRAFT · CHECKOUT OFF"):(studioLang==="es"?"GRATIS · ACTIVO":"FREE · LIVE");
 }
 async function loadCoachPayments(){
- if(!ownerReady)return;
+ if(!ownerReady)return;if(STUDIO_NEON_PREVIEW){$("stripe-studio-status").textContent="Stripe monitoring disabled in Neon staging.";return;}
  const status=$("stripe-studio-status");status.textContent=studioLang==="es"?"Cargando pagos de coaches…":"Loading coach payments…";
  try{
   const {data,error}=await client.functions.invoke("slg-studio-billing",{body:{action:"get_coach_payments"}});
@@ -1340,6 +1301,7 @@ async function loadCoachPayments(){
 }
 $("refresh-coach-payments").addEventListener("click",loadCoachPayments);
 async function slgCoachBillingAction(payload){
+ if(STUDIO_NEON_PREVIEW)throw Error("Stripe mutations unavailable in Neon staging.");
  const {data:{session}}=await client.auth.getSession();
  if(!session?.access_token)throw new Error(studioLang==="es"?"Inicia sesión de nuevo para administrar la facturación de Coach Desk.":"Sign in again to manage Coach Desk billing.");
  const response=await fetch("https://atrkarecooxkzmpkxrdu.supabase.co/functions/v1/slg-studio-billing",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token},body:JSON.stringify(payload)});
