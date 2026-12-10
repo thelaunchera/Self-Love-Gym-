@@ -70,7 +70,7 @@ async function inspectSession(){
   try{
    const studio=await fetch('https://slg-api-oauth-staging.thelaunchera.workers.dev/studio/session',{method:'POST',headers:{Authorization:'Bearer '+jwt,'Content-Type':'application/json'},body:'{}',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
    const admin=await studio.json();
-   verdict+=studio.status===200&&admin.ok===true&&typeof admin.ownerId==='string'&&admin.ownerId.length>0?' STUDIO ADMIN AUTHORIZATION PASSED (HTTP 200). ':' STUDIO ADMIN ACCESS NOT CERTIFIED (HTTP '+studio.status+'). ';
+   verdict+=studio.status===200&&admin.ok===true&&typeof admin.ownerId==='string'&&admin.ownerId.length>0?' STUDIO ADMIN AUTHORIZATION PASSED (HTTP 200). ':' STUDIO ADMIN ACCESS NOT CERTIFIED (HTTP '+studio.status+'). '+(['runtime','identity_verification','admin_lookup','jwks_unavailable','jwks_invalid','jwks_import_failed','identity_query_failed'].includes(admin.code)?'Diagnostic: '+admin.code+'. ':'');
   }catch{verdict+=' STUDIO ADMIN CHECK UNAVAILABLE. ';}
   const result=await fetch(BRIDGE,{method:'POST',headers:{Authorization:'Bearer '+jwt},credentials:'omit',cache:'no-store',redirect:'error'});
   const body=await result.json();
