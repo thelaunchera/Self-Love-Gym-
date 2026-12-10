@@ -14,7 +14,7 @@ for (const enabled of [false,true]) {
   await check('/','GET',200);
   await check('/stripe/oauth/callback','GET',503);
   await check('/stripe/oauth/refresh','POST',503);
-  for(const path of ['/apps/access','/apps/preferences','/studio/session','/studio/products','/studio/overview']){
+  for(const path of ['/apps/access','/apps/preferences','/studio/session','/studio/products','/studio/overview','/studio/inquiries','/studio/freebies','/studio/notifications','/studio/editorial']){
    await check(path,'OPTIONS',204);
    await check(path,'GET',405);
    await check(path,'POST',403,{Origin:'https://invalid.example'});
