@@ -217,6 +217,26 @@ export default {async fetch(req,env){
    return json({ok:true,freebies});
   }catch{return json({error:"Studio freebies unavailable"},503);}
  }
+ if(path==="/studio/inquiries/update"){
+  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+  if(req.method!=="POST")return json({error:"Method not allowed"},405);
+  if(env.ENABLE_STUDIO_AUTH!=="true")return json({error:"Studio unavailable"},503);
+  try{
+   const {authBase,queryDb,production}=appAuthRuntime(env);
+   if(env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER!==new URL(authBase).origin)return json({error:"Studio unavailable"},503);
+   const id=await validateJwt(req,env,production);
+   if(!id)return json({error:"Unauthorized"},401);
+   const rows=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
+   if(rows.length!==1)return json({error:"Forbidden"},403);
+   if(production)return json({error:"Overview staging only"},503);
+   const raw=await req.text();if(raw.length>24000)return json({error:"Request too large"},413);
+   let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid request"},400);}
+   if(typeof body?.id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.id)||!["new","contacted","in_progress","resolved"].includes(body.status)||typeof body.admin_notes!=="string"||body.admin_notes.length>4000)return json({error:"Invalid inquiry update"},400);
+   const updated=await queryDb("UPDATE public.slg_inquiries SET status=$2,admin_notes=$3,updated_at=now() WHERE id::text=$1 RETURNING id,status,admin_notes,updated_at",[body.id.toLowerCase(),body.status,body.admin_notes]);
+   return updated.length===1?json({ok:true,inquiry:updated[0]}):json({error:"Inquiry not found"},404);
+  }catch{return json({error:"Studio inquiry update unavailable"},503);}
+ }
  if(path==="/studio/inquiries"){
   if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
