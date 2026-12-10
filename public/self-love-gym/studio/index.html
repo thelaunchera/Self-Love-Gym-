@@ -701,13 +701,13 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <script type="module">
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/+esm';
 const URL="https://atrkarecooxkzmpkxrdu.supabase.co";
-const STUDIO_NEON_AUTH="https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
-const STUDIO_NEON_WORKER="https://slg-api-oauth-staging.thelaunchera.workers.dev";
-const STUDIO_NEON_PREVIEW=new URLSearchParams(location.search).get("neon_preview")==="1";
-const STUDIO_NEON_SESSION_NOTICE="Neon Auth Studio staging preview · no production changes.";
+const STUDIO_STAGING=location.pathname.startsWith("/studio-preview/");
+const STUDIO_NEON_AUTH=STUDIO_STAGING?"https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth":"https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
+const STUDIO_NEON_WORKER=STUDIO_STAGING?"https://slg-api-oauth-staging.thelaunchera.workers.dev":"https://slg-api.thelaunchera.workers.dev";
+const STUDIO_NEON_ENABLED=true;
 let studioNeonSession=null,studioNeonJwt=null,studioNeonEmail="";
 const KEY="sb_publishable_1gFrwfVfMlw1JkA1DRGb6g_eSLokc7H";
-const client=STUDIO_NEON_PREVIEW?null:createClient(URL,KEY,{auth:{storageKey:"slg-studio-owner-v1",persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
+const client=STUDIO_NEON_ENABLED?null:createClient(URL,KEY,{auth:{storageKey:"slg-studio-owner-v1",persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
 const $=id=>document.getElementById(id);
 let rows=[],selected=null,currentPage="overview",loading=false,ownerReady=false,activeUser=null;
 let studioLang=(()=>{try{const saved=localStorage.getItem("slg-studio-language");return (saved===null?localStorage.getItem("slg-site-lang"):saved)==="es"?"es":"en"}catch{return "en"}})();
@@ -852,7 +852,7 @@ let editorialCache=null,editorialAt=0,editorialRun=0;
 async function loadEditorial(force=false){
  if(!ownerReady)return;const run=++editorialRun,user=activeUser?.id,es=studioLang==="es",status=$("editorial-status"),list=$("editorial-list");
  $("editorial-heading").textContent=es?"Calendario editorial":"Editorial calendar";$("editorial-note").textContent=es?"Fechas editoriales propuestas; no confirman publicación.":"Editorial dates are proposals, not publication confirmation."; $("editorial-filter-label").textContent=es?"Filtrar":"Filter";["Todos","Con fecha","Sin fecha"].forEach((v,i)=>$("editorial-filter").options[i].textContent=es?v:["All","Dated","Undated"][i]);
- if(force||!editorialCache||Date.now()-editorialAt>300000){status.textContent=es?"Actualizando…":"Loading…";let data,error;try{({data,error}=STUDIO_NEON_PREVIEW?{data:(await studioNeonCall("/studio/editorial")).editorial,error:null}:await client.from("slg_editorial_snapshot").select("posts,refreshed_at").eq("id",1).maybeSingle());if(!Array.isArray(data?.posts))throw Error("Invalid editorial snapshot");}catch(e){error=e;}if(run!==editorialRun||!ownerReady||activeUser?.id!==user)return;if(error||!data){list.replaceChildren();status.textContent=es?"Calendario no disponible.":"Calendar unavailable.";return}editorialCache=data;editorialAt=Date.now()}
+ if(force||!editorialCache||Date.now()-editorialAt>300000){status.textContent=es?"Actualizando…":"Loading…";let data,error;try{({data,error}=STUDIO_NEON_ENABLED?{data:(await studioNeonCall("/studio/editorial")).editorial,error:null}:await client.from("slg_editorial_snapshot").select("posts,refreshed_at").eq("id",1).maybeSingle());if(!Array.isArray(data?.posts))throw Error("Invalid editorial snapshot");}catch(e){error=e;}if(run!==editorialRun||!ownerReady||activeUser?.id!==user)return;if(error||!data){list.replaceChildren();status.textContent=es?"Calendario no disponible.":"Calendar unavailable.";return}editorialCache=data;editorialAt=Date.now()}
  if(currentPage!=="editorial")return;const filter=$("editorial-filter").value,posts=editorialCache.posts.filter(p=>filter==="all"||(filter==="dated"?!!p.date:!p.date)).sort((a,b)=>(a.date||"9999").localeCompare(b.date||"9999"));list.replaceChildren();status.textContent=posts.length+" · "+(es?"Actualizado: ":"Updated: ")+formatDate(editorialCache.refreshed_at);
  for(const p of posts){const item=make("details","panel"),summary=make("summary","", (p.date|| (es?"Sin fecha":"Undated"))+" · "+p.title);item.append(summary,make("p","mini-note",p.format+" · "+p.status));for(const [label,value] of [["Caption",p.caption],["CTA",p.cta],[es?"Tema":"Pillar",p.pillar]])if(value){item.append(make("strong","",label));const t=make("p","",String(value));t.style.whiteSpace="pre-wrap";t.style.overflowWrap="anywhere";item.append(t)}for(const [label,url] of [["Notion ↗",p.url],[es?"Material ↗":"Asset ↗",p.asset]])if(typeof url==="string"&&/^https:\/\//i.test(url)){const a=make("a","",label);a.href=url;a.target="_blank";a.rel="noopener noreferrer";item.append(a,make("span","","  "))}list.append(item)}
 }
@@ -931,7 +931,7 @@ function renderDetail(){
    save.disabled=true;notice.textContent="Saving…";
    try{
      const changes={status:pick.value,admin_notes:notes.value.trim().slice(0,4000),updated_at:new Date().toISOString()};
-     const {data,error}=STUDIO_NEON_PREVIEW?{data:(await studioNeonCall("/studio/inquiries/update",{id:row.id,status:changes.status,admin_notes:changes.admin_notes})).inquiry,error:null}:await client.from("slg_inquiries").update(changes).eq("id",row.id).select("id,status,admin_notes,updated_at").single();
+     const {data,error}=STUDIO_NEON_ENABLED?{data:(await studioNeonCall("/studio/inquiries/update",{id:row.id,status:changes.status,admin_notes:changes.admin_notes})).inquiry,error:null}:await client.from("slg_inquiries").update(changes).eq("id",row.id).select("id,status,admin_notes,updated_at").single();
      if(error||!data)throw new Error("Could not save the follow-up.");
      Object.assign(row,data);notice.textContent="Saved to your private Studio.";renderList();
    }catch(e){notice.textContent=e.message||"Save unavailable";}finally{save.disabled=false}
@@ -949,7 +949,7 @@ function renderDetail(){
    attempt.busy=true;sendReply.disabled=sendFollowUp.disabled=true;notice.textContent=studioLang==="es"?"Enviando…":"Sending…";
    try{
      const payload={inquiry_id:row.id,mode,subject,message:text,request_id:attempt.id};
-     const {data,error}=STUDIO_NEON_PREVIEW?{data:await studioNeonCall("/studio/email",payload),error:null}:await client.functions.invoke("slg-studio-email",{body:payload});
+     const {data,error}=STUDIO_NEON_ENABLED?{data:await studioNeonCall("/studio/email",payload),error:null}:await client.functions.invoke("slg-studio-email",{body:payload});
      if(error)throw error;if(!data?.ok||!data?.email_id)throw new Error("Email acceptance was not confirmed.");
      clearStudioEmailAttempt(row.id);
      replyText.value="";
@@ -962,9 +962,9 @@ function renderDetail(){
  const sendReply=make("button","btn pink","Send reply");sendReply.type="button";sendReply.addEventListener("click",()=>sendEmail("reply"));
  const sendFollowUp=make("button","btn ghost","Send follow-up");sendFollowUp.type="button";sendFollowUp.addEventListener("click",()=>sendEmail("follow_up"));
  const followFlag=make("button","btn ghost",row.follow_up_at?"Follow-up selected":"Flag for follow-up");followFlag.type="button";
- followFlag.addEventListener("click",async()=>{followFlag.disabled=true;try{const {error}=STUDIO_NEON_PREVIEW?{error:!(await studioNeonCall("/studio/inquiries/update",{id:row.id,status:"in_progress",admin_notes:row.admin_notes??"",follow_up_at:new Date().toISOString()})).inquiry}:await client.from("slg_inquiries").update({status:"in_progress",follow_up_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",row.id);if(error)throw error;notice.textContent="Inquiry added to your follow-up list.";await refresh()}catch(e){notice.textContent=e.message||"Could not flag inquiry."}finally{followFlag.disabled=false}});
+ followFlag.addEventListener("click",async()=>{followFlag.disabled=true;try{const {error}=STUDIO_NEON_ENABLED?{error:!(await studioNeonCall("/studio/inquiries/update",{id:row.id,status:"in_progress",admin_notes:row.admin_notes??"",follow_up_at:new Date().toISOString()})).inquiry}:await client.from("slg_inquiries").update({status:"in_progress",follow_up_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",row.id);if(error)throw error;notice.textContent="Inquiry added to your follow-up list.";await refresh()}catch(e){notice.textContent=e.message||"Could not flag inquiry."}finally{followFlag.disabled=false}});
  const remove=make("button","btn ghost","Delete inquiry");remove.type="button";
- remove.addEventListener("click",async()=>{if(STUDIO_NEON_PREVIEW){notice.textContent="Deletion unavailable in Neon staging.";return;}if(!confirm(studioLang==="es"?"¿Eliminar esta consulta de forma permanente?":"Delete this inquiry permanently?"))return;remove.disabled=true;try{const {error}=await client.from("slg_inquiries").delete().eq("id",row.id);if(error)throw error;selected=null;notice.textContent="Inquiry deleted.";await refresh()}catch(e){notice.textContent=e.message||"Could not delete inquiry."}finally{remove.disabled=false}});
+ remove.addEventListener("click",async()=>{if(STUDIO_NEON_ENABLED){notice.textContent="Deletion pending migration.";return;}if(!confirm(studioLang==="es"?"¿Eliminar esta consulta de forma permanente?":"Delete this inquiry permanently?"))return;remove.disabled=true;try{const {error}=await client.from("slg_inquiries").delete().eq("id",row.id);if(error)throw error;selected=null;notice.textContent="Inquiry deleted.";await refresh()}catch(e){notice.textContent=e.message||"Could not delete inquiry."}finally{remove.disabled=false}});
  action.append(statusLabel,save);
  const emailActions=make("div","action-row");emailActions.append(sendReply,sendFollowUp,followFlag,remove);
  target.append(type,title,meta,message,links,replyBox,emailActions,notesLabel,action,notice);
@@ -972,7 +972,7 @@ function renderDetail(){
 async function refresh(){
  if(!ownerReady||loading)return;setBusy(true);setError("workspace-alert","");
  try{
-   const {data,error}=STUDIO_NEON_PREVIEW?{data:(await studioNeonCall("/studio/inquiries")).inquiries,error:null}:await client.from("slg_inquiries").select("id,full_name,email,phone,topic,message,locale,source,status,admin_notes,ack_status,follow_up_at,last_response_at,created_at,updated_at").order("created_at",{ascending:false}).limit(500);
+   const {data,error}=STUDIO_NEON_ENABLED?{data:(await studioNeonCall("/studio/inquiries")).inquiries,error:null}:await client.from("slg_inquiries").select("id,full_name,email,phone,topic,message,locale,source,status,admin_notes,ack_status,follow_up_at,last_response_at,created_at,updated_at").order("created_at",{ascending:false}).limit(500);
    if(error)throw error;
    rows=data||[];if(selected&&!rows.some(r=>r.id===selected))selected=null;
    renderList();renderDetail();
@@ -980,7 +980,7 @@ async function refresh(){
    if(currentPage==="payments")await loadCoachPayments();
    if(currentPage==="analytics")await loadAnalytics();
    if(currentPage==="freebies")await loadFreebies();
-   if(STUDIO_NEON_PREVIEW||currentPage==="notifications")await loadNotifications();
+   if(STUDIO_NEON_ENABLED||currentPage==="notifications")await loadNotifications();
    $("current-date").textContent="Updated "+new Intl.DateTimeFormat(studioLang==="es"?"es-419":"en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"}).format(new Date());
  }catch(e){setError("workspace-alert","Could not load inquiries. "+(e.message||"Please try refreshing."))}
  finally{setBusy(false)}
@@ -988,7 +988,8 @@ async function refresh(){
 
 let studioPushBusy=false;
 async function studioPush(action,status){
- if(STUDIO_NEON_PREVIEW){
+ if(!STUDIO_STAGING){status.textContent=studioLang==="es"?"Push pendiente de certificación en producción.":"Push pending production certification.";return;}
+ if(STUDIO_NEON_ENABLED){
   if(studioPushBusy)return;
   studioPushBusy=true;
   try{
@@ -1060,7 +1061,7 @@ async function studioPush(action,status){
 }
 
 async function runPushDiagnostic(btn,status){
- if(STUDIO_NEON_PREVIEW){
+ if(STUDIO_NEON_ENABLED){
   btn.disabled=true;
   try{
    const result=await studioNeonCall("/studio/push",{action:"status"});
@@ -1081,25 +1082,26 @@ for(const [id,action] of [["push-enable","enable"],["push-test","test"],["push-d
 // Reuse the verified Neon Auth staging flow; never store, print or send a JWT elsewhere.
 async function neonAuthRequest(path,body){
  const response=await fetch(STUDIO_NEON_AUTH+path,{method:body?"POST":"GET",credentials:"include",cache:"no-store",redirect:"error",headers:body?{"Content-Type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});
- const data=await response.json().catch(()=>({}));
+ const data=await response.json().catch(()=>undefined);
  if(!response.ok){const error=Error(data?.message||data?.error||"Neon Auth HTTP "+response.status);error.sessionMissing=path==="/get-session"&&response.status===401;throw error;}
  return {data,response};
 }
 async function getVerifiedNeonSession(){
  const {data,response}=await neonAuthRequest("/get-session");
  const jwt=response.headers.get("set-auth-jwt");
- if(!data?.user&&!data?.session){const error=Error("No active Neon session.");error.sessionMissing=true;throw error;}
- if(!data?.user?.id||data.user.emailVerified!==true||!data.session?.expiresAt||!jwt)throw Error("Neon session could not be verified. Retry before requesting a code.");
+ if(data===null||(data?.user===null&&data?.session===null)){const error=Error("No active Neon session.");error.sessionMissing=true;throw error;}
+ if(!data?.user?.id||data.user.emailVerified!==true||data.session?.userId!==data.user.id||!Number.isFinite(Date.parse(data.session?.expiresAt))||Date.parse(data.session.expiresAt)<=Date.now()||!jwt)throw Error("Neon session could not be verified. Retry before requesting a code.");
  const {checkJwtLocally}=await import("/auth-staging/jwt-verifier.js");
- await checkJwtLocally(jwt,data.user.id,STUDIO_NEON_AUTH);
+ const checked=await checkJwtLocally(jwt,data.user.id,STUDIO_NEON_AUTH);
+ if(!checked.audience.split(", ").includes(new globalThis.URL(STUDIO_NEON_AUTH).origin))throw Error("Neon session audience could not be verified.");
  return {user:data.user,jwt};
 }
 async function studioNeonCall(route,body={}){
  if(!studioNeonJwt||!studioNeonSession)throw Error("Please log back in.");
  let response=await fetch(STUDIO_NEON_WORKER+route,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json","Authorization":"Bearer "+studioNeonJwt},body:JSON.stringify(body)});
- if(response.status===401){try{await refreshStudioNeonSession();response=await fetch(STUDIO_NEON_WORKER+route,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json","Authorization":"Bearer "+studioNeonJwt},body:JSON.stringify(body)})}catch{await studioNeonReauth();throw Error("Neon session expired. Log back in.")}}
+ if(response.status===401){try{await refreshStudioNeonSession();response=await fetch(STUDIO_NEON_WORKER+route,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json","Authorization":"Bearer "+studioNeonJwt},body:JSON.stringify(body)})}catch(error){if(error.sessionMissing)await studioNeonReauth();throw error;}}
  const result=await response.json().catch(()=>({}));
- if(response.status===401){await studioNeonReauth();throw Error("Neon session expired. Log back in.");}
+ if(response.status===401){throw Error("Studio session authorization unavailable. Retry before requesting another code.");}
  if(response.status===403){await studioNeonReauth();throw Error("Studio administrator access not verified for this account.");}
  if(!response.ok||!result?.ok)throw Error(result?.error||"Studio API unavailable (HTTP "+response.status+").");
  return result;
@@ -1112,18 +1114,18 @@ async function verifyNeonOwner(){
   if(!authorized?.ownerId||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(authorized.ownerId)))throw Error("Studio administrator access not verified.");
   activeUser={id:String(authorized.ownerId),email:session.user.email||""};ownerReady=true;
   try{localStorage.setItem("slgAnalyticsOptOut","1")}catch{}
-  $("push-diagnostic").hidden=false;$("push-diagnostic-status").textContent=studioLang==="es"?"Registro de dispositivos en Neon (ensayo). Envío push desactivado.":"Neon device registration (staging). Push sending disabled.";
+  $("push-diagnostic").hidden=false;$("push-diagnostic-status").textContent=STUDIO_STAGING?"Neon staging · push registration":"Push · pending production certification";
   $("signin").hidden=true;$("app").hidden=false;$("admin-email").textContent=activeUser.email;
   $("current-date").textContent=new Intl.DateTimeFormat("en-US",{month:"long",day:"numeric",timeZone:"America/New_York"}).format(new Date());
   $("studio-neon-mode")?.remove();
-  const banner=make("p","mini-note",studioLang==="es"?"Neon · entorno de ensayo. Pagos, analíticas y correos no disponibles; prueba push individual disponible.":"Neon staging. Payments, analytics and email unavailable; individual push test available.");
+  const banner=make("p","mini-note",STUDIO_STAGING?(studioLang==="es"?"Neon · entorno de ensayo.":"Neon staging."):(studioLang==="es"?"Neon · administración de producción. Correos, push, estadísticas y edición de precios pendientes de migración.":"Neon · production administration. Email, push, analytics and price editing pending migration."));
   banner.id="studio-neon-mode";banner.setAttribute("role","status");$("workspace-alert").before(banner);
   studioTrail=[];setPage(recoverStudioPage(),true);await refresh();return true;
  }catch(error){studioNeonJwt=null;studioNeonSession=null;ownerReady=false;activeUser=null;$("app").hidden=true;$("signin").hidden=false;throw error}
 }
 let studioNeonRenewal=null;
 async function refreshStudioNeonSession(){
- if(!STUDIO_NEON_PREVIEW||!studioNeonSession)throw Error("Log back in.");
+ if(!STUDIO_NEON_ENABLED||!studioNeonSession)throw Error("Log back in.");
  if(studioNeonRenewal)return studioNeonRenewal;
  const previous=studioNeonSession;
  const pending=(async()=>{
@@ -1157,7 +1159,6 @@ $("login-form").addEventListener("submit",async e=>{
  e.preventDefault();setError("login-error","");$("login-submit").disabled=true;
  const email=$("login-email").value.trim().toLowerCase();
  try{
-  if(!STUDIO_NEON_PREVIEW)throw Error(studioLang==="es"?"Este acceso Neon está reservado para un ensayo aislado.":"This Neon sign-in is reserved for isolated staging.");
   if($("studio-otp-step").hidden){
    try{await verifyNeonOwner();return;}catch(error){if(!error.sessionMissing)throw error;}
    studioNeonEmail=email;
@@ -1175,7 +1176,7 @@ $("login-form").addEventListener("submit",async e=>{
  finally{$("login-submit").disabled=false;$("login-otp").value="";}
 });
 $("login-back").addEventListener("click",()=>{studioNeonOtpStep(false);setError("login-error","");$("login-email").focus()});
-async function signOut(){if(STUDIO_NEON_PREVIEW){try{await neonAuthRequest("/sign-out",{})}catch(e){setError("workspace-alert",studioLang==="es"?"No se confirmó el cierre de sesión. Inténtalo de nuevo.":"Sign-out was not confirmed. Try again.");return;}}try{localStorage.removeItem(studioResumeKey())}catch{}studioNeonSession=null;studioNeonJwt=null;if(!STUDIO_NEON_PREVIEW)await client.auth.signOut();$("studio-neon-mode")?.remove();studioNeonOtpStep(false);ownerReady=false;studioTrail=[];editorialCache=null;editorialAt=0;editorialRun++;$("editorial-list").replaceChildren();rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
+async function signOut(){if(STUDIO_NEON_ENABLED){try{await neonAuthRequest("/sign-out",{})}catch(e){setError("workspace-alert",studioLang==="es"?"No se confirmó el cierre de sesión. Inténtalo de nuevo.":"Sign-out was not confirmed. Try again.");return;}}try{localStorage.removeItem(studioResumeKey())}catch{}studioNeonSession=null;studioNeonJwt=null;if(!STUDIO_NEON_ENABLED)await client.auth.signOut();$("studio-neon-mode")?.remove();studioNeonOtpStep(false);ownerReady=false;studioTrail=[];editorialCache=null;editorialAt=0;editorialRun++;$("editorial-list").replaceChildren();rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
 $("signout").addEventListener("click",signOut);$("mobile-logout").addEventListener("click",signOut);
 $("refresh").addEventListener("click",refresh);$("view-all").addEventListener("click",()=>setPage("inquiries"));
 $("filter-search").addEventListener("input",renderList);$("filter-status").addEventListener("change",renderList);
@@ -1193,7 +1194,7 @@ const safeText=(tag,cls,txt)=>make(tag,cls,txt);
 let analyticsDays=30;
 const tr=(en,es)=>studioLang==="es"?es:en;
 function renderAnalyticsOwnerFilter(){
- if(STUDIO_NEON_PREVIEW)return;
+ if(STUDIO_NEON_ENABLED)return;
  const target=$("analytics-owner-filter");if(!target)return;target.replaceChildren();
  let excluded=false;try{excluded=localStorage.getItem("slgAnalyticsOptOut")==="1"}catch{}
  const note=make("p","mini-note",excluded?tr("This device is excluded from public traffic counts.","Este dispositivo está excluido de las estadísticas del sitio público.") :tr("Your visits from this device may be included in public traffic counts.","Las visitas desde este dispositivo podrían incluirse en las estadísticas del sitio público."));
@@ -1219,7 +1220,7 @@ function analyticsRows(id,items,labelKey,valueKey,formatLabel){
  for(const item of items){const row=make("div","analytics-row");const label=formatLabel?formatLabel(item[labelKey]):String(item[labelKey]||"—");row.append(make("span","",label),make("strong","",Number(item[valueKey]||0).toLocaleString(studioLang==="es"?"es-419":"en-US")));target.append(row)}
 }
 async function loadAnalytics(){
- if(STUDIO_NEON_PREVIEW){$("analytics-updated").textContent=tr("Analytics unavailable in Neon staging.","Estadísticas no disponibles en Neon ensayo.");$("analytics-summary").replaceChildren();$("analytics-owner-filter").replaceChildren();return;}
+ if(STUDIO_NEON_ENABLED){$("analytics-updated").textContent=tr("Analytics migration pending.","Migración de estadísticas pendiente.");$("analytics-summary").replaceChildren();$("analytics-owner-filter").replaceChildren();return;}
  $("analytics-updated").textContent=tr("Loading live data…","Cargando datos…");
  try{
   const {data,error}=await client.rpc("slg_studio_analytics",{p_days:analyticsDays});
@@ -1291,7 +1292,7 @@ function renderFreebies(){
  for(const r of rows){const item=make("div","inquiry");const avatar=make("span","avatar",(r.full_name||r.email||"?").slice(0,1).toUpperCase());const wrap=make("span","");wrap.append(make("strong","",r.full_name||r.email),make("span","sub",({free_workout_app:"Workout",better_eating:"Better Eating",pink_sticker_collection:"Pink Stickers"}[r.freebie_key]||r.freebie_key||"—")+" · "+r.email),make("span","under"));const under=wrap.lastChild;under.append(make("time","",formatDate(r.created_at)));const tag=make("span","tag",r.delivery_status);tag.dataset.status=r.delivery_status==="sent"?"resolved":r.delivery_status==="pending"?"contacted":"in_progress";under.append(tag);item.append(avatar,wrap);target.append(item)}
 }
 async function loadFreebies(){
- try{const {data,error}=STUDIO_NEON_PREVIEW?{data:(await studioNeonCall("/studio/freebies")).freebies,error:null}:await client.from("slg_freebie_orders").select("id,email,full_name,locale,freebie_key,delivery_status,created_at,delivered_at").order("created_at",{ascending:false}).limit(500);if(error)throw error;freebieRows=data||[];
+ try{const {data,error}=STUDIO_NEON_ENABLED?{data:(await studioNeonCall("/studio/freebies")).freebies,error:null}:await client.from("slg_freebie_orders").select("id,email,full_name,locale,freebie_key,delivery_status,created_at,delivered_at").order("created_at",{ascending:false}).limit(500);if(error)throw error;freebieRows=data||[];
   const sent=freebieRows.filter(r=>r.delivery_status==="sent").length,pending=freebieRows.length-sent;
   $("freebie-total").textContent=freebieRows.length;$("freebie-sent").textContent=sent;$("freebie-pending").textContent=pending;$("freebie-rate").textContent=freebieRows.length?Math.round(sent/freebieRows.length*100)+"%":"—";renderFreebies();
  }catch(e){$("freebie-list").textContent="Could not load freebie requests. "+(e.message||"")}
@@ -1299,14 +1300,14 @@ async function loadFreebies(){
 let studioNotificationsPending=false;
 async function loadNotifications(){
  if(!ownerReady||studioNotificationsPending)return;studioNotificationsPending=true;
- try{const {data,error}=STUDIO_NEON_PREVIEW?{data:(await studioNeonCall("/studio/notifications")).notifications,error:null}:await client.from("slg_studio_notifications").select("id,kind,title,body,read_at,created_at").order("created_at",{ascending:false}).limit(100);if(error)throw error;notificationRows=data||[];
+ try{const {data,error}=STUDIO_NEON_ENABLED?{data:(await studioNeonCall("/studio/notifications")).notifications,error:null}:await client.from("slg_studio_notifications").select("id,kind,title,body,read_at,created_at").order("created_at",{ascending:false}).limit(100);if(error)throw error;notificationRows=data||[];
   const unread=notificationRows.filter(n=>!n.read_at).length;$("notification-unread").hidden=!unread;$("notification-unread").textContent=unread;
   const target=$("notifications-list");target.replaceChildren();if(!notificationRows.length){showEmpty(target,"You are all caught up.");return}
-  for(const n of notificationRows){const item=make("div","inquiry");const avatar=make("span","avatar",n.kind==="freebie_order"?"✦":n.kind==="delivery_failed"?"!":"•");const wrap=make("span","");wrap.append(make("strong","",n.title),make("span","sub",n.body),make("span","under",formatDate(n.created_at)+(n.read_at?" · Read":" · New")));item.append(avatar,wrap);if(!n.read_at){item.style.background="#fff3f7";item.addEventListener("click",async()=>{if(item.dataset.busy)return;item.dataset.busy="1";try{if(STUDIO_NEON_PREVIEW){await studioNeonCall("/studio/notifications/read",{id:String(n.id)})}else{const {error}=await client.from("slg_studio_notifications").update({read_at:new Date().toISOString()}).eq("id",n.id);if(error)throw error}await loadNotifications()}catch{setError("workspace-alert",studioLang==="es"?"No se pudo marcar como leída.":"Could not mark as read.")}finally{delete item.dataset.busy}})}target.append(item)}
+  for(const n of notificationRows){const item=make("div","inquiry");const avatar=make("span","avatar",n.kind==="freebie_order"?"✦":n.kind==="delivery_failed"?"!":"•");const wrap=make("span","");wrap.append(make("strong","",n.title),make("span","sub",n.body),make("span","under",formatDate(n.created_at)+(n.read_at?" · Read":" · New")));item.append(avatar,wrap);if(!n.read_at){item.style.background="#fff3f7";item.addEventListener("click",async()=>{if(item.dataset.busy)return;item.dataset.busy="1";try{if(STUDIO_NEON_ENABLED){await studioNeonCall("/studio/notifications/read",{id:String(n.id)})}else{const {error}=await client.from("slg_studio_notifications").update({read_at:new Date().toISOString()}).eq("id",n.id);if(error)throw error}await loadNotifications()}catch{setError("workspace-alert",studioLang==="es"?"No se pudo marcar como leída.":"Could not mark as read.")}finally{delete item.dataset.busy}})}target.append(item)}
  }catch(e){$("notifications-list").textContent="Could not load notifications. "+(e.message||"")}finally{studioNotificationsPending=false}
 }
 $("freebie-search").addEventListener("input",renderFreebies);$("freebie-status").addEventListener("change",renderFreebies);$("freebie-product").addEventListener("change",renderFreebies);
-$("mark-notifications-read").addEventListener("click",async()=>{const unread=notificationRows.filter(n=>!n.read_at).map(n=>n.id);if(unread.length){const button=$("mark-notifications-read");if(button.disabled)return;button.disabled=true;try{if(STUDIO_NEON_PREVIEW){for(const id of unread)await studioNeonCall("/studio/notifications/read",{id:String(id)})}else{const {error}=await client.from("slg_studio_notifications").update({read_at:new Date().toISOString()}).in("id",unread);if(error)throw error}}catch{setError("workspace-alert",studioLang==="es"?"No se completó el marcado de notificaciones.":"Could not complete marking notifications.")}finally{await loadNotifications();button.disabled=false}}});
+$("mark-notifications-read").addEventListener("click",async()=>{const unread=notificationRows.filter(n=>!n.read_at).map(n=>n.id);if(unread.length){const button=$("mark-notifications-read");if(button.disabled)return;button.disabled=true;try{if(STUDIO_NEON_ENABLED){for(const id of unread)await studioNeonCall("/studio/notifications/read",{id:String(id)})}else{const {error}=await client.from("slg_studio_notifications").update({read_at:new Date().toISOString()}).in("id",unread);if(error)throw error}}catch{setError("workspace-alert",studioLang==="es"?"No se completó el marcado de notificaciones.":"Could not complete marking notifications.")}finally{await loadNotifications();button.disabled=false}}});
 
 // Mobile drawer behavior mirrors Pop & Peel Studio: open, dismiss, lock scroll, and restore focus.
 const studioLayout=document.querySelector("#app .layout");
@@ -1335,7 +1336,7 @@ if(window.matchMedia("(max-width: 750px)").matches){studioSidebar?.setAttribute(
 window.addEventListener("focus",()=>{if(ownerReady)refresh()});
 setInterval(()=>{if(ownerReady&&document.visibilityState==="visible")refresh()},45000);
 if(innerWidth<=750)$("mobile-logout").style.display="inline-flex";
-try{if(STUDIO_NEON_PREVIEW){setError("login-error",studioLang==="es"?"Acceso Neon de ensayo. Verificando sesión existente…":"Neon staging preview. Checking existing session…");try{await verifyNeonOwner();setError("login-error","")}catch(err){setError("login-error",err.message||"Log back in with a new code.")}}else{setError("login-error",studioLang==="es"?"Inicio de sesión Neon disponible solo en ensayo.":"Neon login is staging-only.")}}catch(e){setError("login-error",e.message||"Please sign in.")}
+try{if(STUDIO_NEON_ENABLED){setError("login-error",studioLang==="es"?"Verificando sesión existente…":"Checking existing session…");try{await verifyNeonOwner();setError("login-error","")}catch(err){setError("login-error",err.message||"Log back in with a new code.")}}else{setError("login-error",studioLang==="es"?"Inicio de sesión Neon disponible solo en ensayo.":"Neon login is staging-only.")}}catch(e){setError("login-error",e.message||"Please sign in.")}
 
 
 Object.assign(studioDictionary,{
@@ -1360,7 +1361,7 @@ function betterEatingStatus(mode){
  return mode==="paid"?(studioLang==="es"?"BORRADOR DE PRECIO · CHECKOUT DESACTIVADO":"PAID PRICE DRAFT · CHECKOUT OFF"):(studioLang==="es"?"GRATIS · ACTIVO":"FREE · LIVE");
 }
 async function loadCoachPayments(){
- if(!ownerReady)return;if(STUDIO_NEON_PREVIEW){$("stripe-studio-status").textContent="Stripe monitoring disabled in Neon staging.";return;}
+ if(!ownerReady)return;if(STUDIO_NEON_ENABLED){$("stripe-studio-status").textContent="Stripe monitoring pending migration.";return;}
  const status=$("stripe-studio-status");status.textContent=studioLang==="es"?"Cargando pagos de coaches…":"Loading coach payments…";
  try{
   const {data,error}=await client.functions.invoke("slg-studio-billing",{body:{action:"get_coach_payments"}});
@@ -1387,7 +1388,7 @@ async function loadCoachPayments(){
 }
 $("refresh-coach-payments").addEventListener("click",loadCoachPayments);
 async function slgCoachBillingAction(payload){
- if(STUDIO_NEON_PREVIEW)throw Error("Stripe mutations unavailable in Neon staging.");
+ if(STUDIO_NEON_ENABLED)throw Error("Stripe mutations unavailable in Neon Studio.");
  const {data:{session}}=await client.auth.getSession();
  if(!session?.access_token)throw new Error(studioLang==="es"?"Inicia sesión de nuevo para administrar la facturación de Coach Desk.":"Sign in again to manage Coach Desk billing.");
  const response=await fetch("https://atrkarecooxkzmpkxrdu.supabase.co/functions/v1/slg-studio-billing",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token},body:JSON.stringify(payload)});
@@ -1405,8 +1406,8 @@ async function loadCommercialFinance(){
  $("commercial-finance-refresh").textContent=es?"Actualizar":"Refresh";
  $("commercial-finance-note").textContent=es?"Facturas registradas en USD y reembolsos atribuidos. Antes de comisiones de Stripe y otros gastos.":"Recorded USD invoices and attributed refunds only. Before Stripe fees and other expenses.";
  const status=$("commercial-finance-status");
- if(!ownerReady||!STUDIO_NEON_PREVIEW){status.textContent=es?"Disponible al conectar el acceso Neon.":"Available with Neon sign-in.";return;}
- status.textContent=es?"Cargando datos de ensayo…":"Loading rehearsal data…";
+ if(!ownerReady||!STUDIO_NEON_ENABLED){status.textContent=es?"Disponible al conectar el acceso Neon.":"Available with Neon sign-in.";return;}
+ status.textContent=es?"Cargando registros Neon…":"Loading Neon records…";
  try{
   const {summary}=await studioNeonCall("/studio/commercial-finance");
   if(run!==commercialFinanceRun||!ownerReady||activeUser?.id!==user)return;
@@ -1414,7 +1415,7 @@ async function loadCommercialFinance(){
   const money=v=>new Intl.NumberFormat(es?"es-US":"en-US",{style:"currency",currency:"USD"}).format(Number(v)/100);
   for(const [id,key] of [["gross","grossCents"],["refund","refundCents"],["net","netCents"]])$("commercial-"+id).textContent=money(summary[key]);
   for(const [id,key] of [["active","activeSubscriptions"],["invoices","paidInvoices"],["pending","pendingAttribution"]])$("commercial-"+id).textContent=String(summary[key]);
-  status.textContent=es?"Datos de ensayo · Neon":"Rehearsal data · Neon";
+  status.textContent=STUDIO_STAGING?(es?"Datos de ensayo · Neon":"Rehearsal data · Neon"):(es?"Registros Neon · webhook comercial aún desactivado":"Neon records · commercial webhook still disabled");
  }catch{if(run===commercialFinanceRun&&ownerReady&&activeUser?.id===user)status.textContent=es?"Datos financieros no disponibles.":"Finance data unavailable.";}
 }
 $("commercial-finance-refresh").addEventListener("click",loadCommercialFinance);
@@ -1422,9 +1423,9 @@ async function loadCoachDeskPrice(){
  if(!ownerReady)return;
  const status=$("coach-desk-price-status"),input=$("coach-desk-price");
  if(!status||!input)return;
- status.textContent=STUDIO_NEON_PREVIEW?(studioLang==="es"?"Cargando precio de borrador…":"Loading draft price…"):(studioLang==="es"?"Cargando precio de Stripe…":"Loading Stripe price…");
+ status.textContent=STUDIO_NEON_ENABLED?(studioLang==="es"?"Cargando precio de borrador…":"Loading draft price…"):(studioLang==="es"?"Cargando precio de Stripe…":"Loading Stripe price…");
  try{
-  if(STUDIO_NEON_PREVIEW){const {product}=await studioNeonCall("/studio/products",{action:"read",productId:"self-love-gym-coach-desk"});const {draft}=await studioNeonCall("/studio/products",{action:"read_draft",productId:product.id});input.value=Number(draft?.price_usd??product.price_usd).toFixed(2);status.textContent=(studioLang==="es"?"Catálogo de ensayo: $":"Staging catalog: $")+Number(product.price_usd).toFixed(2)+" · "+(studioLang==="es"?"Solo borrador; no Stripe":"Draft only; no Stripe");$("coach-desk-price-save").textContent=studioLang==="es"?"Guardar borrador":"Save draft";return;}
+  if(STUDIO_NEON_ENABLED){const {product}=await studioNeonCall("/studio/products",{action:"read",productId:"self-love-gym-coach-desk"});const {draft}=STUDIO_STAGING?await studioNeonCall("/studio/products",{action:"read_draft",productId:product.id}):{draft:null};input.value=Number(draft?.price_usd??product.price_usd).toFixed(2);status.textContent=(studioLang==="es"?"Catálogo de ensayo: $":"Staging catalog: $")+Number(product.price_usd).toFixed(2)+" · "+(studioLang==="es"?"Solo borrador; no Stripe":"Draft only; no Stripe");$("coach-desk-price-save").textContent=studioLang==="es"?"Guardar borrador":"Save draft";$("coach-desk-price-save").disabled=!STUDIO_STAGING;input.disabled=!STUDIO_STAGING;if(!STUDIO_STAGING)status.textContent=(studioLang==="es"?"Catálogo Neon · solo lectura: $":"Neon catalog · read only: $")+input.value;return;}
   const out=await slgCoachBillingAction({action:"get_config"});
   if(!out.stripeReady)throw new Error("Live Stripe billing is not configured.");
   if(!out.activePrice)throw new Error("No active Coach Desk price was found.");
@@ -1433,11 +1434,12 @@ async function loadCoachDeskPrice(){
  }catch(err){status.textContent=(studioLang==="es"?"No se pudo cargar el precio de Coach Desk.":"Could not load Coach Desk price.")+" "+(err.message||"");}
 }
 $("coach-desk-price-save").addEventListener("click",async()=>{
+ if(!STUDIO_STAGING)return;
  const input=$("coach-desk-price"),status=$("coach-desk-price-status"),button=$("coach-desk-price-save"),amount=Number(input.value);
  if(!Number.isFinite(amount)||amount<0.5||amount>10000||Math.abs(amount*100-Math.round(amount*100))>0.000001){status.textContent=studioLang==="es"?"Introduce un precio mensual entre $0.50 y $10,000.":"Enter a monthly price between $0.50 and $10,000.";return;}
- button.disabled=true;status.textContent=STUDIO_NEON_PREVIEW?(studioLang==="es"?"Guardando borrador en Neon…":"Saving draft in Neon…"):(studioLang==="es"?"Sincronizando el nuevo precio con Stripe…":"Syncing new price with Stripe…");
+ button.disabled=true;status.textContent=STUDIO_NEON_ENABLED?(studioLang==="es"?"Guardando borrador en Neon…":"Saving draft in Neon…"):(studioLang==="es"?"Sincronizando el nuevo precio con Stripe…":"Syncing new price with Stripe…");
  try{
-  if(STUDIO_NEON_PREVIEW){const {draft}=await studioNeonCall("/studio/products",{action:"save_draft",productId:"self-love-gym-coach-desk",priceCents:Math.round(amount*100),accessMode:"paid"});input.value=Number(draft.price_usd).toFixed(2);status.textContent=studioLang==="es"?"Borrador guardado; Stripe intacto.":"Draft saved; Stripe unchanged.";return;}
+  if(STUDIO_NEON_ENABLED){const {draft}=await studioNeonCall("/studio/products",{action:"save_draft",productId:"self-love-gym-coach-desk",priceCents:Math.round(amount*100),accessMode:"paid"});input.value=Number(draft.price_usd).toFixed(2);status.textContent=studioLang==="es"?"Borrador guardado; Stripe intacto.":"Draft saved; Stripe unchanged.";return;}
   const out=await slgCoachBillingAction({action:"update_price",amountCents:Math.round(amount*100)});
   input.value=(Number(out.activePrice?.amount??Math.round(amount*100))/100).toFixed(2);
   status.textContent=(studioLang==="es"?"Precio activo en Stripe · $":"Stripe price active · $")+input.value+(studioLang==="es"?"/mes":"/month");
@@ -1448,7 +1450,7 @@ async function loadBetterEatingSettings(){
  if(!ownerReady)return;
  const status=$("be-settings-status");status.textContent=studioLang==="es"?"Cargando configuración…":"Loading settings…";
  try{
-  if(STUDIO_NEON_PREVIEW){const {product}=await studioNeonCall("/studio/products",{action:"read",productId:"better-eating"});const {draft}=await studioNeonCall("/studio/products",{action:"read_draft",productId:product.id});$("be-mode").value=draft?.access_mode??product.access_mode;$("be-price").value=Number(draft?.price_usd??product.price_usd).toFixed(2);$("be-price").disabled=$("be-mode").value!=="paid";$("be-billing").value=product.billing_period||"one_time";$("be-billing").disabled=true;$("be-live-status").textContent=betterEatingStatus(product.access_mode);$("be-save-settings").textContent=studioLang==="es"?"Guardar borrador":"Save draft";status.textContent=(studioLang==="es"?"Catálogo de ensayo: $":"Staging catalog: $")+Number(product.price_usd).toFixed(2);return;}
+  if(STUDIO_NEON_ENABLED){const {product}=await studioNeonCall("/studio/products",{action:"read",productId:"better-eating"});const {draft}=STUDIO_STAGING?await studioNeonCall("/studio/products",{action:"read_draft",productId:product.id}):{draft:null};$("be-mode").value=draft?.access_mode??product.access_mode;$("be-price").value=Number(draft?.price_usd??product.price_usd).toFixed(2);$("be-price").disabled=$("be-mode").value!=="paid";$("be-billing").value=product.billing_period||"one_time";$("be-billing").disabled=true;$("be-live-status").textContent=betterEatingStatus(product.access_mode);$("be-save-settings").textContent=studioLang==="es"?"Guardar borrador":"Save draft";$("be-save-settings").disabled=!STUDIO_STAGING;$("be-mode").disabled=!STUDIO_STAGING;if(!STUDIO_STAGING)$("be-price").disabled=true;status.textContent=(STUDIO_STAGING?(studioLang==="es"?"Catálogo de ensayo: $":"Staging catalog: $"):(studioLang==="es"?"Catálogo Neon · solo lectura: $":"Neon catalog · read only: $"))+Number(product.price_usd).toFixed(2);return;}
   const {data,error}=await client.from("slg_product_settings").select("id,name,price_usd,access_mode,billing_period,public_status,updated_at").eq("id","better-eating").maybeSingle();
   if(error)throw error;if(!data)throw new Error("Product settings are not available.");
   $("be-mode").value=data.access_mode;$("be-price").value=Number(data.price_usd||0).toFixed(2);$("be-billing").value=data.billing_period||"one_time";
@@ -1457,16 +1459,17 @@ async function loadBetterEatingSettings(){
  }catch(e){$("be-live-status").textContent=studioLang==="es"?"No disponible":"Unavailable";status.textContent=(studioLang==="es"?"No se pudo cargar el precio de Better Eating.":"Could not load Better Eating pricing.")+" "+(e.message||"");}
 }
 $("be-mode").addEventListener("change",()=>{
- const paid=$("be-mode").value==="paid";$("be-price").disabled=!paid;$("be-billing").disabled=STUDIO_NEON_PREVIEW||!paid;
+ const paid=$("be-mode").value==="paid";$("be-price").disabled=!paid;$("be-billing").disabled=STUDIO_NEON_ENABLED||!paid;
  if(!paid){$("be-price").value="0.00";$("be-billing").value="one_time";}
 });
 $("be-save-settings").addEventListener("click",async()=>{
+ if(!STUDIO_STAGING)return;
  if(!ownerReady||!activeUser)return;
  const button=$("be-save-settings"),mode=$("be-mode").value,price=Number($("be-price").value),status=$("be-settings-status");
  if(mode==="paid"&&(!Number.isFinite(price)||price<=0)){status.textContent=studioLang==="es"?"Introduce un precio mayor que cero para el borrador de pago.":"Enter a price greater than zero for the paid price draft.";return;}
  button.disabled=true;status.textContent=studioLang==="es"?"Guardando…":"Saving…";
  try{
-  if(STUDIO_NEON_PREVIEW){if(!Number.isFinite(price)||price<0||price>99999999.99||Math.abs(price*100-Math.round(price*100))>0.000001)throw Error("Invalid price precision.");const {draft}=await studioNeonCall("/studio/products",{action:"save_draft",productId:"better-eating",priceCents:mode==="paid"?Math.round(price*100):0,accessMode:mode});$("be-price").value=Number(draft.price_usd).toFixed(2);status.textContent=studioLang==="es"?"Borrador guardado; catálogo intacto.":"Draft saved; catalog unchanged.";return;}
+  if(STUDIO_NEON_ENABLED){if(!Number.isFinite(price)||price<0||price>99999999.99||Math.abs(price*100-Math.round(price*100))>0.000001)throw Error("Invalid price precision.");const {draft}=await studioNeonCall("/studio/products",{action:"save_draft",productId:"better-eating",priceCents:mode==="paid"?Math.round(price*100):0,accessMode:mode});$("be-price").value=Number(draft.price_usd).toFixed(2);status.textContent=studioLang==="es"?"Borrador guardado; catálogo intacto.":"Draft saved; catalog unchanged.";return;}
   const payload={name:"Better Eating",access_mode:mode,price_usd:mode==="paid"?Number(price.toFixed(2)):0,billing_period:mode==="paid"?$("be-billing").value:null,updated_at:new Date().toISOString(),updated_by:activeUser.id};
   const {data,error}=await client.from("slg_product_settings").update(payload).eq("id","better-eating").select("id,price_usd,access_mode,billing_period,updated_at").single();
   if(error||!data)throw error||new Error("No pricing record was updated.");

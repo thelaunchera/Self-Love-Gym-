@@ -18,8 +18,8 @@ for (const [label, pattern] of [
 ]) assert.match(html, pattern, label);
 
 const neonStudioAssertions=[
- ["isolated Neon preview flag", /const STUDIO_NEON_PREVIEW=new URLSearchParams\(location\.search\)\.get\("neon_preview"\)==="1"/],
- ["do not initialize Supabase in Neon staging", /const client=STUDIO_NEON_PREVIEW\?null:createClient\(URL,KEY,/],
+ ["production default, isolated staging path", /const STUDIO_STAGING=location\.pathname\.startsWith\("\/studio-preview\/"\)/],
+ ["do not initialize Supabase in Neon staging", /const client=STUDIO_NEON_ENABLED\?null:createClient\(URL,KEY,/],
  ["original Studio enabled after authorized Neon owner", /activeUser=\{id:String\(authorized\.ownerId\),email:session\.user\.email\|\|""\};ownerReady=true/],
  ["original Studio navigation restored", /studioTrail=\[\];setPage\(recoverStudioPage\(\),true\);await refresh\(\);return true;/],
  ["Neon JWT locally verified", /await checkJwtLocally\(jwt,data\.user\.id,STUDIO_NEON_AUTH\)/],
@@ -33,9 +33,9 @@ const neonStudioAssertions=[
  ["notifications Neon update", /studioNeonCall\("\/studio\/notifications\/read"/],
  ["editorial Neon read", /studioNeonCall\("\/studio\/editorial"\)/],
  ["product draft Neon save", /studioNeonCall\("\/studio\/products",\{action:"save_draft"/],
- ["analytics staging short circuit", /if\(STUDIO_NEON_PREVIEW\)\{\$\("analytics-updated"\)/],
- ["Stripe staging guard", /if\(STUDIO_NEON_PREVIEW\)throw Error\("Stripe mutations unavailable in Neon staging."\)/],
- ["push staging owner-only test", /if\(STUDIO_NEON_PREVIEW\)\{[\s\S]*?studioNeonCall\("\/studio\/push",\{action:"test_push",device_id\}\)/],
+ ["analytics staging short circuit", /if\(STUDIO_NEON_ENABLED\)\{\$\("analytics-updated"\)/],
+ ["Stripe staging guard", /if\(STUDIO_NEON_ENABLED\)throw Error\("Stripe mutations unavailable in Neon Studio."\)/],
+ ["push staging owner-only test", /if\(STUDIO_NEON_ENABLED\)\{[\s\S]*?studioNeonCall\("\/studio\/push",\{action:"test_push",device_id\}\)/],
 ];
 for(const [name,pattern] of neonStudioAssertions)assert.match(html,pattern,name);
 assert.doesNotMatch(html,/id="neon-preview-products"/,"Temporary Studio panel must not be rendered");

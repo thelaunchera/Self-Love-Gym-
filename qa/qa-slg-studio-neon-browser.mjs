@@ -12,7 +12,7 @@ const server=createServer(async(req,res)=>{
   const url=new URL(req.url,'http://127.0.0.1');
   if(url.pathname==='/auth-staging/jwt-verifier.js'){
    res.writeHead(200,{'Content-Type':'text/javascript'});
-   res.end('export async function checkJwtLocally(){ return {audience:"mock",expires:"2099-01-01T00:00:00.000Z"}; }');
+   res.end('export async function checkJwtLocally(){ return {audience:"https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech",expires:"2099-01-01T00:00:00.000Z"}; }');
    return;
   }
   const filepath=resolve(root,url.pathname.startsWith('/')?url.pathname.slice(1):url.pathname,url.pathname.endsWith('/')?'index.html':'');
@@ -24,9 +24,9 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const port=server.address().port,origin='http://127.0.0.1:'+port;
-const previewUrl=origin+'/self-love-gym/studio/?neon_preview=1';
-const authUrl='https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth';
-const workerUrl='https://slg-api-oauth-staging.thelaunchera.workers.dev';
+const previewUrl=origin+'/self-love-gym/studio/';
+const authUrl='https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth';
+const workerUrl='https://slg-api.thelaunchera.workers.dev';
 const validOwner='11111111-1111-4111-8111-111111111111';
 const validSession='22222222-2222-4222-8222-222222222222';
 
@@ -45,7 +45,7 @@ async function run(engine,options,label){
  await page.route(authUrl+'/**',async r=>{
   const u=new URL(r.request().url()),route=u.pathname.replace('/neondb/auth','');
   if(route==='/get-session'){
-   return r.fulfill({status:loggedIn?200:401,headers:{...cors,'set-auth-jwt':'mocked.jwt.token'},body:JSON.stringify(loggedIn?{user:{id:validSession,email:'owner@example.invalid',emailVerified:true},session:{expiresAt:'2099-01-01T00:00:00.000Z'}}:{error:'No session'})});
+   return r.fulfill({status:loggedIn?200:401,headers:{...cors,'set-auth-jwt':'mocked.jwt.token'},body:JSON.stringify(loggedIn?{user:{id:validSession,email:'owner@example.invalid',emailVerified:true},session:{userId:validSession,expiresAt:'2099-01-01T00:00:00.000Z'}}:{error:'No session'})});
   }
   if(route==='/email-otp/send-verification-otp'){otpRequests++;return r.fulfill({status:200,headers:cors,body:'{"ok":true}'})}
   if(route==='/sign-in/email-otp'){assert.equal(JSON.parse(r.request().postData()||'{}').otp,'123456');loggedIn=true;return r.fulfill({status:200,headers:cors,body:'{"ok":true}'})}
@@ -94,14 +94,12 @@ async function run(engine,options,label){
   await page.waitForFunction(()=>document.querySelector('#app')?.hidden===false,{timeout:10000});
   assert.equal(otpRequests,1,'First sign-in requires exactly one OTP request');
   assert.equal(await page.locator('#admin-email').textContent(),'owner@example.invalid');
-  assert.equal(await page.locator('#studio-neon-mode').count(),1,'original UI staging mode banner');
+  assert.equal(await page.locator('#studio-neon-mode').count(),1,'original UI production mode banner');
   assert.equal(await page.locator('#neon-preview-products').count(),0,'no temporary panel');
   assert.equal(await page.locator('#page-integrations').count(),1,'original Integrations panel preserved');
   assert.equal(await page.locator('#push-diagnostic').isVisible(),true,'Neon push diagnostic visible after owner sign-in');
-  await page.locator('#push-diagnostic-button').click();
-  await page.waitForFunction(()=>document.querySelector('#push-diagnostic-status')?.textContent?.includes('2'),null,{timeout:10000});
   await page.locator('#push-test').click();
-  assert.match(await page.locator('#push-diagnostic-status').textContent(),/Enable notifications on this device first|Primero pulsa Activar notificaciones|Install the Studio to your iPhone Home Screen/i,'Test push must require an explicitly registered device; no provider calls without it');
+  assert.match(await page.locator('#push-diagnostic-status').textContent(),/pending production certification|pendiente de certificación/i,'Production push remains blocked before certification');
 
   for(const section of ['inquiries','products','freebies','notifications','editorial','analytics','integrations']){
    await page.evaluate(name=>document.querySelector('button[data-page="'+name+'"]').click(),section);
