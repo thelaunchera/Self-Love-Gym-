@@ -555,12 +555,13 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <div><h1>YOUR SPACE.<br><em>Organized.</em></h1><small>Owner access only. Powered by The Launch Era.</small></div></div>
 <div class="auth-pane"><form class="auth-card" id="login-form"><div class="studio-language login-language" role="group" aria-label="Language"><button type="button" data-studio-language="en" aria-pressed="true">EN</button><button type="button" data-studio-language="es" aria-pressed="false">ES</button></div>
 <div class="eyebrow" style="color:#a35777">SELF LOVE GYM / ADMIN</div><h2>Welcome back.</h2>
-<p>Use your existing Self Love Gym administrator email and password. There is no public signup for Studio.</p>
+<p>Sign in with your Self Love Gym administrator email and a one-time code. Studio has no public signup.</p>
 <label class="field"><span>Email</span><input id="login-email" type="email" autocomplete="username" placeholder="you@example.com" maxlength="180" required></label>
-<label class="field"><span>Password</span><input id="login-password" type="password" autocomplete="current-password" placeholder="Your password" required></label>
-<button type="submit" id="login-submit" class="btn pink block">OPEN MY STUDIO</button>
+<div id="studio-otp-step" hidden><label class="field"><span>Verification code</span><input id="login-otp" type="text" inputmode="numeric" pattern="[0-9]{6,8}" minlength="6" maxlength="8" autocomplete="one-time-code" placeholder="6–8 digit code"></label></div>
+<button type="submit" id="login-submit" class="btn pink block">SEND MY CODE</button>
+<button type="button" id="login-back" class="btn ghost block" hidden>Change email / Log back in</button>
 <div class="status" id="login-error" role="alert"></div>
-<p class="mini-note">Your private workspace uses the same account as Coach Desk admin. Customer subscriptions do not grant Studio access.</p>
+<p class="mini-note">Only verified Studio administrators can enter. A Coach Desk subscription does not grant Studio access.</p>
 <a href="https://gym.thelaunchera.com/self-love-gym/" class="mini-note">Back to Self Love Gym</a>
 </form></div>
 </section>
@@ -572,6 +573,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <button type="button" data-icon="⌂" aria-label="overview" title="overview" data-page="overview" aria-current="page">Overview</button>
 <button type="button" data-icon="✉" aria-label="inquiries" title="inquiries" data-page="inquiries">Messages <span id="inquiry-unread" hidden>0</span></button>
 <button type="button" data-icon="◇" aria-label="products" title="products" data-page="products">My apps</button>
+<button type="button" data-icon="↗" aria-label="integrations" title="integrations" data-page="integrations">Integrations</button>
 
 <button type="button" data-icon="▦" aria-label="editorial" title="editorial" data-page="editorial">Calendar</button>
 <button type="button" data-icon="▥" aria-label="analytics" title="analytics" data-page="analytics">Analytics</button>
@@ -606,6 +608,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <div id="inquiries-list" class="list"></div></section>
 <section class="panel"><div class="panel-head"><h2>Message</h2><small>Private follow-up</small></div><div id="inquiry-detail" class="detail"></div></section>
 </div></section>
+<section id="page-integrations" hidden><div class="products"><div class="product"><div class="eyebrow">NEON AUTH · STAGING</div><strong>Neon Auth — JWT session verification</strong><p>Verify your existing session without sending another email.</p><a href="https://gym.thelaunchera.com/auth-staging/" target="_blank" rel="noopener noreferrer">Open verification</a></div></div></section>
 <section id="page-products" hidden>
 <div class="products">
 <div class="product"><div class="eyebrow">PUBLIC WEBSITE</div><strong>Self Love Gym</strong><p>Main landing page.</p><a href="https://gym.thelaunchera.com/self-love-gym/" target="_blank" rel="noopener">Open landing</a></div>
@@ -686,19 +689,27 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <script type="module">
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/+esm';
 const URL="https://atrkarecooxkzmpkxrdu.supabase.co";
+const STUDIO_NEON_AUTH="https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
+const STUDIO_NEON_WORKER="https://slg-api-oauth-staging.thelaunchera.workers.dev";
+const STUDIO_NEON_PREVIEW=new URLSearchParams(location.search).get("neon_preview")==="1";
+const STUDIO_NEON_SESSION_NOTICE="Neon Auth Studio staging preview · no production changes.";
+let studioNeonSession=null,studioNeonJwt=null,studioNeonEmail="";
 const KEY="sb_publishable_1gFrwfVfMlw1JkA1DRGb6g_eSLokc7H";
 const client=createClient(URL,KEY,{auth:{storageKey:"slg-studio-owner-v1",persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
 const $=id=>document.getElementById(id);
 let rows=[],selected=null,currentPage="overview",loading=false,ownerReady=false,activeUser=null;
 let studioLang=(()=>{try{const saved=localStorage.getItem("slg-studio-language");return (saved===null?localStorage.getItem("slg-site-lang"):saved)==="es"?"es":"en"}catch{return "en"}})();
 const studioDictionary={
+"Sign in with your Self Love Gym administrator email and a one-time code. Studio has no public signup.":"Entra con tu correo de administradora de Self Love Gym y un código temporal. El Studio no tiene registro público.",
+"Verification code":"Código de verificación","6–8 digit code":"Código de 6 a 8 dígitos","SEND MY CODE":"ENVIAR MI CÓDIGO","VERIFY & OPEN STUDIO":"VERIFICAR Y ENTRAR","Change email / Log back in":"Cambiar correo / Volver a entrar",
+"Only verified Studio administrators can enter. A Coach Desk subscription does not grant Studio access.":"Solo pueden entrar las administradoras verificadas del Studio. Una suscripción de Coach Desk no concede acceso.",
 "Meal planning · recipes · grocery list.":"Comidas · recetas · lista de compras.",
 "Meal planning · 12 recipes · adjustable servings · favorites · grocery list.":"Comidas · 12 recetas · porciones ajustables · favoritos · lista de compras.",
 "Open Coach Desk":"Abrir Coach Desk","FREE RESOURCE":"RECURSO GRATUITO","Free planner access from the public landing.":"Acceso al planner gratuito desde la página pública.","Open Mini Planner offer":"Abrir oferta del Mini Planner",
 "Workouts · email access.":"Entrenamientos · acceso por correo.",
  "Sticker library":"Biblioteca de stickers","Quick actions":"Acciones rápidas","Messages":"Mensajes","My apps":"Mis apps","Freebies":"Regalos","Freebie requests":"Solicitudes de regalos","All freebies":"Todos los regalos","Filter by freebie":"Filtrar por regalo","Pink Stickers":"Stickers Pink","Workout":"Entrenamientos","Open landing":"Abrir página", "Details":"Detalles",
 
- "Overview":"Resumen","Inquiries":"Consultas","Products & links":"Productos y enlaces","Payments":"Pagos","Analytics":"Estadísticas","Freebie orders":"Solicitudes gratuitas","Notifications":"Notificaciones",
+ "Overview":"Resumen","Inquiries":"Consultas","Products & links":"Productos y enlaces","Integrations":"Integraciones","Neon Auth — JWT session verification":"Neon Auth — Verificación de sesión JWT","Verify your existing session without sending another email.":"Verifica tu sesión existente sin enviar otro correo.","Open verification":"Abrir verificación","Payments":"Pagos","Analytics":"Estadísticas","Freebie orders":"Solicitudes gratuitas","Notifications":"Notificaciones",
  "PRIVATE ACCESS":"ACCESO PRIVADO","Open marketing site":"Abrir sitio web","Sign out":"Cerrar sesión","SELF LOVE GYM / ADMIN":"SELF LOVE GYM / ADMINISTRACIÓN",
  "Your space.":"Tu espacio.","Organized.":"Organizado.","Owner access only. Powered by The Launch Era.":"Acceso exclusivo para la propietaria. Con tecnología de The Launch Era.",
  "Welcome back.":"Qué bueno tenerte de vuelta.","Use your existing Self Love Gym administrator email and password. There is no public signup for Studio.":"Inicia sesión con el correo y la contraseña de administradora de Self Love Gym. El Studio no tiene registro público.",
@@ -813,15 +824,15 @@ function setError(id,text){$(id).textContent=text||""}
 function setBusy(b){loading=b;$("refresh").disabled=b;$("refresh").textContent=b?(studioLang==="es"?"Actualizando…":"Refreshing…"):(studioLang==="es"?"↻ Actualizar":"↻ Refresh")}
 const studioResumeKey=()=>activeUser?'slg-studio-resume:'+activeUser.id:null;
 function rememberStudioPage(){const k=studioResumeKey();if(k)try{localStorage.setItem(k,JSON.stringify({page:currentPage,at:Date.now()}))}catch{}}
-function recoverStudioPage(){try{const v=JSON.parse(localStorage.getItem(studioResumeKey())||'null');return v&&Date.now()-v.at>=0&&Date.now()-v.at<900000&&['overview','inquiries','products','analytics','freebies','notifications','editorial'].includes(v.page)?v.page:'overview'}catch{return 'overview'}}
+function recoverStudioPage(){try{const v=JSON.parse(localStorage.getItem(studioResumeKey())||'null');return v&&Date.now()-v.at>=0&&Date.now()-v.at<900000&&['overview','inquiries','products','integrations','analytics','freebies','notifications','editorial'].includes(v.page)?v.page:'overview'}catch{return 'overview'}}
 window.addEventListener('pagehide',rememberStudioPage);
 document.addEventListener('visibilitychange',()=>{if(!ownerReady)return;if(document.hidden)rememberStudioPage();else{const p=recoverStudioPage();if(p!==currentPage)setPage(p)}});
 let studioTrail=[];
 function syncStudioBack(){const b=$("studio-back");b.textContent=studioLang==="es"?"← Atrás":"← Back";b.disabled=!studioTrail.length&&currentPage==="overview";}
 $("studio-back").addEventListener("click",()=>{if(ownerReady)setPage(studioTrail.pop()||"overview",true)});
-function setPage(page,back=false){if(page==="payments")page="overview";if(!["overview","inquiries","products","analytics","freebies","notifications","editorial"].includes(page))return;if(!back&&page!==currentPage)studioTrail.push(currentPage);currentPage=page;syncStudioBack();rememberStudioPage();for(const p of ["overview","inquiries","products","payments","analytics","freebies","notifications","editorial"])$("page-"+p).hidden=p!==page;
+function setPage(page,back=false){if(page==="payments")page="overview";if(!["overview","inquiries","products","integrations","analytics","freebies","notifications","editorial"].includes(page))return;if(!back&&page!==currentPage)studioTrail.push(currentPage);currentPage=page;syncStudioBack();rememberStudioPage();for(const p of ["overview","inquiries","products","integrations","payments","analytics","freebies","notifications","editorial"])$("page-"+p).hidden=p!==page;
  document.querySelectorAll("[data-page]").forEach(b=>b.setAttribute("aria-current",b.dataset.page===page?"page":"false"));
- const headings=studioLang==="es"?{editorial:"Tu <em>calendario.</em>",overview:"Tu <em>resumen.</em>",inquiries:"Tus <em>consultas.</em>",products:"Productos <em>y enlaces.</em>",payments:"Pagos de <em>coaches.</em>",analytics:"Tus <em>estadísticas.</em>",freebies:"Solicitudes <em>gratuitas.</em>",notifications:"Tus <em>notificaciones.</em>"}:{editorial:"Your <em>calendar.</em>",overview:"Your <em>overview.</em>",inquiries:"Your <em>inquiries.</em>",products:"Products <em>& links.</em>",analytics:"Your <em>analytics.</em>",freebies:"Freebie <em>orders.</em>",payments:"Coach <em>payments.</em>",notifications:"Your <em>notifications.</em>"};
+ const headings=studioLang==="es"?{editorial:"Tu <em>calendario.</em>",overview:"Tu <em>resumen.</em>",inquiries:"Tus <em>consultas.</em>",products:"Productos <em>y enlaces.</em>",integrations:"Tus <em>integraciones.</em>",payments:"Pagos de <em>coaches.</em>",analytics:"Tus <em>estadísticas.</em>",freebies:"Solicitudes <em>gratuitas.</em>",notifications:"Tus <em>notificaciones.</em>"}:{editorial:"Your <em>calendar.</em>",overview:"Your <em>overview.</em>",inquiries:"Your <em>inquiries.</em>",products:"Products <em>& links.</em>",integrations:"Your <em>integrations.</em>",analytics:"Your <em>analytics.</em>",freebies:"Freebie <em>orders.</em>",payments:"Coach <em>payments.</em>",notifications:"Your <em>notifications.</em>"};
  $("page-title").innerHTML=headings[page];if(page==="inquiries")renderList();if(page==="payments")loadCoachPayments();if(page==="editorial")loadEditorial();if(page==="analytics")loadAnalytics();if(page==="freebies")loadFreebies();if(page==="notifications")loadNotifications();
 }
 let editorialCache=null,editorialAt=0,editorialRun=0;
@@ -989,6 +1000,49 @@ async function runPushDiagnostic(btn,status){
 }
 $("push-diagnostic-button").addEventListener("click",()=>runPushDiagnostic($("push-diagnostic-button"),$("push-diagnostic-status")));
 for(const [id,action] of [["push-enable","enable"],["push-test","test"],["push-disable","disable"]])$(id).addEventListener("click",()=>studioPush(action,$("push-diagnostic-status")));
+// Reuse the verified Neon Auth staging flow; never store, print or send a JWT elsewhere.
+async function neonAuthRequest(path,body){
+ const response=await fetch(STUDIO_NEON_AUTH+path,{method:body?"POST":"GET",credentials:"include",cache:"no-store",redirect:"error",headers:body?{"Content-Type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw Error(data?.message||data?.error||"Neon Auth HTTP "+response.status);
+ return {data,response};
+}
+async function getVerifiedNeonSession(){
+ const {data,response}=await neonAuthRequest("/get-session");
+ const jwt=response.headers.get("set-auth-jwt");
+ if(!data?.user?.id||data.user.emailVerified!==true||!data.session?.expiresAt||!jwt)throw Error("Neon session incomplete or expired. Request a new code.");
+ const {checkJwtLocally}=await import("/auth-staging/jwt-verifier.js");
+ await checkJwtLocally(jwt,data.user.id,STUDIO_NEON_AUTH);
+ return {user:data.user,jwt};
+}
+async function studioNeonCall(route,body={}){
+ if(!studioNeonJwt||!studioNeonSession)throw Error("Please log back in.");
+ const response=await fetch(STUDIO_NEON_WORKER+route,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json","Authorization":"Bearer "+studioNeonJwt},body:JSON.stringify(body)});
+ const result=await response.json().catch(()=>({}));
+ if(response.status===401)throw Error("Neon session expired. Log back in.");
+ if(response.status===403)throw Error("Studio administrator access not verified for this account.");
+ if(!response.ok||!result?.ok)throw Error(result?.error||"Studio API unavailable (HTTP "+response.status+").");
+ return result;
+}
+async function verifyNeonOwner(){
+ const session=await getVerifiedNeonSession();
+ studioNeonSession=session.user;studioNeonJwt=session.jwt;
+ try{
+  const authorized=await studioNeonCall("/studio/session");
+  if(!authorized?.ownerId)throw Error("Studio administrator access not verified.");
+  // Do not open legacy Supabase administration using a Neon session.
+  const legacy=await client.auth.getSession();
+  if(!legacy?.data?.session||legacy.data.session.user.id!==authorized.ownerId)throw Error("Neon administrator verified. The remaining legacy Studio modules require a separate protected Neon data adapter before opening.");
+  const {data:who}=await client.auth.getUser();
+  if(who?.user?.id!==authorized.ownerId)throw Error("Legacy Studio administrator session mismatch.");
+  return verifyOwner();
+ }catch(error){studioNeonJwt=null;studioNeonSession=null;throw error}
+}
+function studioNeonOtpStep(waiting){
+ $("studio-otp-step").hidden=!waiting;$("login-back").hidden=!waiting;
+ $("login-otp").required=waiting;$("login-email").readOnly=waiting;
+ $("login-submit").textContent=waiting?(studioLang==="es"?"VERIFICAR Y ENTRAR":"VERIFY & OPEN STUDIO"):(studioLang==="es"?"ENVIAR MI CÓDIGO":"SEND MY CODE");
+}
 async function verifyOwner(){
  const {data:who,error:authError}=await client.auth.getUser();
  if(authError||!who?.user)return false;
@@ -1001,16 +1055,26 @@ async function verifyOwner(){
 }
 $("login-form").addEventListener("submit",async e=>{
  e.preventDefault();setError("login-error","");$("login-submit").disabled=true;
- const email=$("login-email").value.trim(),password=$("login-password").value;
+ const email=$("login-email").value.trim().toLowerCase();
  try{
-   const {error}=await client.auth.signInWithPassword({email,password});
-   if(error)throw new Error("Your email or password could not be verified.");
-   const ok=await verifyOwner();
-   if(!ok){await client.auth.signOut();throw new Error("This account does not have Studio administrator access.")}
- }catch(err){setError("login-error",err.message||"Sign-in unavailable.")}
- finally{$("login-submit").disabled=false;$("login-password").value=""}
+  if(!STUDIO_NEON_PREVIEW)throw Error(studioLang==="es"?"El nuevo acceso Neon está disponible exclusivamente en el ensayo del PR #88. El Studio de producción permanece sin cambios.":"Neon Studio sign-in is available only in PR #88 staging preview. Production Studio remains unchanged.");
+  if($("studio-otp-step").hidden){
+   studioNeonEmail=email;
+   await neonAuthRequest("/email-otp/send-verification-otp",{email,type:"sign-in"});
+   studioNeonOtpStep(true);
+   setError("login-error",studioLang==="es"?"Código solicitado. Revisa tu correo e introduce el código.":"Code requested. Check your inbox and enter the code.");
+   $("login-otp").focus();
+  }else{
+   const otp=$("login-otp").value.trim();
+   if(!/^\\d{6,8}$/.test(otp))throw Error(studioLang==="es"?"Introduce un código de 6 a 8 dígitos.":"Enter a 6–8 digit code.");
+   await neonAuthRequest("/sign-in/email-otp",{email:studioNeonEmail,otp});
+   await verifyNeonOwner();
+  }
+ }catch(err){setError("login-error",err.message||"Neon sign-in unavailable.");}
+ finally{$("login-submit").disabled=false;$("login-otp").value="";}
 });
-async function signOut(){try{localStorage.removeItem(studioResumeKey())}catch{}await client.auth.signOut();ownerReady=false;studioTrail=[];editorialCache=null;editorialAt=0;editorialRun++;$("editorial-list").replaceChildren();rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
+$("login-back").addEventListener("click",()=>{studioNeonOtpStep(false);setError("login-error","");$("login-email").focus()});
+async function signOut(){try{localStorage.removeItem(studioResumeKey())}catch{}if(studioNeonSession){try{await neonAuthRequest("/sign-out",{})}catch{}}studioNeonSession=null;studioNeonJwt=null;await client.auth.signOut();studioNeonOtpStep(false);ownerReady=false;studioTrail=[];editorialCache=null;editorialAt=0;editorialRun++;$("editorial-list").replaceChildren();rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
 $("signout").addEventListener("click",signOut);$("mobile-logout").addEventListener("click",signOut);
 $("refresh").addEventListener("click",refresh);$("view-all").addEventListener("click",()=>setPage("inquiries"));
 $("filter-search").addEventListener("input",renderList);$("filter-status").addEventListener("change",renderList);
@@ -1166,7 +1230,7 @@ if(window.matchMedia("(max-width: 750px)").matches){studioSidebar?.setAttribute(
 window.addEventListener("focus",()=>{if(ownerReady)refresh()});
 setInterval(()=>{if(ownerReady&&document.visibilityState==="visible")refresh()},45000);
 if(innerWidth<=750)$("mobile-logout").style.display="inline-flex";
-try{const {data}=await client.auth.getSession();if(data.session)await verifyOwner()}catch(e){setError("login-error","Please sign in to open your Studio.")}
+try{if(STUDIO_NEON_PREVIEW){setError("login-error",studioLang==="es"?"Acceso Neon de ensayo. Verificando sesión existente…":"Neon staging preview. Checking existing session…");try{await verifyNeonOwner();setError("login-error","")}catch(err){setError("login-error",err.message||"Log back in with a new code.")}}else{setError("login-error",studioLang==="es"?"Inicio de sesión Neon disponible solo en ensayo.":"Neon login is staging-only.")}}catch(e){setError("login-error",e.message||"Please sign in.")}
 
 
 Object.assign(studioDictionary,{
