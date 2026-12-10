@@ -102,9 +102,12 @@ export default {async fetch(req,env){
    return json({ok,webhookDisabled:true,signatureConfigured:!!env.SLG_BILLING_WEBHOOK_SECRET?.startsWith("whsec_")},ok?200:503);
   }catch{return json({ok:false},503);}
  }
+ // Explicit, temporary signature-only mode on the same receiver. No SQL,
+ // email, entitlement or Stripe API call is permitted in this branch.
  if(path==="/stripe/commercial/webhook"){
   if(req.method!=="POST")return json({error:"Method not allowed"},405);
-  if(env.SLG_COMMERCIAL_WEBHOOK_ENABLED!=="true"||env.SLG_APP_AUTH_RUNTIME==="staging"||env.STAGING_DATABASE_URL||!env.SLG_BILLING_WEBHOOK_SECRET?.startsWith("whsec_"))return json({error:"Billing unavailable"},503);
+  const signatureOnly=env.SLG_COMMERCIAL_WEBHOOK_ENABLED!=="true"&&env.SLG_COMMERCIAL_SIGNATURE_ONLY==="true"&&/^\d{1,12}$/.test(env.SLG_COMMERCIAL_SIGNATURE_EXPIRY||"")&&Number(env.SLG_COMMERCIAL_SIGNATURE_EXPIRY)>Math.floor(Date.now()/1000);
+  if((env.SLG_COMMERCIAL_WEBHOOK_ENABLED!=="true"&&!signatureOnly)||env.SLG_APP_AUTH_RUNTIME==="staging"||env.STAGING_DATABASE_URL||!env.SLG_BILLING_WEBHOOK_SECRET?.startsWith("whsec_"))return json({error:"Billing unavailable"},503);
   try{
    const raw=await req.text();
    if(raw.length>1048576)return json({error:"Request too large"},413);
@@ -123,6 +126,9 @@ export default {async fetch(req,env){
    let event;try{event=JSON.parse(raw)}catch{return json({error:"Invalid event"},400);}
    if(!event||!/^evt_[A-Za-z0-9]+$/.test(event.id||"")||!Number.isSafeInteger(event.created)||event.created<=0||typeof event.type!=="string"||!event.data?.object)return json({error:"Invalid event"},400);
    if(event.livemode!==true||event.account||event.context)return json({received:true,ignored:true});
+   // Return non-2xx intentionally: Stripe retains the real event for retry;
+   // a diagnostic must never acknowledge an unprocessed payment event.
+   if(signatureOnly)return json({received:false,signatureVerified:true,processingDisabled:true},503);
    const allowed=["checkout.session.completed","checkout.session.async_payment_succeeded","customer.subscription.created","customer.subscription.updated","customer.subscription.deleted","invoice.paid","invoice.payment_failed","charge.refunded"];
    if(!allowed.includes(event.type))return json({received:true,ignored:true});
    const rows=await sql(env,"SELECT slg_private.apply_commercial_stripe_event($1::jsonb) AS result",[JSON.stringify(event)]);
