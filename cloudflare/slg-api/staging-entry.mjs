@@ -22,16 +22,23 @@ export default {async fetch(req,env,ctx){
   phase='parse';
   const u=new URL(env.STAGING_DATABASE_URL);
   if(!['postgres:','postgresql:'].includes(u.protocol)||u.hostname.replace('-pooler.','.')!=='ep-sweet-dream-be6npets.c-9.us-east-2.aws.neon.tech'||!u.username||!u.password)return reply(false,503,'binding_invalid');
+  phase='crypto';
+  const keys=await crypto.subtle.generateKey({name:'Ed25519'},true,['sign','verify']);
+  const data=new TextEncoder().encode('slg-staging-health');
+  const signature=await crypto.subtle.sign('Ed25519',keys.privateKey,data);
+  const jwk=await crypto.subtle.exportKey('jwk',keys.publicKey);
+  const imported=await crypto.subtle.importKey('jwk',jwk,{name:'Ed25519'},false,['verify']);
+  if(!await crypto.subtle.verify('Ed25519',imported,signature,data))return reply(false,503,'crypto_verification_failed');
   phase='fetch';
   const sql=neon(env.STAGING_DATABASE_URL);
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),15000);
   let rows;
   try{
-   rows=await sql.query("SELECT 1 AS probe, (SELECT count(*) FROM (SELECT state_hash FROM slg_private.stripe_oauth_states LIMIT 0) a)=0 AS states, (SELECT count(*) FROM (SELECT coach_id FROM slg_private.stripe_oauth_connections LIMIT 0) b)=0 AS connections, (SELECT count(*) FROM (SELECT legacy_user_id FROM slg_private.auth_identity_map LIMIT 0) c)=0 AS identities",[],{fetchOptions:{signal:controller.signal}});
+   rows=await sql.query("SELECT 1 AS probe, (SELECT count(*) FROM (SELECT state_hash FROM slg_private.stripe_oauth_states LIMIT 0) a)=0 AS states, (SELECT count(*) FROM (SELECT coach_id FROM slg_private.stripe_oauth_connections LIMIT 0) b)=0 AS connections, (SELECT count(*) FROM (SELECT legacy_user_id FROM slg_private.auth_identity_map LIMIT 0) c)=0 AS identities, (SELECT count(*) FROM (SELECT id FROM neon_auth.\"user\" WHERE \"emailVerified\"=true LIMIT 0) d)=0 AS auth_users, (SELECT count(*) FROM (SELECT user_id FROM public.app_admins LIMIT 0) e)=0 AS admins",[],{fetchOptions:{signal:controller.signal}});
   }finally{clearTimeout(timeout);}
   phase='response';
-  const x=rows?.[0];const ok=rows?.length===1&&(x.probe===1||x.probe==='1')&&x.states===true&&x.connections===true&&x.identities===true;
+  const x=rows?.[0];const ok=rows?.length===1&&(x.probe===1||x.probe==='1')&&x.states===true&&x.connections===true&&x.identities===true&&x.auth_users===true&&x.admins===true;
   return reply(ok,ok?200:503,ok?undefined:'unexpected_result');
  }catch(e){if(/^[0-9A-Z]{5}$/.test(e?.code||''))return reply(false,503,'neon_sql_'+e.code);const kind=['TypeError','AbortError','SyntaxError','RangeError','Error'].includes(e?.name)?e.name:'Other';return reply(false,503,'probe_'+phase+'_'+kind);}
 }};
