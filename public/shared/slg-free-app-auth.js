@@ -121,6 +121,15 @@
       if(consent)safeSessionSet(PENDING_KEY,"1");else safeSessionRemove(PENDING_KEY);
       let verificationType="neon",sentMessage=t("codeSent");
       if(USE_NEON){
+        const existing=await state.client.auth.getSession();
+        if(existing.error)throw existing.error;
+        if(existing.data?.session){
+          safeSessionRemove(PENDING_KEY);
+          state.otpMode=false;state.cooldownUntil=0;safeSessionRemove(COOLDOWN_KEY);
+          if(state.cooldownTimer)clearTimeout(state.cooldownTimer);
+          await handleSession(existing.data.session);
+          return;
+        }
         await state.client.auth.sendOtp(email);
       }else{
         const response=await fetch(SUPABASE_URL+"/functions/v1/slg-app-auth-link",{method:"POST",headers:{"Content-Type":"application/json",apikey:SUPABASE_KEY},body:JSON.stringify({appId:APP_ID,email,locale:locale()})});
