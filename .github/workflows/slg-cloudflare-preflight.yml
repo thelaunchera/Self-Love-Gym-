@@ -155,8 +155,17 @@ jobs:
           curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/version.json"
           jq -e --arg id "$active" '.success and .result.id==$id and (.result.resources.bindings|type=="array")' "$work/version.json" >/dev/null
           jq -e '([.result.resources.bindings[]|select(.name=="SLG_BILLING_WEBHOOK_SECRET" and .type=="secret_text")]|length)==1' "$work/version.json" >/dev/null || { echo "::error::Signing secret not installed in active version."; exit 1; }
-          jq -e 'all(.result.resources.bindings[]; .name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or (.type=="plain_text" and .text=="false"))' "$work/version.json" >/dev/null
-          jq -e 'all(.result.resources.bindings[]; .name!="SLG_COMMERCIAL_READINESS_KEY" and .name!="SLG_COMMERCIAL_READINESS_EXPIRY") and any(.result.resources.bindings[]; .name=="DATABASE_URL" and .type=="secret_text")' "$work/version.json" >/dev/null
+          jq -e 'all(.result.resources.bindings[]; .name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or (.type=="plain_text" and .text=="false"))' "$work/version.json" >/dev/null || { echo "::error::Commercial webhook is not explicitly disabled or absent."; exit 1; }
+          jq -e 'any(.result.resources.bindings[]; .name=="DATABASE_URL" and .type=="secret_text")' "$work/version.json" >/dev/null || { echo "::error::Active Neon binding missing."; exit 1; }
+          # A dashboard secret deployment may inherit the expired diagnostic bindings.
+          # Accept only a complete pair with an explicitly expired numeric deadline;
+          # never accept an active or malformed diagnostic key.
+          if jq -e 'any(.result.resources.bindings[]; .name=="SLG_COMMERCIAL_READINESS_KEY" or .name=="SLG_COMMERCIAL_READINESS_EXPIRY")' "$work/version.json" >/dev/null; then
+            now=$(date +%s)
+            jq -e --argjson now "$now" '([.result.resources.bindings[]|select(.name=="SLG_COMMERCIAL_READINESS_KEY" and .type=="secret_text")]|length)==1 and ([.result.resources.bindings[]|select(.name=="SLG_COMMERCIAL_READINESS_EXPIRY" and .type=="plain_text" and (.text|type=="string") and (.text|test("^[0-9]{1,12}$")) and ((.text|tonumber)<=$now))]|length)==1' "$work/version.json" >/dev/null || { echo "::error::Diagnostic credential is not demonstrably expired; refusing certification."; exit 1; }
+            echo "Inherited diagnostic credential expired; read-only certification may proceed."
+          fi
+          echo "Active signing secret binding and Neon binding verified; webhook disabled."
           curl -fsS --max-time 30 -H "$auth" "https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions/$active?include=modules" > "$work/content.json"
           jq -e --arg id "$active" '.success and .result.id==$id and (.result.modules|length==1)' "$work/content.json" >/dev/null
           jq -er '.result.modules[0].content_base64' "$work/content.json" | base64 -d > "$work/active.mjs"
@@ -164,7 +173,8 @@ jobs:
           cmp -s "$work/active.mjs" "$work/reviewed.mjs" || { echo "::error::Active code differs from reviewed source."; exit 1; }
           root=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://slg-api.thelaunchera.workers.dev/)
           billing=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST https://slg-api.thelaunchera.workers.dev/stripe/commercial/webhook)
-          [[ "$root" == 200 && "$billing" == 503 ]]
+          echo "Production smoke root=$root commercial=$billing"
+          [[ "$root" == 200 && "$billing" == 503 ]] || { echo "::error::Production smoke mismatch."; exit 1; }
           echo "Active signing secret binding present; reviewed code unchanged; root HTTP $root; disabled webhook HTTP $billing."
           curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
           jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/after.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
