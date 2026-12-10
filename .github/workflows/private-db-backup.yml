@@ -35,6 +35,17 @@ jobs:
           except Exception:
               raise SystemExit("Missing or invalid source URL")
           PY
+          python3 - <<'PY'
+          import os, urllib.parse, socket
+          u=urllib.parse.urlparse(os.environ["SOURCE_DB_URL"])
+          print("Endpoint type: "+("direct" if u.hostname.startswith("db.") else "session pooler"))
+          try:
+              addresses=socket.getaddrinfo(u.hostname,u.port or 5432,type=socket.SOCK_STREAM)
+              print("IPv4 available: "+str(any(a[0]==socket.AF_INET for a in addresses)))
+              print("IPv6 available: "+str(any(a[0]==socket.AF_INET6 for a in addresses)))
+          except OSError:
+              print("DNS lookup failed")
+          PY
           export PGSSLMODE=require PGCONNECT_TIMEOUT=20 PGOPTIONS='-c default_transaction_read_only=on'
           command -v psql >/dev/null || { echo "::error::PostgreSQL client missing"; exit 1; }
           err="$(mktemp)"
