@@ -3,15 +3,18 @@ const AUTH='https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/n
 const BRIDGE='https://br-round-fog-beqd3h4i-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech/';
 export async function neonAuthRequest(path:string,body?:Record<string,unknown>){
  const response=await fetch(AUTH+path,{method:body?'POST':'GET',credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000),headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
- if(!response.ok)throw Error('Authentication request failed ('+response.status+').');
+ if(!response.ok && !(path==='/get-session' && body===undefined && response.status===401))throw Error('Authentication request failed ('+response.status+').');
  return response;
 }
 export const neonCoachAuth={
  async sendCode(email:string){await neonAuthRequest('/email-otp/send-verification-otp',{email:email.trim().toLowerCase(),type:'sign-in'});},
  async verifyCode(email:string,otp:string){if(!/^\d{6,8}$/.test(otp))throw Error('Invalid verification code');await neonAuthRequest('/sign-in/email-otp',{email:email.trim().toLowerCase(),otp});return this.getUser();},
  async getUser(){
-  const response=await neonAuthRequest('/get-session');const session=await response.json();
-  if(!session?.user||!session?.session)return null;
+  const response=await neonAuthRequest('/get-session');
+  if(response.status===401)return null;
+  const session=await response.json();
+  if(session===null || (session?.user===null && session?.session===null))return null;
+  if(!session?.user||!session?.session)throw Error('Invalid session response');
   const token=response.headers.get('set-auth-jwt');
   if(typeof token!=='string'||!/^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+$/.test(token)||session.user.emailVerified!==true||session.session.userId!==session.user.id||!Number.isFinite(Date.parse(session.session.expiresAt))||Date.parse(session.session.expiresAt)<=Date.now())throw Error('Verified session required');
   const result=await fetch(BRIDGE,{method:'POST',headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});

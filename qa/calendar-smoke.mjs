@@ -74,7 +74,7 @@ try {
       const instance=await engine.launch({headless:true});
       try{
         const ctx=await instance.newContext(options);
-        let signedIn=false,otpRequests=0,workspaceUnavailable=false,adminAllowed=true;
+        let signedIn=false,otpRequests=0,workspaceUnavailable=false,adminAllowed=true,malformedSession=false;
         const authTrace=[],pageErrors=[];
         const owner='11111111-1111-4111-8111-111111111111',subject='22222222-2222-4222-8222-222222222222';
         const workspace={revision:0,clients:[],sessions:[],payments:[],checkins:[],memberships:[],reminders:[],workouts:[],videoInvites:[]};
@@ -86,7 +86,7 @@ try {
           if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
           if(url.hostname==='ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech'){
             const action=url.pathname.split('/').pop();authTrace.push('auth:'+action);
-            if(action==='get-session')return reply(signedIn?{user:{id:subject,email:'coach@example.invalid',name:'Fixture Coach',emailVerified:true},session:{userId:subject,expiresAt:'2099-01-01T00:00:00Z'}}:null);
+            if(action==='get-session')return malformedSession?reply({unexpected:true}):signedIn?reply({user:{id:subject,email:'coach@example.invalid',name:'Fixture Coach',emailVerified:true},session:{userId:subject,expiresAt:'2099-01-01T00:00:00Z'}}):reply({error:'Unauthorized'},401);
             if(action==='send-verification-otp'){otpRequests++;return reply({ok:true});}
             if(action==='email-otp'){assert.equal(route.request().postDataJSON().otp,'123456');signedIn=true;return reply({ok:true});}
             if(action==='sign-out'){signedIn=false;return reply({ok:true});}
@@ -114,6 +114,8 @@ try {
           catch(e){throw Error('Coach Desk authenticated workspace absent; '+JSON.stringify({signedIn,otpRequests,authTrace:authTrace.slice(-35),alerts:await p.locator('[role=alert]').allTextContents(),pageErrors,headings:await p.locator('h1').allTextContents()}),{cause:e});}
         };
         await open();await enter();await ready();assert.equal(otpRequests,1);
+        malformedSession=true;await p.reload();await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).waitFor();assert.equal(otpRequests,1);assert.equal(await p.locator('input[autocomplete=one-time-code]').count(),0);
+        malformedSession=false;await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).click();await ready();
         await p.reload();await ready();assert.equal(otpRequests,1);
         await p.close();p=await ctx.newPage();p.on('pageerror',e=>pageErrors.push(e.message));await open();await ready();assert.equal(otpRequests,1);
         workspaceUnavailable=true;await p.reload();await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).waitFor();
