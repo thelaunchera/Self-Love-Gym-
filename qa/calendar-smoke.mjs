@@ -75,6 +75,7 @@ try {
       try{
         const ctx=await instance.newContext(options);
         let signedIn=false,otpRequests=0,workspaceUnavailable=false,adminAllowed=true;
+        const authTrace=[],pageErrors=[];
         const owner='11111111-1111-4111-8111-111111111111',subject='22222222-2222-4222-8222-222222222222';
         const workspace={revision:0,clients:[],sessions:[],payments:[],checkins:[],memberships:[],reminders:[],workouts:[],videoInvites:[]};
         await ctx.route('**/*',async route=>{
@@ -84,7 +85,7 @@ try {
           const reply=(body,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(body)});
           if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
           if(url.hostname==='ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech'){
-            const action=url.pathname.split('/').pop();
+            const action=url.pathname.split('/').pop();authTrace.push('auth:'+action);
             if(action==='get-session')return reply(signedIn?{user:{id:subject,email:'coach@example.invalid',name:'Fixture Coach',emailVerified:true},session:{userId:subject,expiresAt:'2099-01-01T00:00:00Z'}}:null);
             if(action==='send-verification-otp'){otpRequests++;return reply({ok:true});}
             if(action==='email-otp'){assert.equal(route.request().postDataJSON().otp,'123456');signedIn=true;return reply({ok:true});}
@@ -93,25 +94,29 @@ try {
           if(url.hostname==='br-round-fog-beqd3h4i-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech'){
             assert.equal(route.request().headers().authorization,'Bearer fixture.jwt.token');
             if(!signedIn||!adminAllowed)return reply({ok:false},403);
+            authTrace.push('bridge:'+url.pathname);
             if(url.pathname==='/')return reply({ok:true,canAccessCoachDesk:true,role:'admin',isAdmin:true});
             if(url.pathname==='/workspace')return workspaceUnavailable?reply({ok:false},503):reply({ok:true,ownerId:owner,data:workspace});
             if(url.pathname==='/coach-data')return reply({ok:true,ownerId:owner,data:{},items:[],preferences:{},links:[],payments:[]});
           }
           return route.abort();
         });
-        let p=await ctx.newPage();
+        let p=await ctx.newPage();p.on('pageerror',e=>pageErrors.push(e.message));
         const open=()=>p.goto(origin+'/coach-desk.html',{waitUntil:'domcontentloaded'});
         const visible=()=>p.locator('input[type=email]').waitFor({state:'visible'});
         const enter=async()=>{await visible();await p.locator('input[type=email]').fill('coach@example.invalid');await p.getByRole('button',{name:/Send one-time code|Enviar código/i}).click();await p.locator('input[autocomplete=one-time-code]').fill('123456');await p.getByRole('button',{name:/Verify code|Verificar código/i}).click();};
-        const ready=()=>p.locator('.bottom-nav, .sidebar').filter({visible:true}).first().waitFor({state:'visible'});
+        const ready=async()=>{
+          try{await p.locator('.topbar-private-label').filter({hasText:/Private workspace|Espacio privado/}).waitFor({state:'visible',timeout:15000});}
+          catch(e){throw Error('Coach Desk authenticated workspace absent; '+JSON.stringify({signedIn,otpRequests,authTrace:authTrace.slice(-35),alerts:await p.locator('[role=alert]').allTextContents(),pageErrors,headings:await p.locator('h1').allTextContents()}),{cause:e});}
+        };
         await open();await enter();await ready();assert.equal(otpRequests,1);
         await p.reload();await ready();assert.equal(otpRequests,1);
-        await p.close();p=await ctx.newPage();await open();await ready();assert.equal(otpRequests,1);
+        await p.close();p=await ctx.newPage();p.on('pageerror',e=>pageErrors.push(e.message));await open();await ready();assert.equal(otpRequests,1);
         workspaceUnavailable=true;await p.reload();await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).waitFor();
         assert.equal(await p.locator('input[autocomplete=one-time-code]').count(),0);
         workspaceUnavailable=false;await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).click();await ready();assert.equal(otpRequests,1);
         adminAllowed=false;await p.reload();await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).waitFor();
-        assert.equal(await p.locator('.sidebar:visible,.bottom-nav:visible').count(),0);
+        assert.equal(await p.locator('.sidebar:visible,.bottom-nav:visible,.topbar-private-label:visible').count(),0);
         assert.equal(otpRequests,1);
         await p.getByRole('button',{name:/^Sign out$|^Cerrar sesión$/i}).click();assert.equal(signedIn,false);
         adminAllowed=true;await enter();await ready();assert.equal(otpRequests,2);
