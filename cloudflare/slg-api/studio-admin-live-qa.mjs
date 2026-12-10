@@ -68,6 +68,38 @@ const badPush=await call('/studio/push',{action:'subscribe',subscription:{endpoi
 assert.equal(badPush.status,400,'Invalid push endpoints cannot be stored');
 const badDelete=await call('/studio/push',{action:'unsubscribe',device_id:'bad'});
 assert.equal(badDelete.status,400,'Invalid device IDs cannot delete subscriptions');
+// Verify actual staging Neon device persistence with one generated non-deliverable
+// Apple-shaped endpoint. It is never sent to a push provider and is removed by
+// the authenticated Worker endpoint in finally. Existing devices are untouched.
+const fixtureEndpoint='https://web.push.apple.com/slg-rehearsal-'+crypto.randomUUID();
+const fixtureSubscription={endpoint:fixtureEndpoint,keys:{p256dh:'B'+'A'.repeat(86),auth:'A'.repeat(22)}};
+let fixtureId=null;
+try{
+ const saved=await call('/studio/push',{action:'subscribe',subscription:fixtureSubscription});
+ assert.equal(saved.status,200,'Authorized Neon push device registration');
+ assert.equal(saved.data.ok,true);
+ assert.equal(saved.data.delivery_enabled,false,'Device registration cannot activate delivery');
+ assert.match(saved.data.device_id,/^[0-9a-f-]{36}$/i);
+ fixtureId=saved.data.device_id;
+ const stored=await query('SELECT id::text AS id,user_id::text AS owner_id,app_id FROM public.web_push_devices WHERE endpoint=$1',[fixtureEndpoint]);
+ assert.equal(stored.length,1,'Registered push endpoint persisted in Neon');
+ assert.equal(stored[0].id,fixtureId);
+ assert.equal(stored[0].app_id,'slg-studio');
+ const after=await call('/studio/push',{action:'status'});
+ assert.equal(after.data.registeredDevices,pushStatus.data.registeredDevices+1);
+ const deleted=await call('/studio/push',{action:'unsubscribe',device_id:fixtureId});
+ assert.equal(deleted.status,200,'Authorized device removal');
+ fixtureId=null;
+ const cleared=await query('SELECT count(*)::int AS n FROM public.web_push_devices WHERE endpoint=$1',[fixtureEndpoint]);
+ assert.equal(cleared[0].n,0,'Disposable Neon push subscription removed');
+ console.log('STAGING WORKER: authorized device save/read/unsubscribe persisted in Neon; ephemeral fixture removed, no sends.');
+}finally{
+ if(fixtureId){
+  const removed=await call('/studio/push',{action:'unsubscribe',device_id:fixtureId});
+  assert.equal(removed.status,200,'Push QA fixture cleanup required');
+ }
+}
+
 console.log('STAGING WORKER: push status/admin gate, invalid registration, origin guards, and disabled delivery verified without sends.');
 
 const invalid=await call('/studio/products',{action:'save_draft',productId:'better-eating',priceCents:-1,accessMode:'paid'});
