@@ -13,7 +13,7 @@ async function expand(prk,info,length){return (await hmac(prk,concat(info,new Ui
 function assertEndpoint(value){
  if(typeof value!=="string"||value.length>2048)throw Error("Invalid push endpoint");
  const url=new URL(value);
- if(url.protocol!=="https:"||url.username||url.password||url.port||url.hash||url.search)throw Error("Invalid push endpoint");
+ if(url.protocol!=="https:"||url.username||url.password||url.port||url.hash)throw Error("Invalid push endpoint");
  const host=url.hostname;
  if(!(["web.push.apple.com","fcm.googleapis.com","updates.push.services.mozilla.com"].includes(host)||host.endsWith(".push.apple.com")))throw Error("Push provider not permitted");
  return url;
