@@ -918,12 +918,13 @@ function renderDetail(){
    save.disabled=true;notice.textContent="Saving…";
    try{
      const changes={status:pick.value,admin_notes:notes.value.trim().slice(0,4000),updated_at:new Date().toISOString()};
-     const {data,error}=await client.from("slg_inquiries").update(changes).eq("id",row.id).select("id,status,admin_notes,updated_at").single();
+     const {data,error}=STUDIO_NEON_PREVIEW?{data:(await studioNeonCall("/studio/inquiries/update",{id:row.id,status:changes.status,admin_notes:changes.admin_notes})).inquiry,error:null}:await client.from("slg_inquiries").update(changes).eq("id",row.id).select("id,status,admin_notes,updated_at").single();
      if(error||!data)throw new Error("Could not save the follow-up.");
      Object.assign(row,data);notice.textContent="Saved to your private Studio.";renderList();
    }catch(e){notice.textContent=e.message||"Save unavailable";}finally{save.disabled=false}
  });
  const sendEmail=async(mode)=>{
+   if(STUDIO_NEON_PREVIEW){notice.textContent="Email sending unavailable in Neon staging.";return;}
    const text=replyText.value.trim(),subject=replySubject.value;
    if(!text){notice.textContent=studioLang==="es"?"Escribe tu mensaje antes de enviarlo.":"Write your email before sending.";return}
    const key=studioEmailAttemptKey(row.id);
@@ -948,9 +949,9 @@ function renderDetail(){
  const sendReply=make("button","btn pink","Send reply");sendReply.type="button";sendReply.addEventListener("click",()=>sendEmail("reply"));
  const sendFollowUp=make("button","btn ghost","Send follow-up");sendFollowUp.type="button";sendFollowUp.addEventListener("click",()=>sendEmail("follow_up"));
  const followFlag=make("button","btn ghost",row.follow_up_at?"Follow-up selected":"Flag for follow-up");followFlag.type="button";
- followFlag.addEventListener("click",async()=>{followFlag.disabled=true;try{const {error}=await client.from("slg_inquiries").update({status:"in_progress",follow_up_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",row.id);if(error)throw error;notice.textContent="Inquiry added to your follow-up list.";await refresh()}catch(e){notice.textContent=e.message||"Could not flag inquiry."}finally{followFlag.disabled=false}});
+ followFlag.addEventListener("click",async()=>{followFlag.disabled=true;try{const {error}=STUDIO_NEON_PREVIEW?{error:!(await studioNeonCall("/studio/inquiries/update",{id:row.id,status:"in_progress",admin_notes:row.admin_notes??"",follow_up_at:new Date().toISOString()})).inquiry}:await client.from("slg_inquiries").update({status:"in_progress",follow_up_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",row.id);if(error)throw error;notice.textContent="Inquiry added to your follow-up list.";await refresh()}catch(e){notice.textContent=e.message||"Could not flag inquiry."}finally{followFlag.disabled=false}});
  const remove=make("button","btn ghost","Delete inquiry");remove.type="button";
- remove.addEventListener("click",async()=>{if(!confirm(studioLang==="es"?"¿Eliminar esta consulta de forma permanente?":"Delete this inquiry permanently?"))return;remove.disabled=true;try{const {error}=await client.from("slg_inquiries").delete().eq("id",row.id);if(error)throw error;selected=null;notice.textContent="Inquiry deleted.";await refresh()}catch(e){notice.textContent=e.message||"Could not delete inquiry."}finally{remove.disabled=false}});
+ remove.addEventListener("click",async()=>{if(STUDIO_NEON_PREVIEW){notice.textContent="Deletion unavailable in Neon staging.";return;}if(!confirm(studioLang==="es"?"¿Eliminar esta consulta de forma permanente?":"Delete this inquiry permanently?"))return;remove.disabled=true;try{const {error}=await client.from("slg_inquiries").delete().eq("id",row.id);if(error)throw error;selected=null;notice.textContent="Inquiry deleted.";await refresh()}catch(e){notice.textContent=e.message||"Could not delete inquiry."}finally{remove.disabled=false}});
  action.append(statusLabel,save);
  const emailActions=make("div","action-row");emailActions.append(sendReply,sendFollowUp,followFlag,remove);
  target.append(type,title,meta,message,links,replyBox,emailActions,notesLabel,action,notice);
