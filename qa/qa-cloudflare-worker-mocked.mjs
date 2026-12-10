@@ -104,6 +104,58 @@ try {
   assert.equal(requests.length, 0);
 
 
+  // Real Ed25519 signatures, simulated SQL only; never call a real Auth/Stripe provider.
+  {
+    const savedFetch=globalThis.fetch;
+    const issuer="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech";
+    const authEnv={...env,ENABLE_STUDIO_AUTH:"true",ENABLE_STUDIO_CORE_PRODUCTION:"true",NEON_AUTH_URL:issuer+"/neondb/auth",NEON_JWT_ISSUER:issuer,NEON_JWT_AUDIENCE:issuer};
+    const kid="11111111-1111-4111-8111-111111111111",subject="22222222-2222-4222-8222-222222222222",owner="33333333-3333-4333-8333-333333333333";
+    const signing=await crypto.subtle.generateKey("Ed25519",true,["sign","verify"]);
+    const wrongSigning=await crypto.subtle.generateKey("Ed25519",true,["sign","verify"]);
+    const publicKey=await crypto.subtle.exportKey("jwk",signing.publicKey);
+    let keyMode="active",identity=true,admin=true,sqlCalls=[];
+    globalThis.fetch=async(url,options)=>{
+      assert.equal(String(url),"https://"+hostname+"/sql","Production JWT must only read pinned Neon database");
+      const {query,params}=JSON.parse(options.body);sqlCalls.push(query);
+      if(query.includes("neon_auth.jwks")){
+        assert.deepEqual(params,[kid]);assert.match(query,/"expiresAt">now\(\)/);assert.match(query,/"createdAt"<=now\(\)/);assert.match(query,/alg='EdDSA'/);assert(!/privateKey|SELECT\s+\*/i.test(query));
+        if(keyMode==="offline")return Response.json({error:"unavailable"},{status:503});
+        if(keyMode==="expired")return Response.json({rows:[]});
+        return Response.json({rows:[{publicKey:JSON.stringify(keyMode==="invalid"?{...publicKey,d:"forbidden"}:publicKey)}]});
+      }
+      if(query.includes("SELECT id FROM neon_auth."))return Response.json({rows:identity&&params[0]===subject?[{id:subject}]:[]});
+      if(query.includes("JOIN public.app_admins"))return Response.json({rows:admin&&params[0]===subject?[{ownerId:owner}]:[]});
+      throw Error("Unexpected query");
+    };
+    const encode=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
+    const now=Math.floor(Date.now()/1000);
+    const claims={iss:issuer,aud:issuer,sub:subject,iat:now,exp:now+300};
+    async function token(overrides={},headerOverrides={},key=signing.privateKey){
+      const data=encode({alg:"EdDSA",kid,...headerOverrides})+"."+encode({...claims,...overrides});
+      return data+"."+Buffer.from(await crypto.subtle.sign("Ed25519",key,new TextEncoder().encode(data))).toString("base64url");
+    }
+    const call=async(t,o=origin)=>inspect(new Request("https://worker.example.invalid/studio/session",{method:"POST",headers:{Origin:o,Authorization:"Bearer "+t}}),authEnv);
+    try{
+      const good=await token();
+      assert.equal((await call(good)).body.ownerId,owner);
+      assert.equal(sqlCalls.length,3);
+      assert.equal((await call(await token({aud:"wrong"}))).status,401);
+      assert.equal((await call(await token({iss:"wrong"}))).status,401);
+      assert.equal((await call(await token({exp:1}))).status,401);
+      assert.equal((await call(await token({},{kid:"untrusted"}))).status,401);
+      assert.equal((await call(good,"https://invalid.example")).status,403);
+      assert.equal(sqlCalls.length,3,"Invalid claims and origin cannot access database");
+      assert.equal((await call(await token({},{},wrongSigning.privateKey))).status,401);
+      keyMode="expired";assert.equal((await call(good)).status,401);
+      keyMode="invalid";assert.equal((await call(good)).status,503);
+      keyMode="offline";assert.equal((await call(good)).status,503);
+      keyMode="active";identity=false;assert.equal((await call(good)).status,401);
+      identity=true;admin=false;assert.equal((await call(good)).status,403);
+      admin=true;assert.equal((await call(good)).status,200);
+      console.log("Production Studio JWT: exact active public key, Ed25519 signature, issuer/audience/expiry, verified identity, owner denial and database outage verified without external calls.");
+    }finally{globalThis.fetch=savedFetch}
+  }
+
   // Commercial Stripe uses a separate synthetic signing secret, never a LIVE key.
   const billingEnv={...env,SLG_APP_AUTH_RUNTIME:"production",SLG_COMMERCIAL_WEBHOOK_ENABLED:"true",SLG_BILLING_WEBHOOK_SECRET:"whsec_synthetic_qa_only"};
   const event={id:"evt_SyntheticQA123",created:Math.floor(Date.now()/1000),type:"invoice.paid",livemode:true,data:{object:{id:"in_SyntheticQA123"}}};
