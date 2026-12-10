@@ -1,9 +1,16 @@
 import { neon } from '@neondatabase/serverless';
 import worker from './worker.js';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+const issuer='https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech';
+const jwks=createRemoteJWKSet(new URL(issuer+'/neondb/auth/.well-known/jwks.json'));
+async function verifyStagingJwt(token){
+ try{const {payload}=await jwtVerify(token,jwks,{issuer,audience:issuer,requiredClaims:['iss','aud','sub','iat','exp'],algorithms:['EdDSA'],clockTolerance:5,maxTokenAge:'16m'});return payload.sub;}catch(e){if(['ERR_JWKS_TIMEOUT','ERR_JWKS_INVALID','ERR_JWKS_MULTIPLE_MATCHING_KEYS'].includes(e?.code)||e instanceof TypeError)throw Error('Staging JWT verifier unavailable');return null;}
+}
 const reply=(ok,status,code)=>Response.json({ok,...(code?{code}:{})},{status,headers:{'Cache-Control':'no-store'}});
 export default {async fetch(req,env,ctx){
  if(new URL(req.url).pathname!=='/internal/staging-neon-health'){
   const guardedEnv=Object.create(env);
+  guardedEnv.STAGING_JWT_VERIFIER=verifyStagingJwt;
   guardedEnv.STAGING_SQL_DRIVER=async(query,params)=>{
    if(env.DATABASE_URL||env.RESEND_API_KEY||env.STRIPE_APPS_LIVE_KEY||env.STRIPE_APPS_LIVE_ENABLED!=='false')throw Error('Staging isolation guard');
    const u=new URL(env.STAGING_DATABASE_URL);

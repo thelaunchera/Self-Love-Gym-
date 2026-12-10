@@ -45,6 +45,12 @@ async function validateJwt(req,env,production=false){
  if(!m||m[1].length>8192||!env.NEON_JWT_ISSUER||!env.NEON_JWT_AUDIENCE||!env.NEON_AUTH_URL)return null;
  const base=new URL(env.NEON_AUTH_URL);
  if(base.protocol!=="https:"||!base.hostname.endsWith(".neon.tech")||base.username||base.password||base.search||base.hash)return null;
+ if(!production&&env.SLG_APP_AUTH_RUNTIME==="staging"&&typeof env.STAGING_JWT_VERIFIER==="function"){
+  const subject=await env.STAGING_JWT_VERIFIER(m[1]);
+  if(typeof subject!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(subject))return null;
+  let rows;try{rows=await stagingSql(env,'SELECT id FROM neon_auth."user" WHERE id=$1::uuid AND "emailVerified"=true',[subject]);}catch{throw Error("Identity query failed");}
+  return rows.length===1&&rows[0].id===subject?subject:null;
+ }
  const decode=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
  const [h,p,s]=m[1].split(".");let header,claims,signature;
  try{header=JSON.parse(new TextDecoder().decode(decode(h)));claims=JSON.parse(new TextDecoder().decode(decode(p)));signature=decode(s)}catch{return null}

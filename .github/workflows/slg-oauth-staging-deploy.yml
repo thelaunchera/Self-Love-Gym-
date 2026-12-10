@@ -89,7 +89,7 @@ jobs:
           else throw Error('No existing staging database binding or repository staging secret');
           fs.writeFileSync(process.env.RUNNER_TEMP+'/metadata.json',JSON.stringify({main_module:'worker.mjs',compatibility_date:'2026-12-08',bindings}),{mode:0o600});
           JS
-          npm install --prefix "$RUNNER_TEMP/neon-build" --no-audit --no-fund --ignore-scripts @neondatabase/serverless@1.0.2 esbuild@0.25.12
+          npm install --prefix "$RUNNER_TEMP/neon-build" --no-audit --no-fund --ignore-scripts @neondatabase/serverless@1.0.2 esbuild@0.25.12 jose@6.1.0
           # Bundle the real database QA with the same pinned driver; normalize without logging credentials.
           NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/stripe-oauth-neon-live-qa.mjs --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/neon-live-qa.mjs"
           node --input-type=module <<'JS'
