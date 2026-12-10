@@ -104,7 +104,9 @@ jobs:
           STAGING_DATABASE_URL="$(cat "$RUNNER_TEMP/qa-db-url")" node "$RUNNER_TEMP/studio-admin-live-qa.mjs"
           echo "STAGING: direct Worker handler + real Neon admin read and isolated price draft QA completed (no real JWT involved)." >> "$GITHUB_STEP_SUMMARY"
           rm -f "$RUNNER_TEMP/qa-db-url"
-          NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/staging-entry.mjs --bundle --format=esm --platform=browser --loader:.html=text --loader:.js=text --outfile="$RUNNER_TEMP/worker.mjs"
+          cp public/self-love-gym/studio/push-sw.js public/self-love-gym/studio/push-sw.txt
+          NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/staging-entry.mjs --bundle --format=esm --platform=browser --loader:.html=text --loader:.txt=text --outfile="$RUNNER_TEMP/worker.mjs"
+          rm -f public/self-love-gym/studio/push-sw.txt
           echo "Staging bundle from commit $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           sha256sum "$RUNNER_TEMP/worker.mjs" | awk '{print "Bundled module SHA-256: " $1}' | tee -a "$GITHUB_STEP_SUMMARY"
           for route in '/studio/session' '/studio/products' '/apps/access' '/apps/preferences' '/stripe/oauth/callback'; do
