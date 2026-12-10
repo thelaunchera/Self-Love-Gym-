@@ -385,7 +385,33 @@ jobs:
             curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active-after-probe.json"
             jq -n -e --slurpfile a "$work/active-before.json" --slurpfile b "$work/active-after-probe.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
             echo "Actual Worker Neon commercial permissions verified; active deployment unchanged." | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "Candidate only: inherited bindings verified; current production traffic unchanged; commercial webhook remains disabled." | tee -a "$GITHUB_STEP_SUMMARY"
+            # One explicitly authorized deployment, pinned to the previously certified
+            # clean candidate. Never deploy the diagnostic variant or a future build.
+            approved_version="ad738e7e-d9c8-40f5-bf7f-e85a86b142b0"
+            approved_active="6b10cd29-3b95-48b9-bd30-4620b650dca8"
+            if [[ "$active_version" == "$approved_version" ]]; then
+              echo "Approved candidate already active; no deployment repeated."
+              exit 0
+            fi
+            [[ "$active_version" == "$approved_active" ]] || { echo "::error::Active version changed since owner authorization; no deployment."; exit 1; }
+            curl -fsS --max-time 30 -H "$auth" "$base/versions/$approved_version" > "$work/approved-inspect.json"
+            jq -n -e --slurpfile a "$work/settings.json" --slurpfile b "$work/approved-inspect.json" '$b[0].success==true and (($a[0].result.bindings|map({name,type})|sort_by(.name))==($b[0].result.resources.bindings|map({name,type})|sort_by(.name))) and all($b[0].result.resources.bindings[]; .name!="SLG_COMMERCIAL_READINESS_KEY" and .name!="SLG_COMMERCIAL_READINESS_EXPIRY" and (.name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or (.type=="plain_text" and .text=="false")))' >/dev/null
+            curl -fsS --max-time 30 -H "$auth" "https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions/$approved_version?include=modules" > "$work/approved-content.json"
+            jq -e --arg id "$approved_version" '.success and .result.id==$id and (.result.modules|length==1)' "$work/approved-content.json" >/dev/null
+            jq -er '.result.modules[0].content_base64' "$work/approved-content.json" | base64 -d > "$work/approved.mjs"
+            cmp -s "$work/approved.mjs" "$work/worker.mjs" || { echo "::error::Approved version differs from tested source; refusing deployment."; exit 1; }
+            curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active-final.json"
+            jq -n -e --slurpfile a "$work/active-before.json" --slurpfile b "$work/active-final.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+            jq -n --arg id "$approved_version" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/approved-deploy.json"
+            curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/approved-deploy.json" "$base/deployments" > "$work/approved-result.json"
+            jq -e '.success==true' "$work/approved-result.json" >/dev/null
+            curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/approved-active.json"
+            jq -e --arg id "$approved_version" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/approved-active.json" >/dev/null
+            root_status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://slg-api.thelaunchera.workers.dev/)
+            billing_status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST https://slg-api.thelaunchera.workers.dev/stripe/commercial/webhook)
+            echo "Production smoke: root=$root_status commercial_disabled=$billing_status"
+            [[ "$root_status" == 200 && "$billing_status" == 503 ]] || { echo "::error::Production smoke failed; verify deployment before further mutations."; exit 1; }
+            echo "Owner-authorized certified candidate deployed; commercial webhook disabled." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           jq -n --arg id "$version" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deployment.json"
