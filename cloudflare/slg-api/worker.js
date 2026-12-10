@@ -91,6 +91,35 @@ export default {async fetch(req,env){
  const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"content-type, apikey, authorization","Cache-Control":"no-store","Vary":"Origin"};
  const json=(body,status=200)=>Response.json(body,{status,headers});
  if(path==="/"&&req.method==="GET")return json({service:"Self Love Gym API",version:"1.1.1"});
+ // Commercial Stripe webhook: independent from coach Stripe Apps OAuth.
+ if(path==="/stripe/commercial/webhook"){
+  if(req.method!=="POST")return json({error:"Method not allowed"},405);
+  if(env.SLG_COMMERCIAL_WEBHOOK_ENABLED!=="true"||env.SLG_APP_AUTH_RUNTIME==="staging"||env.STAGING_DATABASE_URL||!env.SLG_BILLING_WEBHOOK_SECRET?.startsWith("whsec_"))return json({error:"Billing unavailable"},503);
+  try{
+   const raw=await req.text();
+   if(raw.length>1048576)return json({error:"Request too large"},413);
+   const parts=(req.headers.get("stripe-signature")||"").split(",").map(x=>x.trim());
+   const timestamps=parts.filter(x=>x.startsWith("t=")).map(x=>x.slice(2));
+   const t=timestamps[0];
+   if(timestamps.length!==1||!/^\d+$/.test(t)||Math.abs(Date.now()/1000-Number(t))>300)return json({error:"Invalid signature"},400);
+   const enc=new TextEncoder();
+   const key=await crypto.subtle.importKey("raw",enc.encode(env.SLG_BILLING_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+   let valid=false;
+   for(const part of parts.filter(x=>/^v1=[0-9a-f]{64}$/i.test(x))){
+    const bytes=Uint8Array.from(part.slice(3).match(/../g),h=>parseInt(h,16));
+    if(await crypto.subtle.verify("HMAC",key,bytes,enc.encode(t+"."+raw)))valid=true;
+   }
+   if(!valid)return json({error:"Invalid signature"},400);
+   let event;try{event=JSON.parse(raw)}catch{return json({error:"Invalid event"},400);}
+   if(!event||!/^evt_[A-Za-z0-9]+$/.test(event.id||"")||!Number.isSafeInteger(event.created)||event.created<=0||typeof event.type!=="string"||!event.data?.object)return json({error:"Invalid event"},400);
+   if(event.livemode!==true||event.account||event.context)return json({received:true,ignored:true});
+   const allowed=["checkout.session.completed","checkout.session.async_payment_succeeded","customer.subscription.created","customer.subscription.updated","customer.subscription.deleted","invoice.paid","invoice.payment_failed","charge.refunded"];
+   if(!allowed.includes(event.type))return json({received:true,ignored:true});
+   const rows=await sql(env,"SELECT slg_private.apply_commercial_stripe_event($1::jsonb) AS result",[JSON.stringify(event)]);
+   if(rows.length!==1||!["applied","duplicate","stale","ignored"].includes(rows[0].result))return json({error:"Billing unavailable"},503);
+   return json({received:true,result:rows[0].result});
+  }catch{return json({error:"Billing unavailable"},503);}
+ }
  if(path==="/session"&&env.ENABLE_STAGING_SESSION==="true"){
   if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
   const h={...headers,"Access-Control-Allow-Credentials":"true"};
