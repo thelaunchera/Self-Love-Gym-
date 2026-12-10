@@ -1082,13 +1082,14 @@ for(const [id,action] of [["push-enable","enable"],["push-test","test"],["push-d
 async function neonAuthRequest(path,body){
  const response=await fetch(STUDIO_NEON_AUTH+path,{method:body?"POST":"GET",credentials:"include",cache:"no-store",redirect:"error",headers:body?{"Content-Type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});
  const data=await response.json().catch(()=>({}));
- if(!response.ok)throw Error(data?.message||data?.error||"Neon Auth HTTP "+response.status);
+ if(!response.ok){const error=Error(data?.message||data?.error||"Neon Auth HTTP "+response.status);error.sessionMissing=path==="/get-session"&&response.status===401;throw error;}
  return {data,response};
 }
 async function getVerifiedNeonSession(){
  const {data,response}=await neonAuthRequest("/get-session");
  const jwt=response.headers.get("set-auth-jwt");
- if(!data?.user?.id||data.user.emailVerified!==true||!data.session?.expiresAt||!jwt)throw Error("Neon session incomplete or expired. Request a new code.");
+ if(!data?.user&&!data?.session){const error=Error("No active Neon session.");error.sessionMissing=true;throw error;}
+ if(!data?.user?.id||data.user.emailVerified!==true||!data.session?.expiresAt||!jwt)throw Error("Neon session could not be verified. Retry before requesting a code.");
  const {checkJwtLocally}=await import("/auth-staging/jwt-verifier.js");
  await checkJwtLocally(jwt,data.user.id,STUDIO_NEON_AUTH);
  return {user:data.user,jwt};
@@ -1158,6 +1159,7 @@ $("login-form").addEventListener("submit",async e=>{
  try{
   if(!STUDIO_NEON_PREVIEW)throw Error(studioLang==="es"?"Este acceso Neon está reservado para un ensayo aislado.":"This Neon sign-in is reserved for isolated staging.");
   if($("studio-otp-step").hidden){
+   try{await verifyNeonOwner();return;}catch(error){if(!error.sessionMissing)throw error;}
    studioNeonEmail=email;
    await neonAuthRequest("/email-otp/send-verification-otp",{email,type:"sign-in"});
    studioNeonOtpStep(true);
@@ -1173,7 +1175,7 @@ $("login-form").addEventListener("submit",async e=>{
  finally{$("login-submit").disabled=false;$("login-otp").value="";}
 });
 $("login-back").addEventListener("click",()=>{studioNeonOtpStep(false);setError("login-error","");$("login-email").focus()});
-async function signOut(){if(STUDIO_NEON_PREVIEW&&studioNeonSession){try{await neonAuthRequest("/sign-out",{})}catch(e){setError("workspace-alert",studioLang==="es"?"No se confirmó el cierre de sesión. Inténtalo de nuevo.":"Sign-out was not confirmed. Try again.");return;}}try{localStorage.removeItem(studioResumeKey())}catch{}studioNeonSession=null;studioNeonJwt=null;if(!STUDIO_NEON_PREVIEW)await client.auth.signOut();$("studio-neon-mode")?.remove();studioNeonOtpStep(false);ownerReady=false;studioTrail=[];editorialCache=null;editorialAt=0;editorialRun++;$("editorial-list").replaceChildren();rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
+async function signOut(){if(STUDIO_NEON_PREVIEW){try{await neonAuthRequest("/sign-out",{})}catch(e){setError("workspace-alert",studioLang==="es"?"No se confirmó el cierre de sesión. Inténtalo de nuevo.":"Sign-out was not confirmed. Try again.");return;}}try{localStorage.removeItem(studioResumeKey())}catch{}studioNeonSession=null;studioNeonJwt=null;if(!STUDIO_NEON_PREVIEW)await client.auth.signOut();$("studio-neon-mode")?.remove();studioNeonOtpStep(false);ownerReady=false;studioTrail=[];editorialCache=null;editorialAt=0;editorialRun++;$("editorial-list").replaceChildren();rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
 $("signout").addEventListener("click",signOut);$("mobile-logout").addEventListener("click",signOut);
 $("refresh").addEventListener("click",refresh);$("view-all").addEventListener("click",()=>setPage("inquiries"));
 $("filter-search").addEventListener("input",renderList);$("filter-status").addEventListener("change",renderList);
