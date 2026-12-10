@@ -16,50 +16,50 @@ jobs:
     env:
       SOURCE_DB_URL: ${{ secrets.SUPABASE_DB_URL || secrets.SUPSBASE_DB_URL }}
     steps:
-      - name: Verify source credentials without exposing them
+      - name: Verify source credentials using parsed connection parameters
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import os, urllib.parse
+          import os, socket, subprocess, urllib.parse
+          raw=os.environ.get("SOURCE_DB_URL","")
+          if not raw or raw != raw.strip():
+              raise SystemExit("::error::Missing secret or invalid whitespace")
           try:
-              raw = os.environ.get("SOURCE_DB_URL", "")
-              if not raw: raise SystemExit("Secret unavailable or empty")
-              if raw != raw.strip(): raise SystemExit("URL has surrounding whitespace")
-              u = urllib.parse.urlparse(raw)
-              ref = "atrkarecooxkzmpkxrdu"
-              if u.scheme not in ("postgres", "postgresql"): raise SystemExit("Invalid URL scheme")
-              if not u.password: raise SystemExit("Missing URL password")
-              if u.path != "/postgres": raise SystemExit("Unexpected database path")
-              assert (u.hostname == "db."+ref+".supabase.co" and u.port in (None,5432)) or (u.hostname and u.hostname.endswith(".pooler.supabase.com") and u.username == "postgres."+ref and u.port == 5432)
-          except Exception:
-              raise SystemExit("Missing or invalid source URL")
-          PY
-          python3 - <<'PY'
-          import os, urllib.parse, socket
-          u=urllib.parse.urlparse(os.environ["SOURCE_DB_URL"])
-          print("Endpoint type: "+("direct" if u.hostname.startswith("db.") else "session pooler"))
+              u=urllib.parse.urlsplit(raw)
+              ref="atrkarecooxkzmpkxrdu"
+              host=u.hostname
+              port=u.port or 5432
+              if u.scheme not in ("postgres","postgresql") or not u.password or u.path != "/postgres":
+                  raise ValueError("Missing URI components")
+              if not ((host == "db."+ref+".supabase.co" and port==5432) or (host and host.endswith(".pooler.supabase.com") and u.username=="postgres."+ref and port==5432)):
+                  raise ValueError("Unexpected project or port")
+              ip4=[a[4][0] for a in socket.getaddrinfo(host,port,type=socket.SOCK_STREAM) if a[0]==socket.AF_INET]
+              print("Connection method: "+("session pooler" if host.endswith(".pooler.supabase.com") else "direct"))
+              print("IPv4 DNS resolution: "+("available" if ip4 else "not available"))
+              env=os.environ.copy()
+              env.pop("SOURCE_DB_URL",None)
+              env.update(PGHOST=host,PGPORT=str(port),PGUSER=urllib.parse.unquote(u.username),PGPASSWORD=urllib.parse.unquote(u.password),PGDATABASE="postgres",PGSSLMODE="require",PGCONNECT_TIMEOUT="20",PGOPTIONS="-c default_transaction_read_only=on")
+              if ip4: env["PGHOSTADDR"]=ip4[0]
+          except (ValueError, TypeError, OSError, AttributeError):
+              raise SystemExit("::error::Invalid or unreachable database endpoint")
           try:
-              addresses=socket.getaddrinfo(u.hostname,u.port or 5432,type=socket.SOCK_STREAM)
-              print("IPv4 available: "+str(any(a[0]==socket.AF_INET for a in addresses)))
-              print("IPv6 available: "+str(any(a[0]==socket.AF_INET6 for a in addresses)))
-          except OSError:
-              print("DNS lookup failed")
+              res=subprocess.run(["psql","-X","-w","-At","-v","ON_ERROR_STOP=1","-c","SELECT CASE WHEN ssl AND current_setting('transaction_read_only')='on' THEN 1 ELSE 0 END FROM pg_stat_ssl WHERE pid=pg_backend_pid();"],env=env,capture_output=True,text=True,timeout=30)
+          except (OSError, subprocess.TimeoutExpired):
+              raise SystemExit("::error::PostgreSQL client unavailable or connection timed out")
+          if res.returncode:
+              err=res.stderr.lower()
+              if "password authentication failed" in err: reason="Authentication rejected"
+              elif "tenant or user not found" in err: reason="Pooler tenant or username rejected"
+              elif "could not translate host" in err: reason="PostgreSQL hostname resolution failed"
+              elif "timeout" in err or "connection refused" in err or "network is unreachable" in err: reason="Network connection failed"
+              elif "ssl" in err or "tls" in err: reason="TLS negotiation failed"
+              else: reason="Other connection/query error"
+              raise SystemExit("::error::"+reason)
+          if res.stdout.strip()!="1":
+              raise SystemExit("::error::TLS or read-only query verification failed")
+          print("Source authentication, TLS and read-only query verified.")
           PY
-          export PGSSLMODE=require PGCONNECT_TIMEOUT=20 PGOPTIONS='-c default_transaction_read_only=on'
-          command -v psql >/dev/null || { echo "::error::PostgreSQL client missing"; exit 1; }
-          err="$(mktemp)"
-          trap 'rm -f "$err"' EXIT
-          result="$(psql "$SOURCE_DB_URL" -X -w -At -v ON_ERROR_STOP=1 -c "SELECT CASE WHEN ssl AND current_setting('transaction_read_only') = 'on' THEN 1 ELSE 0 END FROM pg_stat_ssl WHERE pid=pg_backend_pid();" 2>"$err")" || {
-            if grep -qi "password authentication failed" "$err"; then echo "::error::Authentication rejected";
-            elif grep -qiE "could not translate host|name or service not known" "$err"; then echo "::error::DNS resolution failed";
-            elif grep -qiE "timeout|network is unreachable|connection refused" "$err"; then echo "::error::Network connection failed";
-            elif grep -qiE "SSL|TLS" "$err"; then echo "::error::TLS connection failed";
-            elif grep -qiE "tenant or user not found" "$err"; then echo "::error::Pooler tenant or user not found";
-            else echo "::error::Other PostgreSQL connection or query error"; fi; exit 1;
-          }
-          test "$result" = 1
-          echo "Source authentication, TLS and read-only query verified."
   backup:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
