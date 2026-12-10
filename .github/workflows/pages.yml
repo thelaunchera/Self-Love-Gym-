@@ -40,7 +40,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Build standalone site
         env:
-          VITE_SLG_NEON_LOGIN_ENABLED: ${{ vars.VITE_SLG_NEON_LOGIN_ENABLED }}
+          VITE_SLG_NEON_LOGIN_ENABLED: "true"
         run: npm run build
       - name: Verify all brand routes
         run: |
