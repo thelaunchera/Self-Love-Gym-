@@ -293,8 +293,19 @@ export default {async fetch(req,env){
     const products=await queryDb("SELECT id,name,price_usd,access_mode,billing_period,public_status,updated_at FROM public.slg_product_settings WHERE id=$1",[body.productId]);
     return products.length===1?json({ok:true,product:products[0]}):json({error:"Product unavailable"},404);
    }
-   // Draft pricing only. Never change live access mode or activate checkout here.
-   return json({error:"Pricing updates require verified draft storage"},409);
+   // Draft storage is isolated from active product settings and Stripe.
+   if(production)return json({error:"Pricing drafts staging only"},503);
+   if(!["better-eating","self-love-gym-coach-desk"].includes(body.productId))return json({error:"Product is not editable"},400);
+   if(body.action==="read_draft"){
+    const drafts=await queryDb("SELECT product_id,price_usd,access_mode,updated_at FROM slg_private.studio_price_drafts WHERE product_id=$1",[body.productId]);
+    return json({ok:true,draft:drafts[0]??null});
+   }
+   if(body.action==="save_draft"){
+    if(!Number.isSafeInteger(body.priceCents)||body.priceCents<0||body.priceCents>9999999999||!["free","paid"].includes(body.accessMode)||(body.accessMode==="free"?body.priceCents!==0:body.priceCents===0)||(body.productId==="self-love-gym-coach-desk"&&body.accessMode!=="paid"))return json({error:"Invalid draft price"},400);
+    const drafts=await queryDb("INSERT INTO slg_private.studio_price_drafts(product_id,price_usd,access_mode,updated_by) VALUES($1,$2::numeric/100,$3,$4::uuid) ON CONFLICT(product_id) DO UPDATE SET price_usd=EXCLUDED.price_usd,access_mode=EXCLUDED.access_mode,updated_by=EXCLUDED.updated_by,updated_at=now() RETURNING product_id,price_usd,access_mode,updated_at",[body.productId,body.priceCents,body.accessMode,id]);
+    return drafts.length===1?json({ok:true,draft:drafts[0]}):json({error:"Draft not saved"},503);
+   }
+   return json({error:"Invalid pricing action"},400);
   }catch{return json({error:"Studio unavailable"},503);}
  }
  if(path==="/apps/access"){
