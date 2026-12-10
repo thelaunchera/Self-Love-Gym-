@@ -100,6 +100,9 @@ jobs:
           fs.writeFileSync(process.env.RUNNER_TEMP+'/qa-db-url',b.text,{mode:0o600});
           JS
           STAGING_DATABASE_URL="$(cat "$RUNNER_TEMP/qa-db-url")" node "$RUNNER_TEMP/neon-live-qa.mjs"
+          NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/studio-admin-live-qa.mjs --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/studio-admin-live-qa.mjs"
+          STAGING_DATABASE_URL="$(cat "$RUNNER_TEMP/qa-db-url")" node "$RUNNER_TEMP/studio-admin-live-qa.mjs"
+          echo "STAGING: direct Worker handler + real Neon admin read and isolated price draft QA completed (no real JWT involved)." >> "$GITHUB_STEP_SUMMARY"
           rm -f "$RUNNER_TEMP/qa-db-url"
           NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/staging-entry.mjs --bundle --format=esm --platform=browser --loader:.html=text --outfile="$RUNNER_TEMP/worker.mjs"
           echo "Staging bundle from commit $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
