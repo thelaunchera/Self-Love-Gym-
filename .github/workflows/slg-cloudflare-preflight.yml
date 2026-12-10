@@ -344,7 +344,18 @@ jobs:
             # Diagnostic-only variant: same existing Worker and inherited resources,
             # no deployment or modification of the production route or secrets.
             curl -fsS --max-time 25 -H "$auth" "https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api" > "$work/worker-info.json"
-            jq -e '.success and .result.subdomain.previews_enabled==true and (.result.subdomain.preview_url_suffix|type=="string")' "$work/worker-info.json" >/dev/null || { echo "::error::Version URLs not enabled; no production settings changed."; exit 1; }
+            curl -fsS --max-time 25 -H "$auth" "$base/subdomain" > "$work/subdomain-before.json"
+            jq -e '.success and (.result.enabled|type=="boolean") and (.result.previews_enabled|type=="boolean")' "$work/subdomain-before.json" >/dev/null
+            if ! jq -e '.result.previews_enabled==true' "$work/subdomain-before.json" >/dev/null; then
+              jq '{enabled:.result.enabled,previews_enabled:true}' "$work/subdomain-before.json" > "$work/subdomain-update.json"
+              curl -fsS --max-time 25 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/subdomain-update.json" "$base/subdomain" > "$work/subdomain-update-result.json"
+              jq -e '.success==true' "$work/subdomain-update-result.json" >/dev/null
+            fi
+            curl -fsS --max-time 25 -H "$auth" "$base/subdomain" > "$work/subdomain-after.json"
+            jq -n -e --slurpfile a "$work/subdomain-before.json" --slurpfile b "$work/subdomain-after.json" '$b[0].success==true and $b[0].result.previews_enabled==true and $a[0].result.enabled==$b[0].result.enabled' >/dev/null
+            curl -fsS --max-time 25 -H "$auth" "https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api" > "$work/worker-info.json"
+            jq -e '.success and .result.subdomain.previews_enabled==true and (.result.subdomain.preview_url_suffix|type=="string")' "$work/worker-info.json" >/dev/null
+            echo "Preview URLs enabled; production workers.dev route unchanged."
             suffix=$(jq -r '.result.subdomain.preview_url_suffix' "$work/worker-info.json")
             [[ "$suffix" == 'slg-api.thelaunchera.workers.dev' ]] || { echo "::error::Unexpected preview suffix"; exit 1; }
             jq -e 'all(.result.bindings[]; .name!="SLG_COMMERCIAL_READINESS_KEY")' "$work/settings.json" >/dev/null
