@@ -1313,7 +1313,7 @@ async function loadCoachDeskPrice(){
  if(!ownerReady)return;
  const status=$("coach-desk-price-status"),input=$("coach-desk-price");
  if(!status||!input)return;
- status.textContent=studioLang==="es"?"Cargando precio de Stripe…":"Loading Stripe price…";
+ status.textContent=STUDIO_NEON_PREVIEW?(studioLang==="es"?"Cargando precio de borrador…":"Loading draft price…"):(studioLang==="es"?"Cargando precio de Stripe…":"Loading Stripe price…");
  try{
   if(STUDIO_NEON_PREVIEW){const {product}=await studioNeonCall("/studio/products",{action:"read",productId:"self-love-gym-coach-desk"});const {draft}=await studioNeonCall("/studio/products",{action:"read_draft",productId:product.id});input.value=Number(draft?.price_usd??product.price_usd).toFixed(2);status.textContent=(studioLang==="es"?"Catálogo de ensayo: $":"Staging catalog: $")+Number(product.price_usd).toFixed(2)+" · "+(studioLang==="es"?"Solo borrador; no Stripe":"Draft only; no Stripe");$("coach-desk-price-save").textContent=studioLang==="es"?"Guardar borrador":"Save draft";return;}
   const out=await slgCoachBillingAction({action:"get_config"});
@@ -1326,7 +1326,7 @@ async function loadCoachDeskPrice(){
 $("coach-desk-price-save").addEventListener("click",async()=>{
  const input=$("coach-desk-price"),status=$("coach-desk-price-status"),button=$("coach-desk-price-save"),amount=Number(input.value);
  if(!Number.isFinite(amount)||amount<0.5||amount>10000||Math.abs(amount*100-Math.round(amount*100))>0.000001){status.textContent=studioLang==="es"?"Introduce un precio mensual entre $0.50 y $10,000.":"Enter a monthly price between $0.50 and $10,000.";return;}
- button.disabled=true;status.textContent=studioLang==="es"?"Sincronizando el nuevo precio con Stripe…":"Syncing new price with Stripe…";
+ button.disabled=true;status.textContent=STUDIO_NEON_PREVIEW?(studioLang==="es"?"Guardando borrador en Neon…":"Saving draft in Neon…"):(studioLang==="es"?"Sincronizando el nuevo precio con Stripe…":"Syncing new price with Stripe…");
  try{
   if(STUDIO_NEON_PREVIEW){const {draft}=await studioNeonCall("/studio/products",{action:"save_draft",productId:"self-love-gym-coach-desk",priceCents:Math.round(amount*100),accessMode:"paid"});input.value=Number(draft.price_usd).toFixed(2);status.textContent=studioLang==="es"?"Borrador guardado; Stripe intacto.":"Draft saved; Stripe unchanged.";return;}
   const out=await slgCoachBillingAction({action:"update_price",amountCents:Math.round(amount*100)});
