@@ -131,3 +131,21 @@ if(before[0].n===0){
  console.log('STAGING WORKER: a user draft already exists. Preserved it; write QA skipped.');
 }
 console.log('STAGING WORKER: admin, product/freebie/inbox/notification/editorial read contracts and unauthorized guards passed.');
+
+const financeRoute='/studio/commercial-finance';
+assert.equal((await call(financeRoute,{},false)).status,401);
+assert.equal((await call(financeRoute,{},true,'https://evil.example')).status,403);
+const finance=await call(financeRoute);
+assert.equal(finance.status,200,'Real rehearsal database finance read');
+const expected=(await query(`SELECT (SELECT coalesce(sum(amount_paid),0)::text FROM slg_private.commercial_paid_invoices WHERE currency='usd') AS gross,(SELECT coalesce(sum(amount_refunded),0)::text FROM slg_private.commercial_refunds WHERE currency='usd' AND stripe_subscription_id IS NOT NULL) AS refunds,(SELECT count(*)::int FROM slg_private.commercial_refunds WHERE stripe_subscription_id IS NULL) AS pending,(SELECT count(*)::int FROM slg_private.commercial_paid_invoices WHERE currency='usd' AND amount_paid>0) AS invoices,(SELECT count(*)::int FROM public.coach_subscriptions s JOIN public.slg_billing_prices p ON p.stripe_price_id=s.price_id AND p.status IN ('active','legacy') WHERE s.checkout_verified AND s.status IN ('active','trialing') AND s.current_period_end>now()) AS active`))[0];
+assert.equal(finance.data.summary.currency,'USD');
+assert.equal(finance.data.summary.grossCents,expected.gross);
+assert.equal(finance.data.summary.refundCents,expected.refunds);
+assert.equal(finance.data.summary.netCents,String(BigInt(expected.gross)-BigInt(expected.refunds)));
+assert.equal(finance.data.summary.pendingAttribution,expected.pending);
+assert.equal(finance.data.summary.paidInvoices,expected.invoices);
+assert.equal(finance.data.summary.activeSubscriptions,expected.active);
+const denied=await worker.fetch(new Request(preview+financeRoute,{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+fakeToken,'Content-Type':'application/json'},body:'{}'}),{...env,STAGING_JWT_VERIFIER:async()=> '00000000-0000-4000-8000-000000000000'},{});
+assert.equal(denied.status,403);
+assert.equal((await denied.json()).summary,undefined);
+console.log('STAGING FINANCE: actual Neon SQL totals, current connection permissions, and owner/foreign/unauthenticated guards verified with local synthetic JWT.');
