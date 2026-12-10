@@ -1033,7 +1033,22 @@ async function verifyNeonOwner(){
   const products=await Promise.all(["self-love-gym-free","better-eating","self-love-gym-coach-desk"].map(productId=>studioNeonCall("/studio/products",{action:"read",productId})));
   const panel=document.createElement("section");panel.className="panel";panel.id="neon-preview-products";
   const heading=document.createElement("h2");heading.textContent=studioLang==="es"?"Productos · ensayo Neon":"Products · Neon staging";panel.append(heading);
-  for(const {product} of products){const item=document.createElement("p");item.textContent=product.name+" · $"+Number(product.price_usd).toFixed(2)+" · "+product.access_mode;panel.append(item)}
+  for(const {product} of products){
+   const es=studioLang==="es",card=make("section","panel");card.append(make("h3","",product.name),make("p","",(es?"Precio activo en ensayo: ":"Active staging price: ")+"$"+Number(product.price_usd).toFixed(2)+" · "+product.access_mode));panel.append(card);
+   if(!["better-eating","self-love-gym-coach-desk"].includes(product.id))continue;
+   const status=make("p","");status.setAttribute("role","status");card.append(status);
+   try{
+    const {draft}=await studioNeonCall("/studio/products",{action:"read_draft",productId:product.id});
+    const modeLabel=make("label","",es?"Modalidad del borrador":"Draft access mode"),mode=make("select","");
+    for(const key of (product.id==="better-eating"?["free","paid"]:["paid"])){const opt=make("option","",key==="free"?(es?"Gratis":"Free"):(es?"De pago":"Paid"));opt.value=key;mode.append(opt)}
+    mode.value=draft?.access_mode??product.access_mode;
+    const priceLabel=make("label","",es?"Precio del borrador (USD)":"Draft price (USD)"),price=make("input","");price.type="text";price.inputMode="decimal";price.value=Number(draft?.price_usd??product.price_usd).toFixed(2);
+    const sync=()=>{price.disabled=mode.value==="free";if(price.disabled)price.value="0.00"};mode.addEventListener("change",sync);sync();modeLabel.append(mode);priceLabel.append(price);
+    const save=make("button","btn",es?"Guardar borrador":"Save draft");save.type="button";card.append(modeLabel,priceLabel,make("p","mini-note",es?"No modifica Stripe ni el catálogo activo.":"Does not change Stripe or the active catalog."),save);
+    status.textContent=draft?(es?"Borrador guardado":"Saved draft"):(es?"Sin borrador":"No draft");
+    save.addEventListener("click",async()=>{save.disabled=mode.disabled=price.disabled=true;try{const raw=price.value.trim().replace(",",".");if(!/^\d{1,8}(\.\d{1,2})?$/.test(raw))throw Error("Invalid price");const [whole,fraction=""]=raw.split(".");const priceCents=Number(whole)*100+Number(fraction.padEnd(2,"0"));const {draft:updated}=await studioNeonCall("/studio/products",{action:"save_draft",productId:product.id,priceCents,accessMode:mode.value});if(updated?.product_id!==product.id)throw Error("Invalid draft");mode.value=updated.access_mode;price.value=Number(updated.price_usd).toFixed(2);status.textContent=es?"Borrador guardado en Neon":"Draft saved in Neon"}catch{status.textContent=es?"No se pudo guardar. Revisa el precio e inténtalo nuevamente.":"Could not save. Check the price and retry."}finally{save.disabled=mode.disabled=false;sync()}});
+   }catch{status.textContent=es?"Borrador no disponible.":"Draft unavailable."}
+  }
   const summary=document.createElement("section");const title=document.createElement("h2");title.textContent=studioLang==="es"?"Resumen administrativo":"Administrative overview";summary.append(title);panel.append(summary);
   try{
    const {counts}=await studioNeonCall("/studio/overview");
