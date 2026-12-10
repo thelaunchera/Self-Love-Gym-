@@ -1030,12 +1030,13 @@ async function verifyNeonOwner(){
  try{
   const authorized=await studioNeonCall("/studio/session");
   if(!authorized?.ownerId)throw Error("Studio administrator access not verified.");
-  // Do not open legacy Supabase administration using a Neon session.
-  const legacy=await client.auth.getSession();
-  if(!legacy?.data?.session||legacy.data.session.user.id!==authorized.ownerId)throw Error("Neon administrator verified. The remaining legacy Studio modules require a separate protected Neon data adapter before opening.");
-  const {data:who}=await client.auth.getUser();
-  if(who?.user?.id!==authorized.ownerId)throw Error("Legacy Studio administrator session mismatch.");
-  return verifyOwner();
+  const products=await Promise.all(["self-love-gym-free","better-eating","self-love-gym-coach-desk"].map(productId=>studioNeonCall("/studio/products",{action:"read",productId})));
+  const panel=document.createElement("section");panel.className="panel";panel.id="neon-preview-products";
+  const heading=document.createElement("h2");heading.textContent=studioLang==="es"?"Productos · ensayo Neon":"Products · Neon staging";panel.append(heading);
+  for(const {product} of products){const item=document.createElement("p");item.textContent=product.name+" · $"+Number(product.price_usd).toFixed(2)+" · "+product.access_mode;panel.append(item)}
+  const note=document.createElement("p");note.textContent=studioLang==="es"?"Lectura administrativa verificada. Los demás módulos y cambios de precios siguen pendientes de migración.":"Authorized product read. Other modules and price changes remain pending migration.";panel.append(note);
+  const logout=document.createElement("button");logout.className="btn";logout.textContent=studioLang==="es"?"Cerrar sesión":"Log out";logout.addEventListener("click",async()=>{try{await neonAuthRequest("/sign-out",{});studioNeonSession=null;studioNeonJwt=null;panel.remove();$("login-form").hidden=false;studioNeonOtpStep(false);setError("login-error","")}catch(e){setError("login-error",e.message)}});panel.append(logout);
+  document.getElementById("neon-preview-products")?.remove();$("login-form").after(panel);$("login-form").hidden=true;setError("login-error","");return true;
  }catch(error){studioNeonJwt=null;studioNeonSession=null;throw error}
 }
 function studioNeonOtpStep(waiting){
