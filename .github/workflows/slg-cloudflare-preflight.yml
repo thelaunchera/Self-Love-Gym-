@@ -136,7 +136,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Deploy owner-authorized signature validator with commercial processing disabled
+      - name: Certify existing signature validator without redeploying
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/slg-neon-stripe-reconciled-20261209' && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash
         run: |
@@ -186,62 +186,19 @@ jobs:
           echo "Active signing secret binding present; reviewed code unchanged; root HTTP $root; disabled webhook HTTP $billing."
           curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
           jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/after.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
-          echo "Existing production baseline and candidate QA certified."
-          # Owner-authorized signature-only deployment. Pin source and retain every
-          # existing active binding except the two expired diagnostic bindings.
-          # The signing secret is inherited, never read, recreated or rotated.
-          git show 4cc933905e9acfa8eb739a366417ec0a4ec5ed2b:cloudflare/slg-api/worker.js > "$work/authorized-source.js"
-          cmp -s "$work/authorized-source.js" cloudflare/slg-api/worker.js || { echo "::error::Worker source changed since signature validator approval."; exit 1; }
-          cmp -s "$work/active.mjs" "$work/reviewed.mjs" || { echo "::error::Active validator differs from approved source."; exit 1; }
-          jq -e 'any(.result.resources.bindings[];.name=="SLG_COMMERCIAL_WEBHOOK_ENABLED" and .type=="plain_text" and .text=="false") and any(.result.resources.bindings[];.name=="SLG_COMMERCIAL_SIGNATURE_ONLY" and .type=="plain_text" and .text=="true") and any(.result.resources.bindings[];.name=="SLG_COMMERCIAL_SIGNATURE_EXPIRY" and .type=="plain_text" and (.text|test("^[0-9]{1,12}$")))' "$work/version.json" >/dev/null || { echo "::error::Active signature-only configuration mismatch."; exit 1; }
-          echo "Active validator code and signature-only flags confirmed; renewing expiry only."
-          expiry=$(($(date +%s)+7200))
-          jq --arg expiry "$expiry" '
-            {main_module:"worker.mjs",bindings:(.result.resources.bindings|map(select(.name!="SLG_COMMERCIAL_READINESS_KEY" and .name!="SLG_COMMERCIAL_READINESS_EXPIRY" and .name!="SLG_COMMERCIAL_SIGNATURE_ONLY" and .name!="SLG_COMMERCIAL_SIGNATURE_EXPIRY" and .name!="SLG_COMMERCIAL_WEBHOOK_ENABLED")|{name,type:"inherit"}) + [{name:"SLG_COMMERCIAL_WEBHOOK_ENABLED",type:"plain_text",text:"false"},{name:"SLG_COMMERCIAL_SIGNATURE_ONLY",type:"plain_text",text:"true"},{name:"SLG_COMMERCIAL_SIGNATURE_EXPIRY",type:"plain_text",text:$expiry}])}
-            + (if .result.resources.script.compatibility_date then {compatibility_date:.result.resources.script.compatibility_date} else {} end)
-            + (if (.result.resources.script.compatibility_flags|type)=="array" then {compatibility_flags:.result.resources.script.compatibility_flags} else {} end)
-          ' "$work/version.json" > "$work/metadata.json"
-          cp "$work/active.mjs" "$work/worker.mjs"
-          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/preupload.json"
-          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/preupload.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
-          curl -fsS --max-time 60 -X POST -H "$auth" -F "metadata=@$work/metadata.json;type=application/json" -F "worker.mjs=@$work/worker.mjs;type=application/javascript+module" "$base/versions?bindings_inherit=strict" > "$work/upload.json"
-          version=$(jq -er 'select(.success==true)|.result.id' "$work/upload.json")
-          [[ "$version" =~ ^[a-f0-9-]{36}$ ]]
-          curl -fsS --max-time 30 -H "$auth" "$base/versions/$version" > "$work/candidate.json"
-          jq -n -e --arg expiry "$expiry" --slurpfile a "$work/version.json" --slurpfile b "$work/candidate.json" '
-            $b[0].success==true and
-            (($a[0].result.resources.bindings|map(select(.name!="SLG_COMMERCIAL_READINESS_KEY" and .name!="SLG_COMMERCIAL_READINESS_EXPIRY" and .name!="SLG_COMMERCIAL_SIGNATURE_ONLY" and .name!="SLG_COMMERCIAL_SIGNATURE_EXPIRY" and .name!="SLG_COMMERCIAL_WEBHOOK_ENABLED")|{name,type})|sort_by(.name))==($b[0].result.resources.bindings|map(select(.name!="SLG_COMMERCIAL_SIGNATURE_ONLY" and .name!="SLG_COMMERCIAL_SIGNATURE_EXPIRY" and .name!="SLG_COMMERCIAL_WEBHOOK_ENABLED")|{name,type})|sort_by(.name))) and
-            any($b[0].result.resources.bindings[];.name=="SLG_BILLING_WEBHOOK_SECRET" and .type=="secret_text") and
-            any($b[0].result.resources.bindings[];.name=="SLG_COMMERCIAL_WEBHOOK_ENABLED" and .type=="plain_text" and .text=="false") and
-            any($b[0].result.resources.bindings[];.name=="SLG_COMMERCIAL_SIGNATURE_ONLY" and .type=="plain_text" and .text=="true") and
-            any($b[0].result.resources.bindings[];.name=="SLG_COMMERCIAL_SIGNATURE_EXPIRY" and .type=="plain_text" and .text==$expiry)
-          ' >/dev/null
-          curl -fsS --max-time 30 -H "$auth" "https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions/$version?include=modules" > "$work/candidate-content.json"
-          jq -e --arg id "$version" '.success and .result.id==$id and (.result.modules|length==1)' "$work/candidate-content.json" >/dev/null
-          jq -er '.result.modules[0].content_base64' "$work/candidate-content.json" | base64 -d > "$work/candidate.mjs"
-          cmp -s "$work/candidate.mjs" "$work/worker.mjs"
-          preview="https://${version:0:8}-slg-api.thelaunchera.workers.dev"
-          unsigned=$(curl -sS --max-time 25 -o /dev/null -w '%{http_code}' -X POST "$preview/stripe/commercial/webhook" -H 'Content-Type: application/json' --data '{}')
-          [[ "$unsigned" == 400 ]] || { echo "::error::Candidate did not reject unsigned payload as expected: HTTP $unsigned."; exit 1; }
-          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/predeploy.json"
-          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/predeploy.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
-          jq -n --arg id "$version" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deploy.json"
-          curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deploy.json" "$base/deployments" > "$work/deploy-result.json"
-          jq -e '.success==true' "$work/deploy-result.json" >/dev/null
-          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/final.json"
-          jq -e --arg id "$version" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/final.json" >/dev/null
-          # Deployment metadata can precede propagation on workers.dev.
-          # Poll boundedly; distinguish transient old route (503) from bad signatures.
-          for attempt in $(seq 1 12); do
-            root=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://slg-api.thelaunchera.workers.dev/)
-            unsigned=$(curl -sS --max-time 15 -o "$work/smoke.json" -w '%{http_code}' -X POST https://slg-api.thelaunchera.workers.dev/stripe/commercial/webhook -H 'Content-Type: application/json' --data '{}')
-            echo "Signature-only propagation attempt=$attempt root=$root unsigned=$unsigned"
-            if [[ "$root" == 200 && "$unsigned" == 400 ]] && jq -e '.error=="Invalid signature"' "$work/smoke.json" >/dev/null; then break; fi
-            [[ "$attempt" != 12 ]] || { echo "::error::Production validator not reachable after propagation checks; no further deployment."; exit 1; }
-            sleep 5
-          done
-          echo "Signature-only deployed version=$version expiry=$expiry root=$root unsigned=$unsigned"
-          echo "Signature validator deployed; commercial processing remains explicitly false; existing Stripe signing secret inherited." | tee -a "$GITHUB_STEP_SUMMARY"
+          cmp -s "$work/active.mjs" "$work/reviewed.mjs" || { echo "::error::Active validator differs from reviewed code."; exit 1; }
+          now=$(date +%s)
+          expiry=$(jq -er '.result.resources.bindings[]|select(.name=="SLG_COMMERCIAL_SIGNATURE_EXPIRY" and .type=="plain_text")|.text|select(test("^[0-9]{1,12}$"))' "$work/version.json")
+          jq -e 'any(.result.resources.bindings[];.name=="SLG_COMMERCIAL_WEBHOOK_ENABLED" and .type=="plain_text" and .text=="false") and any(.result.resources.bindings[];.name=="SLG_COMMERCIAL_SIGNATURE_ONLY" and .type=="plain_text" and .text=="true")' "$work/version.json" >/dev/null
+          if (( expiry > now )); then
+            [[ "$billing" == 400 ]] || { echo "::error::Signature-only window active but unsigned request not rejected as expected."; exit 1; }
+            echo "Existing signature-only window valid; expiry=$expiry; no renewal performed."
+          else
+            [[ "$billing" == 503 ]] || { echo "::error::Expired signature-only window must reject processing."; exit 1; }
+            echo "Signature-only window expired safely; commercial processing remains disabled."
+          fi
+          echo "Read-only production certification completed; no deployments or credential changes." | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Prepare commercial candidate or publish previously authorized callback
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/neon-coach-stripe-read' && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash
