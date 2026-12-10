@@ -31,11 +31,18 @@ const inspect = async (request, values = env) => {
 
 let requests = [];
 let deliveryLimit = false;
+let commercialResult = 'applied';
 globalThis.fetch = async (url, options) => {
   const address = String(url);
   requests.push({ address, options });
   if (address === `https://${hostname}/sql`) {
     const { query } = JSON.parse(options.body);
+    if (query === "SELECT slg_private.apply_commercial_stripe_event($1::jsonb) AS result") {
+      const {params}=JSON.parse(options.body);
+      assert.equal(params.length,1);
+      assert.equal(JSON.parse(params[0]).id,"evt_SyntheticQA123");
+      return Response.json({rows:[{result:commercialResult}]});
+    }
     if (query.includes("INSERT INTO public.slg_freebie_orders")) {
       return Response.json({ rows: deliveryLimit ? [] : [{ id: "synthetic-queue-row" }] });
     }
@@ -96,6 +103,44 @@ try {
   assert.equal(invalidOrigin.status, 403);
   assert.equal(requests.length, 0);
 
+
+  // Commercial Stripe uses a separate synthetic signing secret, never a LIVE key.
+  const billingEnv={...env,SLG_APP_AUTH_RUNTIME:"production",SLG_COMMERCIAL_WEBHOOK_ENABLED:"true",SLG_BILLING_WEBHOOK_SECRET:"whsec_synthetic_qa_only"};
+  const event={id:"evt_SyntheticQA123",created:Math.floor(Date.now()/1000),type:"invoice.paid",livemode:true,data:{object:{id:"in_SyntheticQA123"}}};
+  const enc=new TextEncoder();
+  const key=await crypto.subtle.importKey("raw",enc.encode(billingEnv.SLG_BILLING_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  async function billingRequest(payload=event,{timestamp=Math.floor(Date.now()/1000),invalid=false,method="POST",unsigned=false}={}){
+    const raw=JSON.stringify(payload);
+    const signed=await crypto.subtle.sign("HMAC",key,enc.encode(timestamp+"."+raw));
+    const hex=Array.from(new Uint8Array(signed),x=>x.toString(16).padStart(2,"0")).join("");
+    const headers=unsigned?{}:{"Stripe-Signature":"t="+timestamp+",v1="+(invalid?"0".repeat(64):hex)};
+    return new Request("https://worker.example.invalid/stripe/commercial/webhook",{method,headers,...(method==="POST"?{body:raw}:{})});
+  }
+  requests=[];
+  assert.equal((await inspect(await billingRequest(),env)).status,503,"Disabled commercial webhook must fail closed");
+  assert.equal((await inspect(await billingRequest(),{...billingEnv,SLG_APP_AUTH_RUNTIME:"staging"})).status,503);
+  assert.equal((await inspect(await billingRequest(),{...billingEnv,STAGING_DATABASE_URL:"isolated"})).status,503);
+  assert.equal((await inspect(await billingRequest(event,{method:"GET"}),billingEnv)).status,405);
+  assert.equal((await inspect(await billingRequest(event,{unsigned:true}),billingEnv)).status,400);
+  assert.equal((await inspect(await billingRequest(event,{invalid:true}),billingEnv)).status,400);
+  assert.equal((await inspect(await billingRequest(event,{timestamp:Math.floor(Date.now()/1000)-301}),billingEnv)).status,400);
+  for(const ignored of [{...event,livemode:false},{...event,account:"acct_Synthetic"},{...event,context:"acct_Synthetic"},{...event,type:"payment_intent.created"}]){
+    const result=await inspect(await billingRequest(ignored),billingEnv);
+    assert.equal(result.status,200);
+    assert.equal(result.body.ignored,true);
+  }
+  assert.equal(requests.length,0,"Rejected or ignored webhook events must never reach Neon");
+  for(const status of ["applied","duplicate","stale","ignored"]){
+    commercialResult=status;
+    const result=await inspect(await billingRequest(),billingEnv);
+    assert.equal(result.status,200);
+    assert.equal(result.body.result,status);
+  }
+  assert.equal(requests.length,4);
+  assert(requests.every(r=>r.address==="https://"+hostname+"/sql"),"Commercial webhook may call only Neon");
+  commercialResult="unexpected";
+  assert.equal((await inspect(await billingRequest(),billingEnv)).status,503);
+  console.log("Commercial webhook synthetic QA: signature, replay window, disabled/staging guards, account isolation, processor result contract, zero real network calls.");
   console.log("Worker synthetic QA: origin, consent, Neon routing, mock Resend receipt and idempotency path passed; zero real network calls.");
 } finally {
   globalThis.fetch = originalFetch;
