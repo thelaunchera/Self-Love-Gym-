@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      SOURCE_DB_URL: ${{ secrets.SUPABASE_DB_URL || secrets.SUPSBASE_DB_URL }}
+      SOURCE_DB_URL: ${{ secrets.SUPSBASE_DB_URL }}
     steps:
       - name: Verify source credentials using parsed connection parameters
         shell: bash
@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      SOURCE_DB_URL: ${{ secrets.SUPABASE_DB_URL || secrets.SUPSBASE_DB_URL }}
+      SOURCE_DB_URL: ${{ secrets.SUPSBASE_DB_URL }}
       BACKUP_PASSPHRASE: ${{ secrets.DB_BACKUP_PASSPHRASE }}
       RCLONE_CONFIG_DRIVE_TYPE: drive
       RCLONE_CONFIG_DRIVE_TOKEN: ${{ secrets.DB_BACKUP_DRIVE_TOKEN }}
