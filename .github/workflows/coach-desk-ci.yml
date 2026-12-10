@@ -117,6 +117,49 @@ jobs:
         run: node qa/qa-workout-transfer-browser.mjs
       - name: Run iPhone and desktop Coach Desk smoke tests
         run: node qa/calendar-smoke.mjs
+      - name: Check public Gym HTTP routes (read-only, no deploy)
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, socket, ssl, subprocess, urllib.parse, urllib.request
+          from pathlib import Path
+          host = "gym.thelaunchera.com"
+          routes = ["/self-love-gym/", "/workout/", "/eating/", "/apps/self-love-gym/", "/self-love-gym/studio/", "/email-preferences/"]
+          results = []
+          try:
+              resolved = sorted({info[4][0] for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)})
+          except Exception as exc:
+              resolved = []
+              dns_error = str(exc)
+          else:
+              dns_error = None
+          for route in routes:
+              url = "https://" + host + route
+              item = {"route": route, "dns_ok": bool(resolved), "dns_error": dns_error, "status": None, "final_url": None, "tls_ok": False, "error": None}
+              if resolved:
+                  try:
+                      req = urllib.request.Request(url, headers={"User-Agent": "SLG-CI-readonly-route-check/1.0"}, method="GET")
+                      with urllib.request.urlopen(req, timeout=12, context=ssl.create_default_context()) as response:
+                          item["status"] = response.status
+                          item["final_url"] = response.url
+                          item["tls_ok"] = response.url.startswith("https://")
+                          response.read(256)
+                  except urllib.error.HTTPError as exc:
+                      item["status"] = exc.code
+                      item["final_url"] = exc.url
+                      item["tls_ok"] = True
+                      item["error"] = "HTTP status " + str(exc.code)
+                  except Exception as exc:
+                      item["error"] = type(exc).__name__ + ": " + str(exc)
+              results.append(item)
+              print(json.dumps(item, sort_keys=True))
+          Path("qa-screenshots").mkdir(exist_ok=True)
+          Path("qa-screenshots/slg-external-http.json").write_text(json.dumps({"host": host, "routes": results}, indent=2) + "\\n", encoding="utf-8")
+          if any(not r["dns_ok"] or not r["tls_ok"] or r["status"] != 200 or urllib.parse.urlparse(r["final_url"] or "").hostname != host for r in results):
+              raise SystemExit("Gym external HTTP certification failed; no deployment triggered")
+          PY
       - name: Upload responsive QA screenshots
         if: always()
         uses: actions/upload-artifact@v4
