@@ -1033,7 +1033,7 @@ async function verifyNeonOwner(){
  studioNeonSession=session.user;studioNeonJwt=session.jwt;
  try{
   const authorized=await studioNeonCall("/studio/session");
-  if(!authorized?.ownerId||!/^([0-9a-f]{8}-){4}[0-9a-f]{12}$/i.test(String(authorized.ownerId)))throw Error("Studio administrator access not verified.");
+  if(!authorized?.ownerId||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(authorized.ownerId)))throw Error("Studio administrator access not verified.");
   activeUser={id:String(authorized.ownerId),email:session.user.email||""};ownerReady=true;
   try{localStorage.setItem("slgAnalyticsOptOut","1")}catch{}
   $("push-diagnostic").hidden=true;$("push-diagnostic-status").textContent="";
@@ -1135,7 +1135,7 @@ function analyticsRows(id,items,labelKey,valueKey,formatLabel){
  for(const item of items){const row=make("div","analytics-row");const label=formatLabel?formatLabel(item[labelKey]):String(item[labelKey]||"—");row.append(make("span","",label),make("strong","",Number(item[valueKey]||0).toLocaleString(studioLang==="es"?"es-419":"en-US")));target.append(row)}
 }
 async function loadAnalytics(){
- if(STUDIO_NEON_PREVIEW){$("analytics-updated").textContent=tr("Analytics unavailable in Neon staging.","Estadísticas no disponibles en Neon ensayo.");$("analytics-summary").replaceChildren();return;}
+ if(STUDIO_NEON_PREVIEW){$("analytics-updated").textContent=tr("Analytics unavailable in Neon staging.","Estadísticas no disponibles en Neon ensayo.");$("analytics-summary").replaceChildren();$("analytics-owner-filter").replaceChildren();return;}
  $("analytics-updated").textContent=tr("Loading live data…","Cargando datos…");
  try{
   const {data,error}=await client.rpc("slg_studio_analytics",{p_days:analyticsDays});
@@ -1325,7 +1325,7 @@ async function loadCoachDeskPrice(){
 }
 $("coach-desk-price-save").addEventListener("click",async()=>{
  const input=$("coach-desk-price"),status=$("coach-desk-price-status"),button=$("coach-desk-price-save"),amount=Number(input.value);
- if(!Number.isFinite(amount)||amount<0.5||amount>10000){status.textContent=studioLang==="es"?"Introduce un precio mensual entre $0.50 y $10,000.":"Enter a monthly price between $0.50 and $10,000.";return;}
+ if(!Number.isFinite(amount)||amount<0.5||amount>10000||Math.abs(amount*100-Math.round(amount*100))>0.000001){status.textContent=studioLang==="es"?"Introduce un precio mensual entre $0.50 y $10,000.":"Enter a monthly price between $0.50 and $10,000.";return;}
  button.disabled=true;status.textContent=studioLang==="es"?"Sincronizando el nuevo precio con Stripe…":"Syncing new price with Stripe…";
  try{
   if(STUDIO_NEON_PREVIEW){const {draft}=await studioNeonCall("/studio/products",{action:"save_draft",productId:"self-love-gym-coach-desk",priceCents:Math.round(amount*100),accessMode:"paid"});input.value=Number(draft.price_usd).toFixed(2);status.textContent=studioLang==="es"?"Borrador guardado; Stripe intacto.":"Draft saved; Stripe unchanged.";return;}
@@ -1357,7 +1357,7 @@ $("be-save-settings").addEventListener("click",async()=>{
  if(mode==="paid"&&(!Number.isFinite(price)||price<=0)){status.textContent=studioLang==="es"?"Introduce un precio mayor que cero para el borrador de pago.":"Enter a price greater than zero for the paid price draft.";return;}
  button.disabled=true;status.textContent=studioLang==="es"?"Guardando…":"Saving…";
  try{
-  if(STUDIO_NEON_PREVIEW){const {draft}=await studioNeonCall("/studio/products",{action:"save_draft",productId:"better-eating",priceCents:mode==="paid"?Math.round(price*100):0,accessMode:mode});$("be-price").value=Number(draft.price_usd).toFixed(2);status.textContent=studioLang==="es"?"Borrador guardado; catálogo intacto.":"Draft saved; catalog unchanged.";return;}
+  if(STUDIO_NEON_PREVIEW){if(!Number.isFinite(price)||price<0||price>99999999.99||Math.abs(price*100-Math.round(price*100))>0.000001)throw Error("Invalid price precision.");const {draft}=await studioNeonCall("/studio/products",{action:"save_draft",productId:"better-eating",priceCents:mode==="paid"?Math.round(price*100):0,accessMode:mode});$("be-price").value=Number(draft.price_usd).toFixed(2);status.textContent=studioLang==="es"?"Borrador guardado; catálogo intacto.":"Draft saved; catalog unchanged.";return;}
   const payload={name:"Better Eating",access_mode:mode,price_usd:mode==="paid"?Number(price.toFixed(2)):0,billing_period:mode==="paid"?$("be-billing").value:null,updated_at:new Date().toISOString(),updated_by:activeUser.id};
   const {data,error}=await client.from("slg_product_settings").update(payload).eq("id","better-eating").select("id,price_usd,access_mode,billing_period,updated_at").single();
   if(error||!data)throw error||new Error("No pricing record was updated.");
