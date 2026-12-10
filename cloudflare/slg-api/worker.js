@@ -58,14 +58,28 @@ async function validateJwt(req,env,production=false){
  if(!header||!claims||header.alg!=="EdDSA"||typeof header.kid!=="string"||header.crit!==undefined)return null;
  const now=Date.now()/1000;
  if(claims.iss!==env.NEON_JWT_ISSUER||!(claims.aud===env.NEON_JWT_AUDIENCE||Array.isArray(claims.aud)&&claims.aud.includes(env.NEON_JWT_AUDIENCE))||!Number.isFinite(claims.exp)||claims.exp<=now||claims.nbf!==undefined&&(!Number.isFinite(claims.nbf)||claims.nbf>now)||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(claims.sub||""))return null;
- const url=base.href.replace(/\/$/,"")+"/.well-known/jwks.json";
- if(!jwtKeys||jwtKeys.url!==url||jwtKeys.until<Date.now()){
-  const r=await fetch(url,{redirect:"error",signal:AbortSignal.timeout(5000)});
-  if(!r.ok)throw Error("JWKS unavailable");
-  const d=await r.json();if(!Array.isArray(d.keys))throw Error("Invalid JWKS");
-  jwtKeys={url,keys:d.keys,until:Date.now()+60000};
+ let key;
+ if(production){
+  // The production database is pinned independently of the JWT. Read only the
+  // public key for the requested kid, never privateKey or client-supplied JWKs.
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(header.kid))return null;
+  let rows;
+  try{rows=await sql(env,'SELECT "publicKey" AS "publicKey" FROM neon_auth.jwks WHERE id=$1::uuid AND alg=\'EdDSA\' AND crv=\'Ed25519\' AND "createdAt"<=now() AND ("expiresAt" IS NULL OR "expiresAt">now())',[header.kid]);}catch{throw Error("JWKS unavailable");}
+  if(!Array.isArray(rows)||rows.length!==1)return null;
+  let jwk;try{jwk=JSON.parse(rows[0].publicKey)}catch{throw Error("Invalid JWKS");}
+  if(!jwk||jwk.kty!=="OKP"||jwk.crv!=="Ed25519"||typeof jwk.x!=="string"||!/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||jwk.d!==undefined||(jwk.alg&&jwk.alg!=="EdDSA"&&jwk.alg!=="Ed25519")||(jwk.use&&jwk.use!=="sig")||(jwk.kid&&jwk.kid!==header.kid))throw Error("Invalid JWKS");
+  key={kty:"OKP",crv:"Ed25519",x:jwk.x};
+ }else{
+  const url=base.href.replace(/\/$/,"")+"/.well-known/jwks.json";
+  if(!jwtKeys||jwtKeys.url!==url||jwtKeys.until<Date.now()){
+   const r=await fetch(url,{redirect:"error",signal:AbortSignal.timeout(5000)});
+   if(!r.ok)throw Error("JWKS unavailable");
+   const d=await r.json();if(!Array.isArray(d.keys))throw Error("Invalid JWKS");
+   jwtKeys={url,keys:d.keys,until:Date.now()+60000};
+  }
+  key=jwtKeys.keys.find(k=>k.kid===header.kid&&k.kty==="OKP"&&k.crv==="Ed25519"&&(!k.alg||k.alg==="EdDSA"||k.alg==="Ed25519")&&(!k.use||k.use==="sig"));
+ 
  }
- const key=jwtKeys.keys.find(k=>k.kid===header.kid&&k.kty==="OKP"&&k.crv==="Ed25519"&&(!k.alg||k.alg==="EdDSA"||k.alg==="Ed25519")&&(!k.use||k.use==="sig"));
  if(!key)return null;
  let imported;try{imported=await crypto.subtle.importKey("jwk",key,{name:"Ed25519"},false,["verify"]);}catch{throw Error("JWKS import failed");}
  if(!await crypto.subtle.verify("Ed25519",imported,signature,new TextEncoder().encode(h+"."+p)))return null;
