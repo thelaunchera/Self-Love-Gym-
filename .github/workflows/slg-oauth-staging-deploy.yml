@@ -170,8 +170,10 @@ jobs:
           # Preview is served by the EXISTING staging Worker, never GitHub Pages/main.
           # Only certify unauthenticated HTML/JS delivery here: owner login requires a real Safari session.
           preview_status=$(curl -sS -o "$RUNNER_TEMP/studio-preview.html" -w '%{http_code}' "$url/studio-preview/")
-          [[ "$preview_status" == 200 ]]
-          grep -Fq 'const STUDIO_NEON_PREVIEW=true;' "$RUNNER_TEMP/studio-preview.html"
+          echo "Isolated Studio preview HTTP $preview_status"
+          [[ "$preview_status" == 200 ]] || { echo '::error::Isolated Studio preview did not load'; exit 1; }
+          grep -Fq 'const STUDIO_STAGING=true;' "$RUNNER_TEMP/studio-preview.html"
+          grep -Fq 'const STUDIO_NEON_ENABLED=true;' "$RUNNER_TEMP/studio-preview.html"
           grep -Fq 'id="page-integrations"' "$RUNNER_TEMP/studio-preview.html"
           grep -Fq 'id="commercial-finance"' "$RUNNER_TEMP/studio-preview.html"
           grep -Fq 'id="login-form"' "$RUNNER_TEMP/studio-preview.html"
@@ -202,3 +204,23 @@ jobs:
           echo "CERTIFIED: deployed staging Worker queried Neon staging and all three OAuth/identity tables." >> "$GITHUB_STEP_SUMMARY"
           printf "Verified staging Worker URL: %s\n" "$url" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "OAuth remains disabled; no Stripe requests. Disposable Neon QA fixtures cleaned up." >> "$GITHUB_STEP_SUMMARY"
+
+  studio-browser-certification:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.57.0-noble
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Verify published isolated Studio in desktop Chromium and iPhone WebKit
+        run: node qa/qa-slg-studio-neon-browser.mjs --live-staging
