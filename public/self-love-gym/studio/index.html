@@ -1102,7 +1102,7 @@ async function verifyNeonOwner(){
   $("signin").hidden=true;$("app").hidden=false;$("admin-email").textContent=activeUser.email;
   $("current-date").textContent=new Intl.DateTimeFormat("en-US",{month:"long",day:"numeric",timeZone:"America/New_York"}).format(new Date());
   $("studio-neon-mode")?.remove();
-  const banner=make("p","mini-note",studioLang==="es"?"Neon · entorno de ensayo. Pagos, analíticas y correos no disponibles; envíos push desactivados.":"Neon staging. Payments, analytics and email unavailable; push delivery disabled.");
+  const banner=make("p","mini-note",studioLang==="es"?"Neon · entorno de ensayo. Pagos, analíticas y correos no disponibles; prueba push individual disponible.":"Neon staging. Payments, analytics and email unavailable; individual push test available.");
   banner.id="studio-neon-mode";banner.setAttribute("role","status");$("workspace-alert").before(banner);
   studioTrail=[];setPage(recoverStudioPage(),true);await refresh();return true;
  }catch(error){studioNeonJwt=null;studioNeonSession=null;ownerReady=false;activeUser=null;$("app").hidden=true;$("signin").hidden=false;throw error}
