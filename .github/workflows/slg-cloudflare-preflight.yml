@@ -257,6 +257,22 @@ jobs:
           # Probe the current public route without sending email, credentials or cookies.
           curl -sS --max-time 20 -o /dev/null -w 'Public Studio HTTP %{http_code}\n' 'https://gym.thelaunchera.com/self-love-gym/studio/'
           curl -sS --max-time 20 -o /dev/null -w 'Proposed first-party Auth path HTTP %{http_code}\n' 'https://gym.thelaunchera.com/studio-auth/get-session'
+          # Correlate the current active deployment, not the latest uploaded preview.
+          base="$api/accounts/$account/workers/scripts/slg-api"
+          curl -fsS --max-time 25 -H "$auth" "$base/deployments" > "$work/active.json"
+          jq -c '.result.deployments[0]|{versions:[.versions[]|{version_id,percentage}]}' "$work/active.json"
+          # Public DNS only, useful even if the token cannot list zones.
+          for query in CNAME A AAAA; do
+            echo "Public Gym DNS $query"
+            dig +short gym.thelaunchera.com "$query" | head -n 6
+          done
+          # Compare first-party and provider get-session without a cookie, OTP or signed identity.
+          for target in 'https://gym.thelaunchera.com/studio-auth/get-session' 'https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth/get-session'; do
+            status=$(curl -sS --max-time 20 -D "$work/headers" -o /dev/null -w '%{http_code}' -H 'Origin: https://gym.thelaunchera.com' "$target" || true)
+            echo "Session bootstrap $target HTTP $status"
+            # Never log Set-Cookie, authorization headers or session content.
+            grep -iE '^(access-control-allow-origin|access-control-allow-credentials|cache-control|content-type|server):' "$work/headers" || true
+          done
           echo "Read-only DNS and routing discovery complete. No changes made."
       - name: Deploy previously verified Studio candidate only
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-production-neon-owner-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
