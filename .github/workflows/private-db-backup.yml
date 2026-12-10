@@ -23,10 +23,14 @@ jobs:
           python3 - <<'PY'
           import os, urllib.parse
           try:
-              u = urllib.parse.urlparse(os.environ["SOURCE_DB_URL"])
+              raw = os.environ.get("SOURCE_DB_URL", "")
+              if not raw: raise SystemExit("Secret unavailable or empty")
+              if raw != raw.strip(): raise SystemExit("URL has surrounding whitespace")
+              u = urllib.parse.urlparse(raw)
               ref = "atrkarecooxkzmpkxrdu"
-              assert u.scheme in ("postgres", "postgresql")
-              assert u.password and u.path == "/postgres"
+              if u.scheme not in ("postgres", "postgresql"): raise SystemExit("Invalid URL scheme")
+              if not u.password: raise SystemExit("Missing URL password")
+              if u.path != "/postgres": raise SystemExit("Unexpected database path")
               assert (u.hostname == "db."+ref+".supabase.co" and u.port in (None,5432)) or (u.hostname and u.hostname.endswith(".pooler.supabase.com") and u.username == "postgres."+ref and u.port == 5432)
           except Exception:
               raise SystemExit("Missing or invalid source URL")
