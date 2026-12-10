@@ -94,7 +94,7 @@ export default {async fetch(req,env){
  // Commercial Stripe webhook: independent from coach Stripe Apps OAuth.
  // Read-only, authenticated operational probe. Never expose role names or credentials.
  if(path==="/internal/commercial-readiness"){
-  if(req.method!=="POST"||env.SLG_APP_AUTH_RUNTIME==="staging"||env.STAGING_DATABASE_URL||env.SLG_COMMERCIAL_WEBHOOK_ENABLED==="true"||!env.SLG_COMMERCIAL_READINESS_KEY||env.SLG_COMMERCIAL_READINESS_KEY.length<32||req.headers.get("Authorization")!=="Bearer "+env.SLG_COMMERCIAL_READINESS_KEY)return json({error:"Not found"},404);
+  if(req.method!=="POST"||env.SLG_APP_AUTH_RUNTIME==="staging"||env.STAGING_DATABASE_URL||env.SLG_COMMERCIAL_WEBHOOK_ENABLED==="true"||!Number.isSafeInteger(Number(env.SLG_COMMERCIAL_READINESS_EXPIRY))||Number(env.SLG_COMMERCIAL_READINESS_EXPIRY)<=Math.floor(Date.now()/1000)||!env.SLG_COMMERCIAL_READINESS_KEY||env.SLG_COMMERCIAL_READINESS_KEY.length<32||req.headers.get("Authorization")!=="Bearer "+env.SLG_COMMERCIAL_READINESS_KEY)return json({error:"Not found"},404);
   try{
    const rows=await sql(env,`SELECT has_schema_privilege(current_user,'slg_private','USAGE') AS schema_ok, has_function_privilege(current_user,'slg_private.apply_commercial_stripe_event(jsonb)','EXECUTE') AS execute_ok, has_table_privilege(current_user,'slg_private.commercial_paid_invoices','SELECT,INSERT') AS invoices_ok, has_table_privilege(current_user,'slg_private.commercial_refunds','SELECT,INSERT,UPDATE') AS refunds_ok`);
    const v=rows[0];
