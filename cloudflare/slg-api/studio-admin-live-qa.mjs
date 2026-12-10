@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { neon } from '@neondatabase/serverless';
+import worker from './worker.js';
+
+// This test uses the actual Worker handler and real staging Neon SQL, but
+// injects a synthetic JWT verifier ONLY into this local test process.
+// It does not prove a real end-user JWT or deploy an auth bypass.
+const url=process.env.STAGING_DATABASE_URL;
+assert.ok(url,'Staging DB URL must come from encrypted GitHub secret');
+const parsed=new URL(url);
+assert.equal(parsed.hostname.replace('-pooler.','.'),'ep-sweet-dream-be6npets.c-9.us-east-2.aws.neon.tech');
+assert.equal(parsed.pathname,'/neondb');
+const sql=neon(url);
+const query=(statement,params=[])=>sql.query(statement,params);
+const authBase='https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth';
+const issuer=new URL(authBase).origin;
+const rows=await query(`SELECT m.neon_auth_user_id AS subject FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email)) LIMIT 2`);
+assert.equal(rows.length,1,'Exactly one mapped, verified Studio administrator is needed');
+const subject=rows[0].subject;
+const env={
+ SLG_APP_AUTH_RUNTIME:'staging',STAGING_DATABASE_URL:url,
+ NEON_AUTH_URL:authBase,NEON_JWT_ISSUER:issuer,NEON_JWT_AUDIENCE:issuer,
+ ENABLE_STUDIO_AUTH:'true',ENABLE_PUBLIC_APP_AUTH:'true',
+ ENABLE_STAGING_SESSION:'false',STRIPE_APPS_OAUTH_ENABLED:'false',STRIPE_APPS_LIVE_ENABLED:'false',
+ STAGING_SQL_DRIVER:query,STAGING_JWT_VERIFIER:async()=>subject,
+};
+const preview='https://slg-api-oauth-staging.thelaunchera.workers.dev',origin='https://gym.thelaunchera.com';
+const fakeToken='eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJxYSJ9.c2lnbmF0dXJl';
+async function call(route,body={},auth=true,from=origin){
+ const request=new Request(preview+route,{method:'POST',headers:{Origin:from,'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+fakeToken}:{})},body:JSON.stringify(body)});
+ const response=await worker.fetch(request,env,{});
+ return {status:response.status,data:await response.json()};
+}
+const unauthorized=await call('/studio/session',{},false);
+assert.equal(unauthorized.status,401);
+const foreign=await call('/studio/products',{action:'read',productId:'better-eating'},true,'https://evil.example');
+assert.equal(foreign.status,403);
+const admin=await call('/studio/session');
+assert.equal(admin.status,200);
+assert.equal(admin.data.ok,true);
+assert.match(admin.data.ownerId,/^[0-9a-f-]{36}$/i);
+for(const [route,key] of [['/studio/inquiries','inquiries'],['/studio/freebies','freebies'],['/studio/notifications','notifications']]){
+ const result=await call(route);assert.equal(result.status,200,route);assert.equal(result.data.ok,true);assert.ok(Array.isArray(result.data[key]));
+}
+const editorial=await call('/studio/editorial');
+assert.equal(editorial.status,200);
+assert.ok(Array.isArray(editorial.data.editorial?.posts));
+for(const id of ['self-love-gym-free','better-eating','self-love-gym-coach-desk']){
+ const result=await call('/studio/products',{action:'read',productId:id});
+ assert.equal(result.status,200,'Read product '+id);
+ assert.equal(result.data.product?.id,id);
+}
+const invalid=await call('/studio/products',{action:'save_draft',productId:'better-eating',priceCents:-1,accessMode:'paid'});
+assert.equal(invalid.status,400,'Invalid prices rejected before writes');
+
+// Staging draft test is optional if a real draft already exists: never overwrite it.
+// Insert through the real Worker route, read back through Worker, and clean up ONLY
+// our own fixture, preserving all existing customer and administrator data.
+const before=await query("SELECT count(*)::int AS n FROM slg_private.studio_price_drafts WHERE product_id='better-eating'");
+if(before[0].n===0){
+ let didCreate=false;
+ try{
+  const saved=await call('/studio/products',{action:'save_draft',productId:'better-eating',priceCents:123,accessMode:'paid'});
+  assert.equal(saved.status,200,'Authorized Worker draft write');
+  assert.equal(Number(saved.data.draft?.price_usd),1.23);
+  didCreate=true;
+  const reread=await call('/studio/products',{action:'read_draft',productId:'better-eating'});
+  assert.equal(reread.status,200,'Authorized Worker draft readback');
+  assert.equal(Number(reread.data.draft?.price_usd),1.23);
+  assert.equal(reread.data.draft?.access_mode,'paid');
+  console.log('STAGING WORKER: draft save/readback persisted in real Neon; isolated fixture verified.');
+ }finally{
+  if(didCreate){
+   const clean=await query("DELETE FROM slg_private.studio_price_drafts WHERE product_id=$1 AND updated_by=$2::uuid AND price_usd=1.23 AND access_mode='paid' RETURNING product_id",['better-eating',subject]);
+   assert.equal(clean.length,1,'Disposable QA draft cleanup is exact and complete');
+  }
+ }
+}else{
+ console.log('STAGING WORKER: a user draft already exists. Preserved it; write QA skipped.');
+}
+console.log('STAGING WORKER: admin, product/freebie/inbox/notification/editorial read contracts and unauthorized guards passed.');
