@@ -1045,11 +1045,18 @@ async function verifyNeonOwner(){
   studioTrail=[];setPage(recoverStudioPage(),true);await refresh();return true;
  }catch(error){studioNeonJwt=null;studioNeonSession=null;ownerReady=false;activeUser=null;$("app").hidden=true;$("signin").hidden=false;throw error}
 }
+let studioNeonRenewal=null;
 async function refreshStudioNeonSession(){
- if(!STUDIO_NEON_PREVIEW||!studioNeonSession||!ownerReady)throw Error("Log back in.");
- const previous=studioNeonSession.id,session=await getVerifiedNeonSession();
- if(session.user.id!==previous)throw Error("Neon session changed; log back in.");
- studioNeonSession=session.user;studioNeonJwt=session.jwt;return session;
+ if(!STUDIO_NEON_PREVIEW||!studioNeonSession)throw Error("Log back in.");
+ if(studioNeonRenewal)return studioNeonRenewal;
+ const previous=studioNeonSession;
+ const pending=(async()=>{
+  const session=await getVerifiedNeonSession();
+  if(!studioNeonSession||studioNeonSession!==previous||session.user.id!==previous.id)throw Error("Neon session changed; log back in.");
+  studioNeonSession=session.user;studioNeonJwt=session.jwt;return session;
+ })();
+ studioNeonRenewal=pending;
+ try{return await pending}finally{if(studioNeonRenewal===pending)studioNeonRenewal=null}
 }
 async function studioNeonReauth(){
  studioNeonJwt=null;studioNeonSession=null;ownerReady=false;activeUser=null;studioTrail=[];$("app").hidden=true;$("signin").hidden=false;
