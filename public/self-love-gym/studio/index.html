@@ -695,7 +695,7 @@ const STUDIO_NEON_PREVIEW=new URLSearchParams(location.search).get("neon_preview
 const STUDIO_NEON_SESSION_NOTICE="Neon Auth Studio staging preview · no production changes.";
 let studioNeonSession=null,studioNeonJwt=null,studioNeonEmail="";
 const KEY="sb_publishable_1gFrwfVfMlw1JkA1DRGb6g_eSLokc7H";
-const client=createClient(URL,KEY,{auth:{storageKey:"slg-studio-owner-v1",persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
+const client=STUDIO_NEON_PREVIEW?null:createClient(URL,KEY,{auth:{storageKey:"slg-studio-owner-v1",persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
 const $=id=>document.getElementById(id);
 let rows=[],selected=null,currentPage="overview",loading=false,ownerReady=false,activeUser=null;
 let studioLang=(()=>{try{const saved=localStorage.getItem("slg-studio-language");return (saved===null?localStorage.getItem("slg-site-lang"):saved)==="es"?"es":"en"}catch{return "en"}})();
