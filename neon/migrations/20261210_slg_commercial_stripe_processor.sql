@@ -17,6 +17,19 @@ CREATE TABLE IF NOT EXISTS slg_private.commercial_refunds (
  CHECK((stripe_subscription_id IS NULL)=(current_period_end IS NULL))
 );
 REVOKE ALL ON slg_private.commercial_refunds FROM PUBLIC;
+CREATE TABLE IF NOT EXISTS slg_private.commercial_paid_invoices (
+ stripe_invoice_id text PRIMARY KEY,
+ stripe_subscription_id text NOT NULL REFERENCES public.coach_subscriptions(stripe_subscription_id),
+ stripe_customer_id text NOT NULL,
+ stripe_price_id text NOT NULL,
+ payment_intent_id text,
+ amount_paid bigint NOT NULL CHECK(amount_paid>=0),
+ currency text NOT NULL CHECK(currency='usd'),
+ current_period_end timestamptz NOT NULL,
+ paid_at timestamptz NOT NULL,
+ recorded_at timestamptz NOT NULL DEFAULT now()
+);
+REVOKE ALL ON slg_private.commercial_paid_invoices FROM PUBLIC;
 CREATE OR REPLACE FUNCTION slg_private.apply_commercial_stripe_event(ev jsonb)
 RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
 DECLARE
@@ -30,6 +43,7 @@ DECLARE
  claimed text;
  uid uuid; identity_count integer; current_sub public.coach_subscriptions%ROWTYPE;
  payment_id text; refund_sub text; refund_period timestamptz;
+ invoice_id text; invoice_amount bigint; invoice_paid_at timestamptz;
  charge_id text; refund_amount bigint; original_amount bigint; refund_currency text; ledger slg_private.commercial_refunds%ROWTYPE;
  app constant text := 'self-love-gym-coach-desk';
 BEGIN
@@ -90,6 +104,17 @@ BEGIN
   SELECT to_timestamp(max((i->'period'->>'end')::bigint)) INTO ending FROM jsonb_array_elements(coalesce(o->'lines'->'data','[]'::jsonb)) i WHERE coalesce(i->'price'->>'id',i->'pricing'->'price_details'->>'price',i->'plan'->>'id')=pid;
   IF old.stripe_subscription_id IS NULL THEN RAISE EXCEPTION 'Invoice before subscription'; END IF;
  END IF;
+ IF typ='invoice.paid' THEN
+  invoice_id:=o->>'id'; invoice_amount:=(o->>'amount_paid')::bigint;
+  invoice_paid_at:=to_timestamp(coalesce((o->'status_transitions'->>'paid_at')::bigint,ts));
+  IF invoice_id IS NULL OR invoice_id !~ '^in_[A-Za-z0-9]+$' OR invoice_amount IS NULL OR invoice_amount<0 OR o->>'currency' IS DISTINCT FROM 'usd' OR o->>'status' IS DISTINCT FROM 'paid' OR ending IS NULL THEN RAISE EXCEPTION 'Invalid paid invoice'; END IF;
+  IF EXISTS(SELECT 1 FROM slg_private.commercial_paid_invoices WHERE stripe_invoice_id=invoice_id AND (stripe_subscription_id<>sid OR stripe_customer_id<>cid OR amount_paid<>invoice_amount OR stripe_price_id<>pid OR current_period_end<>ending)) THEN RAISE EXCEPTION 'Invoice identity mismatch'; END IF;
+  INSERT INTO slg_private.commercial_paid_invoices(stripe_invoice_id,stripe_subscription_id,stripe_customer_id,stripe_price_id,payment_intent_id,amount_paid,currency,current_period_end,paid_at)
+  VALUES(invoice_id,sid,cid,pid,o->>'payment_intent',invoice_amount,'usd',ending,invoice_paid_at) ON CONFLICT(stripe_invoice_id) DO NOTHING;
+  IF o->>'payment_intent' ~ '^pi_[A-Za-z0-9]+$' THEN
+   INSERT INTO slg_private.commercial_payment_attribution(payment_intent_id,stripe_subscription_id,stripe_customer_id,current_period_end) VALUES(o->>'payment_intent',sid,cid,ending) ON CONFLICT(payment_intent_id) DO NOTHING;
+  END IF;
+ END IF;
  INSERT INTO public.slg_app_billing_events(stripe_event_id,event_type,app_id) VALUES(eid,typ,app) ON CONFLICT(stripe_event_id) DO NOTHING RETURNING stripe_event_id INTO claimed;
  IF claimed IS NULL THEN RETURN 'duplicate'; END IF;
  IF verified AND old.stripe_subscription_id IS NOT NULL THEN
@@ -104,9 +129,6 @@ BEGIN
   ON CONFLICT(stripe_subscription_id) DO UPDATE SET price_id=excluded.price_id,status=excluded.status,current_period_end=coalesce(excluded.current_period_end,coach_subscriptions.current_period_end),last_stripe_event_created=excluded.last_stripe_event_created,updated_at=now();
  END IF;
  SELECT * INTO current_sub FROM public.coach_subscriptions WHERE stripe_subscription_id=sid;
- IF typ='invoice.paid' AND o->>'payment_intent' ~ '^pi_[A-Za-z0-9]+$' AND ending IS NOT NULL THEN
-  INSERT INTO slg_private.commercial_payment_attribution(payment_intent_id,stripe_subscription_id,stripe_customer_id,current_period_end) VALUES(o->>'payment_intent',sid,cid,ending) ON CONFLICT(payment_intent_id) DO NOTHING;
- END IF;
  SELECT count(*), (array_agg(m.legacy_user_id))[1] INTO identity_count,uid FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id WHERE m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=current_sub.email AND lower(btrim(u.email))=current_sub.email;
  IF identity_count=1 THEN
   INSERT INTO public.slg_app_entitlements(user_id,app_id,status,stripe_customer_id,stripe_subscription_id,stripe_price_id,current_period_end,access_granted_at) VALUES(uid,app,CASE WHEN current_sub.checkout_verified AND current_sub.current_period_end>now() AND current_sub.status IN ('active','trialing') THEN current_sub.status WHEN current_sub.status IN ('past_due','canceled') THEN current_sub.status ELSE 'inactive' END,cid,sid,current_sub.price_id,current_sub.current_period_end,CASE WHEN current_sub.checkout_verified AND current_sub.current_period_end>now() AND current_sub.status IN ('active','trialing') THEN now() END)
