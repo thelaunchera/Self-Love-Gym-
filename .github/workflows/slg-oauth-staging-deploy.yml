@@ -160,7 +160,7 @@ jobs:
           auth_status=$(curl -sS -o /dev/null -D "$RUNNER_TEMP/studio-auth-cors.txt" -w '%{http_code}' -H "Origin: $url" "$neon_auth/get-session")
           echo "Neon staging session CORS probe HTTP $auth_status (no cookie, no email)"
           [[ "$auth_status" == 200 || "$auth_status" == 401 ]]
-          tr -d '\\r' < "$RUNNER_TEMP/studio-auth-cors.txt" > "$RUNNER_TEMP/studio-auth-cors-normalized.txt"
+          tr -d '\r' < "$RUNNER_TEMP/studio-auth-cors.txt" > "$RUNNER_TEMP/studio-auth-cors-normalized.txt"
           grep -Fqi "access-control-allow-origin: $url" "$RUNNER_TEMP/studio-auth-cors-normalized.txt"
           grep -Fqi 'access-control-allow-credentials: true' "$RUNNER_TEMP/studio-auth-cors-normalized.txt"
           echo "CERTIFIED: Neon staging Auth permits credentialed requests from the isolated Worker preview origin." >> "$GITHUB_STEP_SUMMARY"
