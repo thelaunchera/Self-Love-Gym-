@@ -73,6 +73,70 @@ jobs:
           jq -r '(.result.bindings) as $b | ["ENABLE_PUBLIC_APP_AUTH","NEON_AUTH_URL","NEON_JWT_ISSUER","NEON_JWT_AUDIENCE"][] as $n | ($b|map(select(.name==$n))) as $v | "Latest "+$n+": "+(if ($v|length)!=1 then "missing or duplicate" elif $v[0].type!="plain_text" then "unexpected type" elif $v[0].text==(if $n=="ENABLE_PUBLIC_APP_AUTH" then "true" elif $n=="NEON_AUTH_URL" then "https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth" else "https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech" end) then "matches expected" else "value mismatch" end)' "$work/settings.json"
           jq -r '(.result.resources.bindings) as $b | ["NEON_JWT_ISSUER","NEON_JWT_AUDIENCE"][] as $n | ($b|map(select(.name==$n))) as $v | "Active "+$n+": "+(if ($v|length)!=1 then "missing or duplicate" elif $v[0].type!="plain_text" then "unexpected type" elif $v[0].text=="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech" then "matches expected" else "value mismatch" end)' "$work/version.json"
           echo "Read-only inspection; no bindings or deployments changed."
+      - name: Correct only active Gym JWT issuer and audience using certified Worker bytes
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/workout-neon-auth-cutover-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          modules="https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          expected="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/before.json"
+          jq -e '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].percentage==100' "$work/before.json" >/dev/null
+          active=$(jq -er '.result.deployments[0].versions[0].version_id' "$work/before.json")
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/active.json"
+          jq -e --arg id "$active" '.success and .result.id==$id and (.result.resources.bindings|type=="array")' "$work/active.json" >/dev/null
+          check_auth() {
+            jq -e --arg issuer "$expected" '(.result.resources.bindings) as $b | all(["NEON_JWT_ISSUER","NEON_JWT_AUDIENCE"][]; . as $n | ([$b[]|select(.name==$n and .type=="plain_text" and .text==$issuer)]|length)==1)' "$1" >/dev/null
+          }
+          if check_auth "$work/active.json"; then
+            echo "JWT settings already corrected; no deployment repeated."
+          else
+            [[ "$active" == "c1b3396b-643d-4ca8-86dc-30023dd9645c" ]] || { echo "::error::Active version changed since diagnosis; refusing overwrite."; exit 1; }
+            jq -e --arg issuer "$expected" '(.result.resources.bindings) as $b | any($b[];.name=="ENABLE_PUBLIC_APP_AUTH" and .type=="plain_text" and .text=="true") and any($b[];.name=="NEON_AUTH_URL" and .type=="plain_text" and .text==($issuer+"/neondb/auth")) and all($b[]; .name!="STAGING_DATABASE_URL" and (.name!="SLG_APP_AUTH_RUNTIME" or .text=="production") and (.name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or (.type=="plain_text" and .text=="false"))) and all(["NEON_JWT_ISSUER","NEON_JWT_AUDIENCE"][]; . as $n | ([$b[]|select(.name==$n and .type=="plain_text")]|length)==1)' "$work/active.json" >/dev/null
+            curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$work/settings.json"
+            # Strict inheritance uses current settings. Refuse if another upload changed any binding.
+            jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def comparable: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|comparable)==($b[0].result.bindings|comparable)' >/dev/null
+            curl -fsS --max-time 30 -H "$auth" "$modules/$active?include=modules" > "$work/code.json"
+            curl -fsS --max-time 30 -H "$auth" "$modules/4e63a483-4054-42d1-850a-3e8bca871d08?include=modules" > "$work/certified.json"
+            jq -e --arg id "$active" '.success and .result.id==$id and (.result.modules|length==1)' "$work/code.json" >/dev/null
+            jq -e '.success and .result.id=="4e63a483-4054-42d1-850a-3e8bca871d08" and (.result.modules|length==1)' "$work/certified.json" >/dev/null
+            jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/worker.mjs"
+            jq -er '.result.modules[0].content_base64' "$work/certified.json" | base64 -d > "$work/certified.mjs"
+            cmp -s "$work/worker.mjs" "$work/certified.mjs" || { echo "::error::Active code differs from previously certified production code; no deployment."; exit 1; }
+            jq -n --arg issuer "$expected" --slurpfile s "$work/settings.json" '{main_module:"worker.mjs",bindings:($s[0].result.bindings|map(if .name=="NEON_JWT_ISSUER" or .name=="NEON_JWT_AUDIENCE" then {name,type:"plain_text",text:$issuer} else {name,type:"inherit"} end))} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/metadata.json"
+            curl -fsS --max-time 60 -X POST -H "$auth" -F "metadata=@$work/metadata.json;type=application/json" -F "worker.mjs=@$work/worker.mjs;type=application/javascript+module" "$base/versions?bindings_inherit=strict" > "$work/upload.json"
+            candidate=$(jq -er 'select(.success==true)|.result.id' "$work/upload.json")
+            [[ "$candidate" =~ ^[a-f0-9-]{36}$ ]]
+            curl -fsS --max-time 30 -H "$auth" "$base/versions/$candidate" > "$work/candidate.json"
+            check_auth "$work/candidate.json"
+            jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/candidate.json" 'def unaffected: map(select(.name!="NEON_JWT_ISSUER" and .name!="NEON_JWT_AUDIENCE")|if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|unaffected)==($b[0].result.resources.bindings|unaffected)' >/dev/null
+            curl -fsS --max-time 30 -H "$auth" "$modules/$candidate?include=modules" > "$work/candidate-code.json"
+            jq -er '.result.modules[0].content_base64' "$work/candidate-code.json" | base64 -d > "$work/candidate.mjs"
+            cmp -s "$work/worker.mjs" "$work/candidate.mjs"
+            curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/lease.json"
+            jq -n -e --slurpfile a "$work/before.json" --slurpfile b "$work/lease.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+            jq -n --arg id "$candidate" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deploy.json"
+            curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deploy.json" "$base/deployments" > "$work/deploy-result.json"
+            jq -e '.success==true' "$work/deploy-result.json" >/dev/null
+            curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
+            jq -e --arg id "$candidate" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/after.json" >/dev/null
+            echo "JWT-only correction deployed: $candidate; unchanged certified code and other bindings."
+          fi
+          for attempt in 1 2 3 4 5 6; do
+            access=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST https://slg-api.thelaunchera.workers.dev/apps/access -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
+            preferences=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST https://slg-api.thelaunchera.workers.dev/apps/preferences -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
+            echo "Production unsigned access=$access preferences=$preferences"
+            if [[ "$access" == 401 && "$preferences" == 401 ]]; then exit 0; fi
+            sleep 3
+          done
+          exit 1
       - name: Reuse verified existing Stripe LIVE credential in slg-api only
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/neon-coach-stripe-read' && github.repository == 'thelaunchera/Self-Love-Gym-'
         env:
