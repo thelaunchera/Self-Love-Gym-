@@ -18,6 +18,9 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       STAGING_DATABASE_URL: ${{ secrets.SLG_NEON_STAGING_URL }}
+      WEB_PUSH_VAPID_PUBLIC_KEY: ${{ secrets.WEB_PUSH_VAPID_PUBLIC_KEY }}
+      WEB_PUSH_VAPID_PRIVATE_KEY: ${{ secrets.WEB_PUSH_VAPID_PRIVATE_KEY }}
+      WEB_PUSH_VAPID_SUBJECT: ${{ secrets.WEB_PUSH_VAPID_SUBJECT }}
       WORKER_NAME: slg-api-oauth-staging
     steps:
       - uses: actions/checkout@v4
@@ -54,7 +57,7 @@ jobs:
           base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers"
           auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
           curl -fsS -H "$auth" "$base/scripts/$WORKER_NAME/settings" > "$RUNNER_TEMP/settings.json"
-          jq -e '.success and (.result.bindings|type=="array") and (.result.bindings|all((.name=="STAGING_DATABASE_URL" and .type=="secret_text") or (.name=="STAGING_HEALTH_KEY" and .type=="secret_text") or (.type=="plain_text" and ((.name=="SLG_APP_AUTH_RUNTIME" and .text=="staging") or (.name=="NEON_AUTH_URL" and .text=="https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth") or ((.name=="NEON_JWT_ISSUER" or .name=="NEON_JWT_AUDIENCE") and .text=="https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech") or ((.name=="ENABLE_PUBLIC_APP_AUTH" or .name=="ENABLE_STUDIO_AUTH") and (.text=="false" or .text=="true")))) or ((.name=="ENABLE_STAGING_SESSION" or .name=="STRIPE_APPS_OAUTH_ENABLED" or .name=="STRIPE_APPS_LIVE_ENABLED") and .type=="plain_text" and .text=="false")))' "$RUNNER_TEMP/settings.json" >/dev/null
+          jq -e '.success and (.result.bindings|type=="array") and (.result.bindings|all((.name=="STAGING_DATABASE_URL" and .type=="secret_text") or (.name=="STAGING_HEALTH_KEY" and .type=="secret_text") or ((.name=="WEB_PUSH_VAPID_PUBLIC_KEY" or .name=="WEB_PUSH_VAPID_PRIVATE_KEY" or .name=="WEB_PUSH_VAPID_SUBJECT") and .type=="secret_text") or (.type=="plain_text" and ((.name=="SLG_APP_AUTH_RUNTIME" and .text=="staging") or (.name=="NEON_AUTH_URL" and .text=="https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth") or ((.name=="NEON_JWT_ISSUER" or .name=="NEON_JWT_AUDIENCE") and .text=="https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech") or ((.name=="ENABLE_PUBLIC_APP_AUTH" or .name=="ENABLE_STUDIO_AUTH") and (.text=="false" or .text=="true")))) or ((.name=="ENABLE_STAGING_SESSION" or .name=="STRIPE_APPS_OAUTH_ENABLED" or .name=="STRIPE_APPS_LIVE_ENABLED") and .type=="plain_text" and .text=="false")))' "$RUNNER_TEMP/settings.json" >/dev/null
           curl -fsS -H "$auth" "$base/subdomain" > "$RUNNER_TEMP/subdomain.json"
           subdomain=$(jq -er '.result.subdomain|select(test("^[a-z0-9-]+$"))' "$RUNNER_TEMP/subdomain.json")
           url="https://$WORKER_NAME.$subdomain.workers.dev"
@@ -66,6 +69,19 @@ jobs:
           const bindings=['ENABLE_STAGING_SESSION','STRIPE_APPS_OAUTH_ENABLED','STRIPE_APPS_LIVE_ENABLED'].map(name=>({name,type:'plain_text',text:'false'}));
           bindings.push(...Object.entries({SLG_APP_AUTH_RUNTIME:'staging',NEON_AUTH_URL:'https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth',NEON_JWT_ISSUER:'https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech',NEON_JWT_AUDIENCE:'https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech',ENABLE_PUBLIC_APP_AUTH:'true',ENABLE_STUDIO_AUTH:'true'}).map(([name,text])=>({name,type:'plain_text',text})));
           bindings.push({name:'STAGING_HEALTH_KEY',type:'secret_text',text:process.env.STAGING_HEALTH_KEY});
+          const vapidNames=['WEB_PUSH_VAPID_PUBLIC_KEY','WEB_PUSH_VAPID_PRIVATE_KEY','WEB_PUSH_VAPID_SUBJECT'];
+          const current=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/settings.json')).result.bindings;
+          const supplied=vapidNames.filter(name=>!!process.env[name]);
+          const inherited=vapidNames.filter(name=>current.some(b=>b.name===name&&b.type==='secret_text'));
+          if(inherited.length===3){
+            bindings.push(...vapidNames.map(name=>({name,type:'inherit'})));
+            console.log('Existing VAPID bindings preserved; runtime verification required.');
+          }else if(inherited.length===0&&supplied.length===3){
+            bindings.push(...vapidNames.map(name=>({name,type:'secret_text',text:process.env[name]})));
+            console.log('Existing repository VAPID secrets selected; runtime verification required.');
+          }else if(inherited.length>0||supplied.length>0){
+            throw Error('Incomplete VAPID configuration: refusing partial credentials or rotation.');
+          }else console.log('VAPID bindings not available; push dispatch remains disabled.');
           const d=process.env.STAGING_DATABASE_URL;
           const existing=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/settings.json')).result.bindings.some(b=>b.name==='STAGING_DATABASE_URL'&&b.type==='secret_text');
           if(d){

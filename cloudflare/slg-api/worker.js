@@ -193,7 +193,8 @@ export default {async fetch(req,env){
    const action=body?.action;
    if(action==="status"){
     const count=await queryDb("SELECT count(*)::int AS devices FROM public.web_push_devices WHERE user_id=$1::uuid AND app_id='slg-studio'",[admin[0].ownerId]);
-    return json({ok:true,ready:false,reason:"dispatch_not_enabled",vapid:{configured:false},publicKey:null,registeredDevices:Number(count[0]?.devices||0)});
+    const vapid=await studioVapidStatus(env);
+    return json({ok:true,ready:false,reason:"dispatch_not_enabled",vapid:{configured:vapid.configured},publicKey:vapid.configured?env.WEB_PUSH_VAPID_PUBLIC_KEY:null,registeredDevices:Number(count[0]?.devices||0)});
    }
    if(action==="test_push")return json({error:"Push dispatch unavailable in staging",code:"dispatch_not_enabled"},503);
    if(action==="subscribe"){
@@ -430,3 +431,19 @@ export default {async fetch(req,env){
  return json({ok:true,order_id:id});
  }catch(e){console.error("Freebie failure",e.message);return json({error:"Delivery unavailable"},503);}
 }};
+
+async function studioVapidStatus(env){
+ const pub=env.WEB_PUSH_VAPID_PUBLIC_KEY||"",priv=env.WEB_PUSH_VAPID_PRIVATE_KEY||"",subject=env.WEB_PUSH_VAPID_SUBJECT||"";
+ const decode=s=>{if(!/^[A-Za-z0-9_-]+$/.test(s))throw Error("encoding");return Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));};
+ const encode=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+ try{
+  const raw=decode(pub),d=decode(priv),u=new URL(subject);
+  if(raw.length!==65||raw[0]!==4||d.length!==32||!d.some(Boolean))return {configured:false};
+  if(!((u.protocol==="mailto:"&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.pathname)&&!u.search&&!u.hash)||(u.protocol==="https:"&&u.hostname&&!u.username&&!u.password)))return {configured:false};
+  const publicKey=await crypto.subtle.importKey("raw",raw,{name:"ECDSA",namedCurve:"P-256"},false,["verify"]);
+  const key=await crypto.subtle.importKey("jwk",{kty:"EC",crv:"P-256",x:encode(raw.slice(1,33)),y:encode(raw.slice(33)),d:encode(d),ext:false},{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+  const challenge=crypto.getRandomValues(new Uint8Array(32));
+  const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,challenge);
+  return {configured:await crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},publicKey,signature,challenge)};
+ }catch{return {configured:false}}
+}
