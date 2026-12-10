@@ -42,7 +42,7 @@ jobs:
           test -f cloudflare/slg-api/free-app-preferences.mjs
       - name: Run no-send regression checks
         run: |
-          node --test cloudflare/slg-api/stripe-oauth-neon.test.mjs cloudflare/slg-api/stripe-oauth-callback.test.mjs cloudflare/slg-api/stripe-oauth-refresh.test.mjs
+          node --test cloudflare/slg-api/stripe-oauth-neon.test.mjs cloudflare/slg-api/stripe-oauth-callback.test.mjs cloudflare/slg-api/stripe-oauth-refresh.test.mjs cloudflare/slg-api/studio-web-push.test.mjs
           node qa/billing-regression.mjs
           node qa/qa-cloudflare-worker-mocked.mjs
       - name: Certify deployed staging Worker database connectivity

@@ -35,7 +35,7 @@ const neonStudioAssertions=[
  ["product draft Neon save", /studioNeonCall\("\/studio\/products",\{action:"save_draft"/],
  ["analytics staging short circuit", /if\(STUDIO_NEON_PREVIEW\)\{\$\("analytics-updated"\)/],
  ["Stripe staging guard", /if\(STUDIO_NEON_PREVIEW\)throw Error\("Stripe mutations unavailable in Neon staging."\)/],
- ["push staging guard", /if\(STUDIO_NEON_PREVIEW\)\{[\s\S]*?if\(action==="test"\)\{status\.textContent=[^;]+;return;\}/],
+ ["push staging owner-only test", /if\(STUDIO_NEON_PREVIEW\)\{[\s\S]*?studioNeonCall\("\/studio\/push",\{action:"test_push",device_id\}\)/],
 ];
 for(const [name,pattern] of neonStudioAssertions)assert.match(html,pattern,name);
 assert.doesNotMatch(html,/id="neon-preview-products"/,"Temporary Studio panel must not be rendered");
