@@ -92,6 +92,16 @@ export default {async fetch(req,env){
  const json=(body,status=200)=>Response.json(body,{status,headers});
  if(path==="/"&&req.method==="GET")return json({service:"Self Love Gym API",version:"1.1.1"});
  // Commercial Stripe webhook: independent from coach Stripe Apps OAuth.
+ // Read-only, authenticated operational probe. Never expose role names or credentials.
+ if(path==="/internal/commercial-readiness"){
+  if(req.method!=="POST"||env.SLG_APP_AUTH_RUNTIME==="staging"||env.STAGING_DATABASE_URL||env.SLG_COMMERCIAL_WEBHOOK_ENABLED==="true"||!env.SLG_COMMERCIAL_READINESS_KEY||env.SLG_COMMERCIAL_READINESS_KEY.length<32||req.headers.get("Authorization")!=="Bearer "+env.SLG_COMMERCIAL_READINESS_KEY)return json({error:"Not found"},404);
+  try{
+   const rows=await sql(env,`SELECT has_schema_privilege(current_user,'slg_private','USAGE') AS schema_ok, has_function_privilege(current_user,'slg_private.apply_commercial_stripe_event(jsonb)','EXECUTE') AS execute_ok, has_table_privilege(current_user,'slg_private.commercial_paid_invoices','SELECT,INSERT') AS invoices_ok, has_table_privilege(current_user,'slg_private.commercial_refunds','SELECT,INSERT,UPDATE') AS refunds_ok`);
+   const v=rows[0];
+   const ok=rows.length===1&&v.schema_ok===true&&v.execute_ok===true&&v.invoices_ok===true&&v.refunds_ok===true;
+   return json({ok,webhookDisabled:true,signatureConfigured:!!env.SLG_BILLING_WEBHOOK_SECRET?.startsWith("whsec_")},ok?200:503);
+  }catch{return json({ok:false},503);}
+ }
  if(path==="/stripe/commercial/webhook"){
   if(req.method!=="POST")return json({error:"Method not allowed"},405);
   if(env.SLG_COMMERCIAL_WEBHOOK_ENABLED!=="true"||env.SLG_APP_AUTH_RUNTIME==="staging"||env.STAGING_DATABASE_URL||!env.SLG_BILLING_WEBHOOK_SECRET?.startsWith("whsec_"))return json({error:"Billing unavailable"},503);
