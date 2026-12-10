@@ -79,10 +79,7 @@ BEGIN
   ON CONFLICT(stripe_subscription_id) DO UPDATE SET price_id=excluded.price_id,status=excluded.status,current_period_end=coalesce(excluded.current_period_end,coach_subscriptions.current_period_end),last_stripe_event_created=excluded.last_stripe_event_created,updated_at=now();
  END IF;
  SELECT * INTO current_sub FROM public.coach_subscriptions WHERE stripe_subscription_id=sid;
- IF typ IN ('invoice.paid','checkout.session.completed','checkout.session.async_payment_succeeded') AND o->>'payment_intent' ~ '^pi_[A-Za-z0-9]+
-REVOKE ALL ON FUNCTION slg_private.apply_commercial_stripe_event(jsonb) FROM PUBLIC;
-COMMIT;
- AND current_sub.current_period_end IS NOT NULL THEN
+ IF typ IN ('invoice.paid','checkout.session.completed','checkout.session.async_payment_succeeded') AND o->>'payment_intent' ~ '^pi_[A-Za-z0-9]+$' AND current_sub.current_period_end IS NOT NULL THEN
   INSERT INTO slg_private.commercial_payment_attribution(payment_intent_id,stripe_subscription_id,stripe_customer_id,current_period_end) VALUES(o->>'payment_intent',sid,cid,current_sub.current_period_end) ON CONFLICT(payment_intent_id) DO NOTHING;
  END IF;
  SELECT count(*), (array_agg(m.legacy_user_id))[1] INTO identity_count,uid FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id WHERE m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=current_sub.email AND lower(btrim(u.email))=current_sub.email;
@@ -91,6 +88,6 @@ COMMIT;
   ON CONFLICT(user_id,app_id) DO UPDATE SET status=excluded.status,stripe_customer_id=excluded.stripe_customer_id,stripe_subscription_id=excluded.stripe_subscription_id,stripe_price_id=excluded.stripe_price_id,current_period_end=excluded.current_period_end,access_granted_at=CASE WHEN excluded.status IN ('active','trialing') THEN coalesce(slg_app_entitlements.access_granted_at,now()) END,updated_at=now() WHERE slg_app_entitlements.stripe_subscription_id=excluded.stripe_subscription_id OR slg_app_entitlements.stripe_subscription_id IS NULL;
  END IF;
  RETURN 'applied';
-END $;
+END $$;
 REVOKE ALL ON FUNCTION slg_private.apply_commercial_stripe_event(jsonb) FROM PUBLIC;
 COMMIT;
