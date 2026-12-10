@@ -638,6 +638,18 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <p class="slg-pricing-note">Price changes apply to new subscriptions. Existing subscriptions keep their current price unless you separately change them in Stripe.</p>
 </section>
 </section>
+<section class="panel slg-pricing-panel" id="commercial-finance" aria-labelledby="commercial-finance-title">
+<div class="panel-head"><div><h2 id="commercial-finance-title">Coach Desk · Finance</h2><small id="commercial-finance-scope">Commercial membership only</small></div><button type="button" class="btn small ghost" id="commercial-finance-refresh">Refresh</button></div>
+<div class="metrics" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+<div class="metric"><strong id="commercial-gross">—</strong><span id="commercial-gross-label">Gross revenue</span></div>
+<div class="metric"><strong id="commercial-refund">—</strong><span id="commercial-refund-label">Refunds</span></div>
+<div class="metric"><strong id="commercial-net">—</strong><span id="commercial-net-label">Revenue after refunds</span></div>
+<div class="metric"><strong id="commercial-active">—</strong><span id="commercial-active-label">Active subscriptions</span></div>
+<div class="metric"><strong id="commercial-invoices">—</strong><span id="commercial-invoices-label">Paid invoices</span></div>
+<div class="metric"><strong id="commercial-pending">—</strong><span id="commercial-pending-label">Pending attribution</span></div>
+</div><p class="slg-pricing-note" id="commercial-finance-note">Recorded USD invoices and attributed refunds only. Before Stripe fees and other expenses.</p>
+<div class="notice" id="commercial-finance-status" role="status" aria-live="polite"></div>
+</section>
 <details class="tip studio-help"><summary>Details</summary><p>Your new Studio handles Self Love Gym inquiries. It does not replace the separate Studio used for your other brand projects.</p></details>
 </section>
 <section id="page-payments" hidden inert style="display:none!important">
@@ -812,6 +824,7 @@ function setStudioLanguage(language){
  studioLang=language==="es"?"es":"en";
  try{localStorage.setItem("slg-studio-language",studioLang)}catch{}
  applyStudioLanguage();syncStudioBack();renderList();renderDetail();
+ if(currentPage==="products")loadCommercialFinance();
  if(currentPage==="payments")loadCoachPayments();
  if(currentPage==="analytics")loadAnalytics();
  if(currentPage==="freebies")loadFreebies();
@@ -833,7 +846,7 @@ $("studio-back").addEventListener("click",()=>{if(ownerReady)setPage(studioTrail
 function setPage(page,back=false){if(page==="payments")page="overview";if(!["overview","inquiries","products","integrations","analytics","freebies","notifications","editorial"].includes(page))return;if(!back&&page!==currentPage)studioTrail.push(currentPage);currentPage=page;syncStudioBack();rememberStudioPage();for(const p of ["overview","inquiries","products","integrations","payments","analytics","freebies","notifications","editorial"])$("page-"+p).hidden=p!==page;
  document.querySelectorAll("[data-page]").forEach(b=>b.setAttribute("aria-current",b.dataset.page===page?"page":"false"));
  const headings=studioLang==="es"?{editorial:"Tu <em>calendario.</em>",overview:"Tu <em>resumen.</em>",inquiries:"Tus <em>consultas.</em>",products:"Productos <em>y enlaces.</em>",integrations:"Tus <em>integraciones.</em>",payments:"Pagos de <em>coaches.</em>",analytics:"Tus <em>estadísticas.</em>",freebies:"Solicitudes <em>gratuitas.</em>",notifications:"Tus <em>notificaciones.</em>"}:{editorial:"Your <em>calendar.</em>",overview:"Your <em>overview.</em>",inquiries:"Your <em>inquiries.</em>",products:"Products <em>& links.</em>",integrations:"Your <em>integrations.</em>",analytics:"Your <em>analytics.</em>",freebies:"Freebie <em>orders.</em>",payments:"Coach <em>payments.</em>",notifications:"Your <em>notifications.</em>"};
- $("page-title").innerHTML=headings[page];if(page==="inquiries")renderList();if(page==="payments")loadCoachPayments();if(page==="editorial")loadEditorial();if(page==="analytics")loadAnalytics();if(page==="freebies")loadFreebies();if(page==="notifications")loadNotifications();
+ $("page-title").innerHTML=headings[page];if(page==="inquiries")renderList();if(page==="products")loadCommercialFinance();if(page==="payments")loadCoachPayments();if(page==="editorial")loadEditorial();if(page==="analytics")loadAnalytics();if(page==="freebies")loadFreebies();if(page==="notifications")loadNotifications();
 }
 let editorialCache=null,editorialAt=0,editorialRun=0;
 async function loadEditorial(force=false){
@@ -1380,6 +1393,29 @@ async function slgCoachBillingAction(payload){
  if(!response.ok||!out?.ok)throw new Error(out?.error||(studioLang==="es"?"No se pudo actualizar la facturación de Coach Desk.":"Coach Desk billing update failed."));
  return out;
 }
+let commercialFinanceRun=0;
+async function loadCommercialFinance(){
+ const run=++commercialFinanceRun,es=studioLang==="es",user=activeUser?.id;
+ const labels={gross:es?"Ingresos brutos":"Gross revenue",refund:es?"Reembolsos":"Refunds",net:es?"Ingresos después de reembolsos":"Revenue after refunds",active:es?"Suscripciones activas":"Active subscriptions",invoices:es?"Facturas pagadas":"Paid invoices",pending:es?"Pendientes de atribución":"Pending attribution"};
+ for(const [k,label] of Object.entries(labels)){$("commercial-"+k+"-label").textContent=label;$("commercial-"+k).textContent="—";}
+ $("commercial-finance-title").textContent=es?"Coach Desk · Finanzas":"Coach Desk · Finance";
+ $("commercial-finance-scope").textContent=es?"Solo membresías comerciales":"Commercial membership only";
+ $("commercial-finance-refresh").textContent=es?"Actualizar":"Refresh";
+ $("commercial-finance-note").textContent=es?"Facturas registradas en USD y reembolsos atribuidos. Antes de comisiones de Stripe y otros gastos.":"Recorded USD invoices and attributed refunds only. Before Stripe fees and other expenses.";
+ const status=$("commercial-finance-status");
+ if(!ownerReady||!STUDIO_NEON_PREVIEW){status.textContent=es?"Disponible al conectar el acceso Neon.":"Available with Neon sign-in.";return;}
+ status.textContent=es?"Cargando datos de ensayo…":"Loading rehearsal data…";
+ try{
+  const {summary}=await studioNeonCall("/studio/commercial-finance");
+  if(run!==commercialFinanceRun||!ownerReady||activeUser?.id!==user)return;
+  if(!summary||summary.currency!=="USD"||!["grossCents","refundCents","netCents","activeSubscriptions","paidInvoices","pendingAttribution"].every(k=>summary[k]!==null&&summary[k]!==undefined&&/^-?\d+$/.test(String(summary[k]))&&Number.isSafeInteger(Number(summary[k]))))throw Error("Invalid finance summary");
+  const money=v=>new Intl.NumberFormat(es?"es-US":"en-US",{style:"currency",currency:"USD"}).format(Number(v)/100);
+  for(const [id,key] of [["gross","grossCents"],["refund","refundCents"],["net","netCents"]])$("commercial-"+id).textContent=money(summary[key]);
+  for(const [id,key] of [["active","activeSubscriptions"],["invoices","paidInvoices"],["pending","pendingAttribution"]])$("commercial-"+id).textContent=String(summary[key]);
+  status.textContent=es?"Datos de ensayo · Neon":"Rehearsal data · Neon";
+ }catch{if(run===commercialFinanceRun&&ownerReady&&activeUser?.id===user)status.textContent=es?"Datos financieros no disponibles.":"Finance data unavailable.";}
+}
+$("commercial-finance-refresh").addEventListener("click",loadCommercialFinance);
 async function loadCoachDeskPrice(){
  if(!ownerReady)return;
  const status=$("coach-desk-price-status"),input=$("coach-desk-price");
