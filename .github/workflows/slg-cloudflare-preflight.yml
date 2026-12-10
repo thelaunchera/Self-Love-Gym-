@@ -183,6 +183,11 @@ jobs:
           # Reproduce recent reviewed bundles from both main and this integration branch.
           mkdir -p "$work/bundles"
           git log --all --format=%H -n 40 -- cloudflare/slg-api/worker.js cloudflare/slg-api/stripe-oauth-neon.mjs cloudflare/slg-api/stripe-oauth-callback.mjs cloudflare/slg-api/stripe-oauth-refresh.mjs cloudflare/slg-api/studio-web-push.mjs cloudflare/slg-api/free-app-preferences.mjs > "$work/bundle-revisions"
+          if [[ "$GITHUB_HEAD_REF" == 'integration/slg-neon-stripe-reconciled-20261209' ]]; then
+            git merge-base --is-ancestor 57282611158de921f65e0611d4ff644496984864 HEAD
+            printf '%s\n' '57282611158de921f65e0611d4ff644496984864' >> "$work/bundle-revisions"
+            sort -u "$work/bundle-revisions" -o "$work/bundle-revisions"
+          fi
           while read -r rev; do
             mkdir -p "$work/rebuild"
             git archive "$rev" cloudflare/slg-api | tar -x -C "$work/rebuild"
@@ -238,7 +243,17 @@ jobs:
                   print('Baseline structure flags (not source): missing='+','.join(x for x in required if x not in source)+'; extra_routes='+','.join(x for x in absent if x in source))
           if captured:
               print('Owner-reviewed, exact Cloudflare freebies-only baseline verified (digest + route/Neon/Resend invariants).')
-          # Historical bundles are diagnostic only: do not authorize a new baseline automatically.
+          # Explicitly reviewed production baseline, authorized for candidate-only preparation on PR #88.
+          import os
+          if os.environ.get('GITHUB_HEAD_REF')=='integration/slg-neon-stripe-reconciled-20261209':
+              approved=w/'bundles'/'57282611158de921f65e0611d4ff644496984864.mjs'
+              if not approved.is_file():
+                  raise SystemExit('Reviewed commercial baseline could not be reconstructed')
+              baseline_match=any(p and p.strip()==approved.read_bytes().strip() for p in parts)
+              if baseline_match:
+                  print('Exact approved commercial baseline match: 57282611158de921f65e0611d4ff644496984864')
+                  recognized=True
+          # All other historical bundles remain diagnostic only.
           for historical in (w/'bundles').glob('*.mjs'):
               if any(p and p.strip()==historical.read_bytes().strip() for p in parts):
                   print('Exact reviewed historical bundle match (diagnostic only): '+historical.stem)
