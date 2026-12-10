@@ -36,7 +36,17 @@ jobs:
               raise SystemExit("Missing or invalid source URL")
           PY
           export PGSSLMODE=require PGCONNECT_TIMEOUT=20 PGOPTIONS='-c default_transaction_read_only=on'
-          result="$(psql "$SOURCE_DB_URL" -X -w -At -v ON_ERROR_STOP=1 -c "SELECT CASE WHEN ssl AND current_setting('transaction_read_only') = 'on' THEN 1 ELSE 0 END FROM pg_stat_ssl WHERE pid=pg_backend_pid();" 2>/dev/null)" || { echo "::error::Database connection or query failed"; exit 1; }
+          command -v psql >/dev/null || { echo "::error::PostgreSQL client missing"; exit 1; }
+          err="$(mktemp)"
+          trap 'rm -f "$err"' EXIT
+          result="$(psql "$SOURCE_DB_URL" -X -w -At -v ON_ERROR_STOP=1 -c "SELECT CASE WHEN ssl AND current_setting('transaction_read_only') = 'on' THEN 1 ELSE 0 END FROM pg_stat_ssl WHERE pid=pg_backend_pid();" 2>"$err")" || {
+            if grep -qi "password authentication failed" "$err"; then echo "::error::Authentication rejected";
+            elif grep -qiE "could not translate host|name or service not known" "$err"; then echo "::error::DNS resolution failed";
+            elif grep -qiE "timeout|network is unreachable|connection refused" "$err"; then echo "::error::Network connection failed";
+            elif grep -qiE "SSL|TLS" "$err"; then echo "::error::TLS connection failed";
+            elif grep -qiE "tenant or user not found" "$err"; then echo "::error::Pooler tenant or user not found";
+            else echo "::error::Other PostgreSQL connection or query error"; fi; exit 1;
+          }
           test "$result" = 1
           echo "Source authentication, TLS and read-only query verified."
   backup:
