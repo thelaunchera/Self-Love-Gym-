@@ -172,10 +172,12 @@ jobs:
           npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/reviewed.mjs"
           # Production must match the last certified deployed bundle, not the
           # unshipped PR candidate. Keep the exact byte-level integrity guard.
-          certified_digest="22c6f9a9937ea2d9a40453e23b345873969c1608fef599f95f49bf42d366a90b"
-          actual_digest=$(sha256sum "$work/active.mjs" | cut -d' ' -f1)
-          [[ "$actual_digest" == "$certified_digest" ]] || { echo "::error::Active production code differs from the certified deployed bundle."; exit 1; }
-          echo "Exact certified production bundle verified; PR candidate compiled separately."
+          certified_version="ad738e7e-d9c8-40f5-bf7f-e85a86b142b0"
+          curl -fsS --max-time 30 -H "$auth" "https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions/$certified_version?include=modules" > "$work/certified.json"
+          jq -e --arg id "$certified_version" '.success and .result.id==$id and (.result.modules|length==1)' "$work/certified.json" >/dev/null
+          jq -er '.result.modules[0].content_base64' "$work/certified.json" | base64 -d > "$work/certified.mjs"
+          cmp -s "$work/active.mjs" "$work/certified.mjs" || { echo "::error::Active code differs from immutable owner-authorized deployed version."; exit 1; }
+          echo "Exact immutable certified production version verified; PR candidate compiled separately."
           node qa/qa-cloudflare-worker-mocked.mjs
           node qa/billing-regression.mjs
           root=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://slg-api.thelaunchera.workers.dev/)
