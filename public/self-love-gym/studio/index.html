@@ -994,9 +994,19 @@ async function studioPush(action,status){
     await navigator.serviceWorker.ready;
     let sub=await registration.pushManager.getSubscription();
     const raw=Uint8Array.from(atob(config.publicKey.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(config.publicKey.length/4)*4,"=")),x=>x.charCodeAt(0));
+    const previousId=localStorage.getItem(key);
+    if(sub){
+     // Re-key only the device being explicitly enabled; old VAPID signatures cannot deliver.
+     const existing=sub.options?.applicationServerKey?new Uint8Array(sub.options.applicationServerKey):null;
+     if(!existing||existing.length!==raw.length||existing.some((value,index)=>value!==raw[index])){
+      await sub.unsubscribe();
+      sub=null;
+     }
+    }
     if(!sub)sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:raw});
     const result=await studioNeonCall("/studio/push",{action:"subscribe",subscription:sub.toJSON()});
     localStorage.setItem(key,result.device_id);
+    if(previousId&&previousId!==result.device_id)try{await studioNeonCall("/studio/push",{action:"unsubscribe",device_id:previousId})}catch{}
     status.textContent=studioLang==="es"?"Dispositivo registrado. Ya puedes usar Test Push.":"Device registered. You can now use Test Push.";
    }else if(action==="test"){
     const device_id=localStorage.getItem(key);
