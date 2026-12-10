@@ -407,6 +407,25 @@ export default {async fetch(req,env){
    return json({ok:true,inquiries});
   }catch{return json({error:"Studio inquiries unavailable"},503);}
  }
+ if(path==="/studio/commercial-finance"){
+  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+  if(req.method!=="POST")return json({error:"Method not allowed"},405);
+  if(env.ENABLE_STUDIO_AUTH!=="true")return json({error:"Studio unavailable"},503);
+  try{
+   const {authBase,queryDb,production}=appAuthRuntime(env);
+   if(env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER!==new URL(authBase).origin)return json({error:"Studio unavailable"},503);
+   const id=await validateJwt(req,env,production);
+   if(!id)return json({error:"Unauthorized"},401);
+   const rows=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
+   if(rows.length!==1)return json({error:"Forbidden"},403);
+   if(production)return json({error:"Commercial finance staging only"},503);
+   const totals=await queryDb("SELECT (SELECT coalesce(sum(amount_paid),0)::text FROM slg_private.commercial_paid_invoices WHERE currency='usd') AS \"grossCents\",(SELECT coalesce(sum(amount_refunded),0)::text FROM slg_private.commercial_refunds WHERE currency='usd' AND stripe_subscription_id IS NOT NULL) AS \"refundCents\",(SELECT count(*)::int FROM slg_private.commercial_refunds WHERE stripe_subscription_id IS NULL) AS \"pendingAttribution\",(SELECT count(*)::int FROM slg_private.commercial_paid_invoices WHERE currency='usd' AND amount_paid>0) AS \"paidInvoices\",(SELECT count(*)::int FROM public.coach_subscriptions s JOIN public.slg_billing_prices p ON p.stripe_price_id=s.price_id AND p.status IN ('active','legacy') WHERE s.checkout_verified AND s.status IN ('active','trialing') AND s.current_period_end>now()) AS \"activeSubscriptions\"",[]);
+   if(totals.length!==1)return json({error:"Commercial finance unavailable"},503);
+   const v=totals[0];const gross=BigInt(v.grossCents),refunds=BigInt(v.refundCents);
+   return json({ok:true,summary:{...v,grossCents:String(gross),refundCents:String(refunds),netCents:String(gross-refunds),currency:"USD"}});
+  }catch{return json({error:"Commercial finance unavailable"},503);}
+ }
  if(path==="/studio/overview"){
   if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
