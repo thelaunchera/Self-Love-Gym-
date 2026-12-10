@@ -160,8 +160,9 @@ async function liveUnauthenticatedSmoke(engine,options,label){
  const browser=await engine.launch({headless:true});
  const context=await browser.newContext(options);
  const page=await context.newPage(),errors=[],forbidden=[];
+ let stagingSessionRequests=0;
  page.on('pageerror',e=>errors.push(String(e)));
- page.on('request',r=>{if(r.url().includes('supabase.co')||r.url().includes('api.stripe.com'))forbidden.push(r.url())});
+ page.on('request',r=>{if(r.url().includes('supabase.co')||r.url().includes('api.stripe.com')||r.url().includes('api.resend.com')||r.url().startsWith(authUrl)||r.url().startsWith(workerUrl))forbidden.push(r.url());if(r.url().startsWith('https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth/get-session'))stagingSessionRequests++;if(r.url().includes('/email-otp/')||r.url().includes('/sign-in/email-otp'))forbidden.push('Unexpected OTP request');});
  try{
   const response=await page.goto('https://slg-api-oauth-staging.thelaunchera.workers.dev/studio-preview/',{waitUntil:'domcontentloaded',timeout:30000});
   assert.equal(response?.status(),200,'Published isolated Studio must respond HTTP 200');
@@ -172,14 +173,24 @@ async function liveUnauthenticatedSmoke(engine,options,label){
   await page.waitForFunction(()=>document.querySelector('#login-error')?.textContent?.trim().length>0,null,{timeout:15000});
   const notice=await page.locator('#login-error').textContent();
   assert(!/Failed to fetch|NetworkError|CORS/i.test(notice||''),'Neon Auth bootstrap is reachable from isolated preview');
-  assert.deepEqual(forbidden,[],'Unauthenticated live Studio must not call Supabase or Stripe APIs');
+  assert(stagingSessionRequests>0,'Preview must restore session against isolated Neon staging Auth');
+  assert.deepEqual(forbidden,[],'Unauthenticated staging Studio must not call production Auth, production Worker, Supabase, Stripe, Resend or OTP endpoints');
   assert.deepEqual(errors,[],'Live Studio bootstrap must not have uncaught JS errors');
   console.log(label+': real staging URL HTTP 200, original Studio rendered, auth gate visible, zero Supabase or Stripe calls; no OTP sent.');
  }finally{await context.close();await browser.close()}
 }
 try{
- await run(chromium,{viewport:{width:1350,height:900}},'chromium-desktop');
- await run(webkit,{...devices['iPhone 13']},'webkit-iphone');
- await liveUnauthenticatedSmoke(chromium,{viewport:{width:1350,height:900}},'live-chromium');
- await liveUnauthenticatedSmoke(webkit,{...devices['iPhone 13']},'live-webkit-iphone');
+ if(process.argv.includes('--live-staging')){
+  await liveUnauthenticatedSmoke(chromium,{viewport:{width:1350,height:900}},'live-chromium');
+  await liveUnauthenticatedSmoke(webkit,{...devices['iPhone 13']},'live-webkit-iphone');
+ }else{
+  // Production UI contract: do not depend on a concurrent staging deployment.
+  const html=await readFile(join(root,'self-love-gym/studio/index.html'),'utf8');
+  const stagingEntry=await readFile('cloudflare/slg-api/staging-entry.mjs','utf8');
+  const marker='const STUDIO_STAGING=location.pathname.startsWith("/studio-preview/");';
+  assert.equal(html.split(marker).length,2,'Exactly one shared environment selector');
+  assert(stagingEntry.includes(marker)&&stagingEntry.includes('const STUDIO_STAGING=true;'),'Isolated staging wrapper matches current Studio selector');
+  await run(chromium,{viewport:{width:1350,height:900}},'chromium-desktop');
+  await run(webkit,{...devices['iPhone 13']},'webkit-iphone');
+ }
 }finally{await new Promise(resolve=>server.close(resolve))}

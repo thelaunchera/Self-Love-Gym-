@@ -16,9 +16,10 @@ const reply=(ok,status,code)=>Response.json({ok,...(code?{code}:{})},{status,hea
 export default {async fetch(req,env,ctx){
  const target=new URL(req.url);
  if(target.origin===previewOrigin&&target.pathname==='/studio-preview/'&&req.method==='GET'){
-  const exact='const STUDIO_NEON_PREVIEW=new URLSearchParams(location.search).get("neon_preview")==="1";';
-  if(!studioHtml.includes(exact))return new Response('Preview build mismatch',{status:503,headers:previewHeaders});
-  const html=studioHtml.replace(exact,'const STUDIO_NEON_PREVIEW=true;');
+  const exact='const STUDIO_STAGING=location.pathname.startsWith("/studio-preview/");';
+  if(studioHtml.split(exact).length!==2||!studioHtml.includes('const STUDIO_NEON_ENABLED=true;'))return new Response('Preview build mismatch',{status:503,headers:previewHeaders});
+  // Only the exact, isolated preview origin and path above can force staging.
+  const html=studioHtml.replace(exact,'const STUDIO_STAGING=true;');
   return new Response(html,{status:200,headers:previewHeaders});
  }
  if(target.origin===previewOrigin&&target.pathname==='/studio-preview/push-sw.js'&&req.method==='GET'){
