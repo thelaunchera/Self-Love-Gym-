@@ -60,10 +60,10 @@ async function validateJwt(req,env,production=false){
  }
  const key=jwtKeys.keys.find(k=>k.kid===header.kid&&k.kty==="OKP"&&k.crv==="Ed25519"&&(!k.alg||k.alg==="EdDSA"||k.alg==="Ed25519")&&(!k.use||k.use==="sig"));
  if(!key)return null;
- const imported=await crypto.subtle.importKey("jwk",key,{name:"Ed25519"},false,["verify"]);
+ let imported;try{imported=await crypto.subtle.importKey("jwk",key,{name:"Ed25519"},false,["verify"]);}catch{throw Error("JWKS import failed");}
  if(!await crypto.subtle.verify("Ed25519",imported,signature,new TextEncoder().encode(h+"."+p)))return null;
  // Confirm current verified identity in the existing database; no client-supplied owner.
- const rows=await (production?sql:stagingSql)(env,'SELECT id FROM neon_auth."user" WHERE id=$1 AND "emailVerified"=true',[claims.sub]);
+ let rows;try{rows=await (production?sql:stagingSql)(env,'SELECT id FROM neon_auth."user" WHERE id=$1::uuid AND "emailVerified"=true',[claims.sub]);}catch{throw Error("Identity query failed");}
  return rows.length===1&&rows[0].id===claims.sub?claims.sub:null;
 }
 
@@ -147,7 +147,7 @@ export default {async fetch(req,env){
    const rows=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
    if(rows.length!==1)return json({error:"Forbidden"},403);
    return json({ok:true,ownerId:rows[0].ownerId});
-  }catch(e){const code=stage==="identity_verification"&&e?.message==="JWKS unavailable"?"jwks_unavailable":stage==="identity_verification"&&e?.message==="Invalid JWKS"?"jwks_invalid":stage;return json({error:"Studio unavailable",...(env.SLG_APP_AUTH_RUNTIME==="staging"?{code}:{})},503);}
+  }catch(e){const code=stage==="identity_verification"&&e?.message==="JWKS unavailable"?"jwks_unavailable":stage==="identity_verification"&&e?.message==="Invalid JWKS"?"jwks_invalid":stage==="identity_verification"&&e?.message==="JWKS import failed"?"jwks_import_failed":stage==="identity_verification"&&e?.message==="Identity query failed"?"identity_query_failed":stage;return json({error:"Studio unavailable",...(env.SLG_APP_AUTH_RUNTIME==="staging"?{code}:{})},503);}
  }
  if(path==="/studio/editorial"){
   if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
