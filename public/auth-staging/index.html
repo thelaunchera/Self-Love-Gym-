@@ -67,6 +67,11 @@ async function inspectSession(){
  try {
   const checked=await checkJwtLocally(jwt,data.user.id,AUTH);
   verdict='JWT SIGNATURE VERIFIED against Neon staging JWKS. Issuer, subject, issued-at and expiry valid. Token audience: '+checked.audience+'. JWT expiry: '+checked.expires+'. ';
+  try{
+   const studio=await fetch('https://slg-api-oauth-staging.thelaunchera.workers.dev/studio/session',{method:'POST',headers:{Authorization:'Bearer '+jwt,'Content-Type':'application/json'},body:'{}',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+   const admin=await studio.json();
+   verdict+=studio.status===200&&admin.ok===true&&typeof admin.ownerId==='string'&&admin.ownerId.length>0?' STUDIO ADMIN AUTHORIZATION PASSED (HTTP 200). ':' STUDIO ADMIN ACCESS NOT CERTIFIED (HTTP '+studio.status+'). ';
+  }catch{verdict+=' STUDIO ADMIN CHECK UNAVAILABLE. ';}
   const result=await fetch(BRIDGE,{method:'POST',headers:{Authorization:'Bearer '+jwt},credentials:'omit',cache:'no-store',redirect:'error'});
   const body=await result.json();
   if(result.ok&&body.ok===true&&body.canAccessCoachDesk===true){
