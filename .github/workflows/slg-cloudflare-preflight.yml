@@ -51,6 +51,25 @@ jobs:
           jq -r '.result.bindings[] | [.name,.type] | @tsv' "$RUNNER_TEMP/slg-settings.json" >> "$GITHUB_STEP_SUMMARY"
           rm -f "$RUNNER_TEMP/slg-settings.json"
 
+      - name: Inspect active public app Auth configuration without mutations
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/workout-neon-auth-cutover-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsS --max-time 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/deployments" > "$work/deployments.json"
+          jq -e '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].percentage==100' "$work/deployments.json" >/dev/null
+          active=$(jq -er '.result.deployments[0].versions[0].version_id' "$work/deployments.json")
+          echo "Active version: $active"
+          curl -fsS --max-time 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/versions/$active" > "$work/version.json"
+          jq -e --arg id "$active" '.success and .result.id==$id and (.result.resources.bindings|type=="array")' "$work/version.json" >/dev/null
+          jq -r '(.result.resources.bindings) as $b | ["ENABLE_PUBLIC_APP_AUTH","NEON_AUTH_URL","NEON_JWT_ISSUER","NEON_JWT_AUDIENCE","SLG_APP_AUTH_RUNTIME","STAGING_DATABASE_URL"][] as $n | ($b|map(select(.name==$n))) as $v | $n+": "+(if ($v|length)==0 then "absent" elif ($v|length)!=1 then "duplicate" elif $n=="NEON_JWT_AUDIENCE" or $n=="STAGING_DATABASE_URL" then "present ("+$v[0].type+")" elif $v[0].type!="plain_text" then "unexpected type" elif $v[0].text==(if $n=="ENABLE_PUBLIC_APP_AUTH" then "true" elif $n=="NEON_AUTH_URL" then "https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth" elif $n=="NEON_JWT_ISSUER" then "https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech" else "production" end) then "matches expected" else "value mismatch" end)' "$work/version.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Read-only inspection; no bindings or deployments changed."
       - name: Reuse verified existing Stripe LIVE credential in slg-api only
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/neon-coach-stripe-read' && github.repository == 'thelaunchera/Self-Love-Gym-'
         env:
