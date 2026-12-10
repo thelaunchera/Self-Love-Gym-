@@ -1034,7 +1034,13 @@ async function verifyNeonOwner(){
   const panel=document.createElement("section");panel.className="panel";panel.id="neon-preview-products";
   const heading=document.createElement("h2");heading.textContent=studioLang==="es"?"Productos · ensayo Neon":"Products · Neon staging";panel.append(heading);
   for(const {product} of products){const item=document.createElement("p");item.textContent=product.name+" · $"+Number(product.price_usd).toFixed(2)+" · "+product.access_mode;panel.append(item)}
-  const note=document.createElement("p");note.textContent=studioLang==="es"?"Lectura administrativa verificada. Los demás módulos y cambios de precios siguen pendientes de migración.":"Authorized product read. Other modules and price changes remain pending migration.";panel.append(note);
+  const summary=document.createElement("section");const title=document.createElement("h2");title.textContent=studioLang==="es"?"Resumen administrativo":"Administrative overview";summary.append(title);panel.append(summary);
+  try{
+   const {counts}=await studioNeonCall("/studio/overview");
+   const labels=studioLang==="es"?{inquiries:"Solicitudes",freebies:"Freebies",notifications:"Notificaciones",editorial:"Calendario editorial"}:{inquiries:"Inquiries",freebies:"Freebies",notifications:"Notifications",editorial:"Editorial calendar"};
+   for(const [key,label] of Object.entries(labels)){if(!Number.isSafeInteger(counts?.[key])||counts[key]<0)throw Error("Invalid overview");const item=document.createElement("p");item.textContent=label+": "+counts[key];summary.append(item)}
+  }catch(error){const status=document.createElement("p");status.setAttribute("role","alert");status.textContent=studioLang==="es"?"Resumen no disponible. Vuelve a iniciar sesión o inténtalo más tarde.":"Overview unavailable. Log back in or try again later.";summary.append(status)}
+  const note=document.createElement("p");note.textContent=studioLang==="es"?"Ensayo de solo lectura. La edición y los detalles administrativos siguen pendientes.":"Read-only staging. Editing and administrative record details remain pending.";panel.append(note);
   const logout=document.createElement("button");logout.className="btn";logout.textContent=studioLang==="es"?"Cerrar sesión":"Log out";logout.addEventListener("click",async()=>{try{await neonAuthRequest("/sign-out",{});studioNeonSession=null;studioNeonJwt=null;panel.remove();$("login-form").hidden=false;studioNeonOtpStep(false);setError("login-error","")}catch(e){setError("login-error",e.message)}});panel.append(logout);
   document.getElementById("neon-preview-products")?.remove();$("login-form").after(panel);$("login-form").hidden=true;setError("login-error","");return true;
  }catch(error){studioNeonJwt=null;studioNeonSession=null;throw error}
