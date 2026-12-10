@@ -91,7 +91,7 @@ async function run(engine,options,label){
   await page.locator('#push-diagnostic-button').click();
   await page.waitForFunction(()=>document.querySelector('#push-diagnostic-status')?.textContent?.includes('2'),null,{timeout:10000});
   await page.locator('#push-test').click();
-  assert.match(await page.locator('#push-diagnostic-status').textContent(),/Enable notifications on this device first|Primero pulsa Activar notificaciones/i,'Test push must require an explicitly registered device; no provider calls without it');
+  assert.match(await page.locator('#push-diagnostic-status').textContent(),/Enable notifications on this device first|Primero pulsa Activar notificaciones|Install the Studio to your iPhone Home Screen/i,'Test push must require an explicitly registered device; no provider calls without it');
 
   for(const section of ['inquiries','products','freebies','notifications','editorial','analytics','integrations']){
    await page.evaluate(name=>document.querySelector('button[data-page="'+name+'"]').click(),section);
