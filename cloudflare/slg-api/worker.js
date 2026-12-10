@@ -1,3 +1,4 @@
+import { sendStudioTestPush } from './studio-web-push.mjs';
 import { refreshStripeOAuth } from './stripe-oauth-refresh.mjs';
 import { stripeOAuthCallback } from './stripe-oauth-callback.mjs';
 import { stripeOAuthRepository } from './stripe-oauth-neon.mjs';
@@ -174,7 +175,7 @@ export default {async fetch(req,env){
  }
  if(path==="/studio/push"){
   // Studio staging push registration reuses the existing Neon web_push_devices schema.
-  // Delivery stays disabled until VAPID keys and a push sender are explicitly certified.
+  // Only an authenticated owner may request a single-device test; no automatic or bulk sends.
   if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
   if(req.method!=="POST")return json({error:"Method not allowed"},405);
@@ -194,9 +195,29 @@ export default {async fetch(req,env){
    if(action==="status"){
     const count=await queryDb("SELECT count(*)::int AS devices FROM public.web_push_devices WHERE user_id=$1::uuid AND app_id='slg-studio'",[admin[0].ownerId]);
     const vapid=await studioVapidStatus(env);
-    return json({ok:true,ready:false,reason:"dispatch_not_enabled",vapid:{configured:vapid.configured},publicKey:vapid.configured?env.WEB_PUSH_VAPID_PUBLIC_KEY:null,registeredDevices:Number(count[0]?.devices||0)});
+    return json({ok:true,ready:vapid.configured,reason:vapid.configured?null:"vapid_invalid",vapid:{configured:vapid.configured},publicKey:vapid.configured?env.WEB_PUSH_VAPID_PUBLIC_KEY:null,registeredDevices:Number(count[0]?.devices||0)});
    }
-   if(action==="test_push")return json({error:"Push dispatch unavailable in staging",code:"dispatch_not_enabled"},503);
+   if(action==="test_push"){
+    const vapid=await studioVapidStatus(env);
+    if(!vapid.configured)return json({error:"Push VAPID unavailable",code:"dispatch_not_enabled"},503);
+    if(typeof body.device_id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.device_id))return json({error:"Select a registered device",code:"invalid_device"},400);
+    const devices=await queryDb("SELECT id,endpoint,p256dh,auth_key FROM public.web_push_devices WHERE id=$1::uuid AND user_id=$2::uuid AND app_id='slg-studio' LIMIT 1",[body.device_id,admin[0].ownerId]);
+    if(devices.length!==1)return json({error:"Device not registered",code:"device_not_found"},404);
+    // Reuse the existing Neon queue: one explicit test per minute and device,
+    // with a unique event key to reject concurrent double-taps across Workers.
+    const minute=new Date().toISOString().slice(0,16).replace(/[-:T]/g,"");
+    const eventKey="studio-test-"+minute;
+    const claimed=await queryDb("INSERT INTO public.web_push_queue(device_id,user_id,app_id,event_key,due_at,status) VALUES($1::uuid,$2::uuid,'slg-studio',$3,now(),'processing') ON CONFLICT(device_id,event_key) DO NOTHING RETURNING id",[body.device_id,admin[0].ownerId,eventKey]);
+    if(claimed.length!==1)return json({error:"A test was already requested this minute",code:"test_rate_limited"},429);
+    let result;
+    try{result=await sendStudioTestPush(env,devices[0]);}
+    catch{
+     await queryDb("UPDATE public.web_push_queue SET status='failed' WHERE id=$1::uuid AND status='processing'",[claimed[0].id]);
+     return json({error:"Push provider could not be reached",code:"provider_unavailable"},502);
+    }
+    await queryDb("UPDATE public.web_push_queue SET status=$2 WHERE id=$1::uuid AND status='processing'",[claimed[0].id,result.accepted?"sent":"failed"]);
+    return result.accepted?json({ok:true,provider_accepted:true,provider_status:result.code,device_id:devices[0].id,delivery_confirmed:false}):json({error:"Push provider rejected delivery",code:"provider_rejected",provider_status:result.code},502);
+   }
    if(action==="subscribe"){
     const sub=body.subscription;
     if(typeof sub?.endpoint!=="string"||sub.endpoint.length>2048||typeof sub.keys?.p256dh!=="string"||typeof sub.keys?.auth!=="string"||!/^B[A-Za-z0-9_-]{86}$/.test(sub.keys.p256dh)||!/^[A-Za-z0-9_-]{22}$/.test(sub.keys.auth))return json({error:"Invalid subscription"},400);
@@ -204,7 +225,7 @@ export default {async fetch(req,env){
     if(endpoint.protocol!=="https:"||endpoint.username||endpoint.password||endpoint.port||endpoint.hash||!["web.push.apple.com","fcm.googleapis.com","updates.push.services.mozilla.com"].includes(endpoint.hostname)&&!endpoint.hostname.endsWith(".push.apple.com"))return json({error:"Invalid subscription"},400);
     const owner=admin[0].ownerId;
     const device=await queryDb(`INSERT INTO public.web_push_devices(user_id,app_id,endpoint,p256dh,auth_key) VALUES($1::uuid,'slg-studio',$2,$3,$4) ON CONFLICT(endpoint) DO UPDATE SET p256dh=EXCLUDED.p256dh,auth_key=EXCLUDED.auth_key WHERE web_push_devices.user_id=EXCLUDED.user_id AND web_push_devices.app_id=EXCLUDED.app_id RETURNING id`,[owner,sub.endpoint,sub.keys.p256dh,sub.keys.auth]);
-    return device.length===1?json({ok:true,device_id:device[0].id,delivery_enabled:false}):json({error:"Endpoint already registered to a different user or app"},409);
+    return device.length===1?json({ok:true,device_id:device[0].id,delivery_enabled:(await studioVapidStatus(env)).configured}):json({error:"Endpoint already registered to a different user or app"},409);
    }
    if(action==="unsubscribe"){
     if(typeof body.device_id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.device_id))return json({error:"Invalid device"},400);
