@@ -958,7 +958,7 @@ function renderDetail(){
 async function refresh(){
  if(!ownerReady||loading)return;setBusy(true);setError("workspace-alert","");
  try{
-   const {data,error}=await client.from("slg_inquiries").select("id,full_name,email,phone,topic,message,locale,source,status,admin_notes,ack_status,follow_up_at,last_response_at,created_at,updated_at").order("created_at",{ascending:false}).limit(500);
+   const {data,error}=STUDIO_NEON_PREVIEW?{data:(await studioNeonCall("/studio/inquiries")).inquiries,error:null}:await client.from("slg_inquiries").select("id,full_name,email,phone,topic,message,locale,source,status,admin_notes,ack_status,follow_up_at,last_response_at,created_at,updated_at").order("created_at",{ascending:false}).limit(500);
    if(error)throw error;
    rows=data||[];if(selected&&!rows.some(r=>r.id===selected))selected=null;
    renderList();renderDetail();
