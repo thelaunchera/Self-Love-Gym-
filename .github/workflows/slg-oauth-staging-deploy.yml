@@ -155,6 +155,15 @@ jobs:
             echo "Same-origin Studio preview guard: $guard HTTP $actual"
             [[ "$actual" == 401 ]]
           done
+          # No OTP request is made: verify the Neon staging Auth CORS contract for the isolated origin.
+          neon_auth='https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth'
+          auth_status=$(curl -sS -o /dev/null -D "$RUNNER_TEMP/studio-auth-cors.txt" -w '%{http_code}' -H "Origin: $url" "$neon_auth/get-session")
+          echo "Neon staging session CORS probe HTTP $auth_status (no cookie, no email)"
+          [[ "$auth_status" == 200 || "$auth_status" == 401 ]]
+          tr -d '\\r' < "$RUNNER_TEMP/studio-auth-cors.txt" > "$RUNNER_TEMP/studio-auth-cors-normalized.txt"
+          grep -Fqi "access-control-allow-origin: $url" "$RUNNER_TEMP/studio-auth-cors-normalized.txt"
+          grep -Fqi 'access-control-allow-credentials: true' "$RUNNER_TEMP/studio-auth-cors-normalized.txt"
+          echo "CERTIFIED: Neon staging Auth permits credentialed requests from the isolated Worker preview origin." >> "$GITHUB_STEP_SUMMARY"
           echo "CERTIFIED: isolated original Studio preview HTML and verifier delivered; unauthorized API calls rejected." >> "$GITHUB_STEP_SUMMARY"
           echo "CERTIFIED: deployed staging Worker queried Neon staging and all three OAuth/identity tables." 
           echo "CERTIFIED: deployed staging Worker queried Neon staging and all three OAuth/identity tables." >> "$GITHUB_STEP_SUMMARY"
