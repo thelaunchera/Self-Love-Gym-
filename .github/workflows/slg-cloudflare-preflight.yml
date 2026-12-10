@@ -222,7 +222,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Prepare isolated production Studio candidate without deploying
+      - name: Deploy previously verified Studio candidate only
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-production-neon-owner-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash
         run: |
@@ -263,10 +263,7 @@ jobs:
           curl -fsS --max-time 30 -H "$auth" "$modules/4e63a483-4054-42d1-850a-3e8bca871d08?include=modules" > "$work/certified.json"
           jq -er '.result.modules[0].content_base64' "$work/certified.json" | base64 -d > "$work/certified.mjs"
           cmp -s "$work/active.mjs" "$work/certified.mjs" || { echo "::error::Active code changed."; exit 1; }
-          jq -n --slurpfile s "$work/settings.json" '{main_module:"worker.mjs",bindings:(($s[0].result.bindings|map(select(.name!="ENABLE_STUDIO_AUTH" and .name!="ENABLE_STUDIO_CORE_PRODUCTION")|{name,type:"inherit"}))+[{name:"ENABLE_STUDIO_AUTH",type:"plain_text",text:"true"},{name:"ENABLE_STUDIO_CORE_PRODUCTION",type:"plain_text",text:"true"}])} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/metadata.json"
-          curl -fsS --max-time 60 -X POST -H "$auth" -F "metadata=@$work/metadata.json;type=application/json" -F "worker.mjs=@$work/worker.mjs;type=application/javascript+module" "$base/versions?bindings_inherit=strict" > "$work/upload.json"
-          candidate=$(jq -er 'select(.success==true)|.result.id' "$work/upload.json")
-          [[ "$candidate" =~ ^[a-f0-9-]{36}$ ]]
+          candidate="a7c326dc-d333-4610-a8b7-45d53fe001b9"
           curl -fsS --max-time 30 -H "$auth" "$base/versions/$candidate" > "$work/candidate.json"
           jq -e --arg id "$candidate" '.success and .result.id==$id and ((.result.resources.bindings) as $b | all(["ENABLE_STUDIO_AUTH","ENABLE_STUDIO_CORE_PRODUCTION"][]; . as $n | any($b[];.name==$n and .type=="plain_text" and .text=="true")))' "$work/candidate.json" >/dev/null
           jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/candidate.json" 'def unaffected: map(select(.name!="ENABLE_STUDIO_AUTH" and .name!="ENABLE_STUDIO_CORE_PRODUCTION")|if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|unaffected)==($b[0].result.resources.bindings|unaffected)' >/dev/null
@@ -275,7 +272,31 @@ jobs:
           cmp -s "$work/worker.mjs" "$work/candidate.mjs"
           curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
           jq -n -e --slurpfile a "$work/deployments.json" --slurpfile b "$work/after.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
-          echo "Studio candidate: $candidate; active deployment unchanged." | tee -a "$GITHUB_STEP_SUMMARY"
+          # Verify all code outside the Studio change against the actual active bundle.
+          cp cloudflare/slg-api/worker.js "$work/candidate-source.js"
+          cp "$work/base-worker.js" cloudflare/slg-api/worker.js
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/base-bundle.mjs"
+          cp "$work/candidate-source.js" cloudflare/slg-api/worker.js
+          cmp -s "$work/base-bundle.mjs" "$work/active.mjs" || { echo "::error::Current baseline does not match active code; refusing deployment."; exit 1; }
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/lease.json"
+          jq -n -e --slurpfile a "$work/deployments.json" --slurpfile b "$work/lease.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+          jq -n --arg id "$candidate" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deploy.json"
+          curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deploy.json" "$base/deployments" > "$work/result.json"
+          jq -e '.success==true' "$work/result.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/deployed.json"
+          jq -e --arg id "$candidate" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/deployed.json" >/dev/null
+          echo "Studio candidate deployed: $candidate" | tee -a "$GITHUB_STEP_SUMMARY"
+          for attempt in 1 2 3 4 5 6; do
+            ready=true
+            for route in studio/session studio/overview studio/inquiries studio/freebies studio/notifications studio/editorial studio/products studio/commercial-finance apps/access apps/preferences; do
+              status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "https://slg-api.thelaunchera.workers.dev/$route" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
+              echo "$route unsigned HTTP $status"
+              if [[ "$status" != 401 ]]; then ready=false; fi
+            done
+            if [[ "$ready" == true ]]; then exit 0; fi
+            sleep 3
+          done
+          exit 1
       - name: Certify existing signature validator without redeploying
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/slg-neon-stripe-reconciled-20261209' && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash
