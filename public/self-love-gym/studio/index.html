@@ -1353,6 +1353,7 @@ async function loadCoachDeskPrice(){
  if(!status||!input)return;
  status.textContent=studioLang==="es"?"Cargando precio de Stripe…":"Loading Stripe price…";
  try{
+  if(STUDIO_NEON_PREVIEW){const {product}=await studioNeonCall("/studio/products",{action:"read",productId:"self-love-gym-coach-desk"});const {draft}=await studioNeonCall("/studio/products",{action:"read_draft",productId:product.id});input.value=Number(draft?.price_usd??product.price_usd).toFixed(2);status.textContent=(studioLang==="es"?"Catálogo de ensayo: $":"Staging catalog: $")+Number(product.price_usd).toFixed(2)+" · "+(studioLang==="es"?"Solo borrador; no Stripe":"Draft only; no Stripe");$("coach-desk-price-save").textContent=studioLang==="es"?"Guardar borrador":"Save draft";return;}
   const out=await slgCoachBillingAction({action:"get_config"});
   if(!out.stripeReady)throw new Error("Live Stripe billing is not configured.");
   if(!out.activePrice)throw new Error("No active Coach Desk price was found.");
@@ -1365,6 +1366,7 @@ $("coach-desk-price-save").addEventListener("click",async()=>{
  if(!Number.isFinite(amount)||amount<0.5||amount>10000){status.textContent=studioLang==="es"?"Introduce un precio mensual entre $0.50 y $10,000.":"Enter a monthly price between $0.50 and $10,000.";return;}
  button.disabled=true;status.textContent=studioLang==="es"?"Sincronizando el nuevo precio con Stripe…":"Syncing new price with Stripe…";
  try{
+  if(STUDIO_NEON_PREVIEW){const {draft}=await studioNeonCall("/studio/products",{action:"save_draft",productId:"self-love-gym-coach-desk",priceCents:Math.round(amount*100),accessMode:"paid"});input.value=Number(draft.price_usd).toFixed(2);status.textContent=studioLang==="es"?"Borrador guardado; Stripe intacto.":"Draft saved; Stripe unchanged.";return;}
   const out=await slgCoachBillingAction({action:"update_price",amountCents:Math.round(amount*100)});
   input.value=(Number(out.activePrice?.amount??Math.round(amount*100))/100).toFixed(2);
   status.textContent=(studioLang==="es"?"Precio activo en Stripe · $":"Stripe price active · $")+input.value+(studioLang==="es"?"/mes":"/month");
@@ -1375,6 +1377,7 @@ async function loadBetterEatingSettings(){
  if(!ownerReady)return;
  const status=$("be-settings-status");status.textContent=studioLang==="es"?"Cargando configuración…":"Loading settings…";
  try{
+  if(STUDIO_NEON_PREVIEW){const {product}=await studioNeonCall("/studio/products",{action:"read",productId:"better-eating"});const {draft}=await studioNeonCall("/studio/products",{action:"read_draft",productId:product.id});$("be-mode").value=draft?.access_mode??product.access_mode;$("be-price").value=Number(draft?.price_usd??product.price_usd).toFixed(2);$("be-price").disabled=$("be-mode").value!=="paid";$("be-billing").value=product.billing_period||"one_time";$("be-billing").disabled=true;$("be-live-status").textContent=betterEatingStatus(product.access_mode);$("be-save-settings").textContent=studioLang==="es"?"Guardar borrador":"Save draft";status.textContent=(studioLang==="es"?"Catálogo de ensayo: $":"Staging catalog: $")+Number(product.price_usd).toFixed(2);return;}
   const {data,error}=await client.from("slg_product_settings").select("id,name,price_usd,access_mode,billing_period,public_status,updated_at").eq("id","better-eating").maybeSingle();
   if(error)throw error;if(!data)throw new Error("Product settings are not available.");
   $("be-mode").value=data.access_mode;$("be-price").value=Number(data.price_usd||0).toFixed(2);$("be-billing").value=data.billing_period||"one_time";
@@ -1383,7 +1386,7 @@ async function loadBetterEatingSettings(){
  }catch(e){$("be-live-status").textContent=studioLang==="es"?"No disponible":"Unavailable";status.textContent=(studioLang==="es"?"No se pudo cargar el precio de Better Eating.":"Could not load Better Eating pricing.")+" "+(e.message||"");}
 }
 $("be-mode").addEventListener("change",()=>{
- const paid=$("be-mode").value==="paid";$("be-price").disabled=!paid;$("be-billing").disabled=!paid;
+ const paid=$("be-mode").value==="paid";$("be-price").disabled=!paid;$("be-billing").disabled=STUDIO_NEON_PREVIEW||!paid;
  if(!paid){$("be-price").value="0.00";$("be-billing").value="one_time";}
 });
 $("be-save-settings").addEventListener("click",async()=>{
@@ -1392,6 +1395,7 @@ $("be-save-settings").addEventListener("click",async()=>{
  if(mode==="paid"&&(!Number.isFinite(price)||price<=0)){status.textContent=studioLang==="es"?"Introduce un precio mayor que cero para el borrador de pago.":"Enter a price greater than zero for the paid price draft.";return;}
  button.disabled=true;status.textContent=studioLang==="es"?"Guardando…":"Saving…";
  try{
+  if(STUDIO_NEON_PREVIEW){const {draft}=await studioNeonCall("/studio/products",{action:"save_draft",productId:"better-eating",priceCents:mode==="paid"?Math.round(price*100):0,accessMode:mode});$("be-price").value=Number(draft.price_usd).toFixed(2);status.textContent=studioLang==="es"?"Borrador guardado; catálogo intacto.":"Draft saved; catalog unchanged.";return;}
   const payload={name:"Better Eating",access_mode:mode,price_usd:mode==="paid"?Number(price.toFixed(2)):0,billing_period:mode==="paid"?$("be-billing").value:null,updated_at:new Date().toISOString(),updated_by:activeUser.id};
   const {data,error}=await client.from("slg_product_settings").update(payload).eq("id","better-eating").select("id,price_usd,access_mode,billing_period,updated_at").single();
   if(error||!data)throw error||new Error("No pricing record was updated.");
