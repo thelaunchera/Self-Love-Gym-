@@ -222,6 +222,42 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Inspect first-party Studio session routing without mutations
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-first-party-session-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          api="https://api.cloudflare.com/client/v4"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          status=$(curl -sS --max-time 25 -o "$work/zone.json" -w '%{http_code}' -H "$auth" "$api/zones?name=thelaunchera.com&account.id=$account")
+          echo "Gym zone discovery HTTP $status"
+          if [[ "$status" == 200 ]]; then
+            count=$(jq -er '[.result[]|select(.name=="thelaunchera.com")]|length' "$work/zone.json")
+            echo "Matching zone count: $count"
+            if [[ "$count" == 1 ]]; then
+              zone=$(jq -er '.result[]|select(.name=="thelaunchera.com")|.id' "$work/zone.json")
+              [[ "$zone" =~ ^[a-f0-9]{32}$ ]]
+              jq -c '.result[]|select(.name=="thelaunchera.com")|{status,type}' "$work/zone.json"
+              status=$(curl -sS --max-time 25 -o "$work/dns.json" -w '%{http_code}' -H "$auth" "$api/zones/$zone/dns_records?name=gym.thelaunchera.com")
+              echo "Gym DNS read HTTP $status"
+              if [[ "$status" == 200 ]]; then jq -c '[.result[]|{type,proxied}]' "$work/dns.json"; fi
+              status=$(curl -sS --max-time 25 -o "$work/routes.json" -w '%{http_code}' -H "$auth" "$api/zones/$zone/workers/routes")
+              echo "Gym Worker routes read HTTP $status"
+              if [[ "$status" == 200 ]]; then jq -c '[.result[]|select(.pattern|contains("gym.thelaunchera.com") or startswith("*."))|{pattern,script}]' "$work/routes.json"; fi
+            fi
+          fi
+          status=$(curl -sS --max-time 25 -o "$work/domains.json" -w '%{http_code}' -H "$auth" "$api/accounts/$account/workers/domains")
+          echo "Worker custom domains read HTTP $status"
+          if [[ "$status" == 200 ]]; then jq -c '[.result[]|select(.service=="slg-api" or (.hostname|contains("gym.thelaunchera.com")))|{hostname,service}]' "$work/domains.json"; fi
+          # Probe the current public route without sending email, credentials or cookies.
+          curl -sS --max-time 20 -o /dev/null -w 'Public Studio HTTP %{http_code}\n' 'https://gym.thelaunchera.com/self-love-gym/studio/'
+          curl -sS --max-time 20 -o /dev/null -w 'Proposed first-party Auth path HTTP %{http_code}\n' 'https://gym.thelaunchera.com/studio-auth/get-session'
+          echo "Read-only DNS and routing discovery complete. No changes made."
       - name: Deploy previously verified Studio candidate only
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-production-neon-owner-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash
