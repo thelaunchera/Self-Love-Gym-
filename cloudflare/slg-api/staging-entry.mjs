@@ -3,7 +3,7 @@ import worker from './worker.js';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import studioHtml from '../../public/self-love-gym/studio/index.html';
 import { checkJwtLocally } from '../../public/auth-staging/jwt-verifier.js';
-import pushWorkerSource from '../../public/self-love-gym/studio/push-sw.js';
+import pushWorkerSource from '../../public/self-love-gym/studio/push-sw.txt';
 const previewOrigin='https://slg-api-oauth-staging.thelaunchera.workers.dev';
 const previewHeaders={'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'};
 
