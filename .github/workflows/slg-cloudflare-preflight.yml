@@ -170,7 +170,14 @@ jobs:
           jq -e --arg id "$active" '.success and .result.id==$id and (.result.modules|length==1)' "$work/content.json" >/dev/null
           jq -er '.result.modules[0].content_base64' "$work/content.json" | base64 -d > "$work/active.mjs"
           npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/reviewed.mjs"
-          cmp -s "$work/active.mjs" "$work/reviewed.mjs" || { echo "::error::Active code differs from reviewed source."; exit 1; }
+          # Production must match the last certified deployed bundle, not the
+          # unshipped PR candidate. Keep the exact byte-level integrity guard.
+          certified_digest="22c6f9a9937ea2d9a40453e23b345873969c1608fef599f95f49bf42d366a90b"
+          actual_digest=$(sha256sum "$work/active.mjs" | cut -d' ' -f1)
+          [[ "$actual_digest" == "$certified_digest" ]] || { echo "::error::Active production code differs from the certified deployed bundle."; exit 1; }
+          echo "Exact certified production bundle verified; PR candidate compiled separately."
+          node qa/qa-cloudflare-worker-mocked.mjs
+          node qa/billing-regression.mjs
           root=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://slg-api.thelaunchera.workers.dev/)
           billing=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST https://slg-api.thelaunchera.workers.dev/stripe/commercial/webhook)
           echo "Production smoke root=$root commercial=$billing"
