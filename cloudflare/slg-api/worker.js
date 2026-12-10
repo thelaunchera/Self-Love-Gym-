@@ -233,7 +233,9 @@ export default {async fetch(req,env){
    const raw=await req.text();if(raw.length>24000)return json({error:"Request too large"},413);
    let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid request"},400);}
    if(typeof body?.id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.id)||!["new","contacted","in_progress","resolved"].includes(body.status)||typeof body.admin_notes!=="string"||body.admin_notes.length>4000)return json({error:"Invalid inquiry update"},400);
-   const updated=await queryDb("UPDATE public.slg_inquiries SET status=$2,admin_notes=$3,updated_at=now() WHERE id::text=$1 RETURNING id,status,admin_notes,updated_at",[body.id.toLowerCase(),body.status,body.admin_notes]);
+   const hasFollowUp=Object.prototype.hasOwnProperty.call(body,"follow_up_at");const followUp=body.follow_up_at;
+   if(hasFollowUp&&followUp!==null&&(typeof followUp!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(followUp)||!Number.isFinite(Date.parse(followUp))||new Date(followUp).toISOString()!==followUp))return json({error:"Invalid follow-up date"},400);
+   const updated=await queryDb("UPDATE public.slg_inquiries SET status=$2,admin_notes=$3,follow_up_at=CASE WHEN $4::boolean THEN $5::timestamptz ELSE follow_up_at END,updated_at=now() WHERE id::text=$1 RETURNING id,status,admin_notes,follow_up_at,updated_at",[body.id.toLowerCase(),body.status,body.admin_notes,hasFollowUp,followUp??null]);
    return updated.length===1?json({ok:true,inquiry:updated[0]}):json({error:"Inquiry not found"},404);
   }catch{return json({error:"Studio inquiry update unavailable"},503);}
  }
