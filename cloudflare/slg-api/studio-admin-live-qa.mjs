@@ -145,7 +145,10 @@ assert.equal(finance.data.summary.netCents,String(BigInt(expected.gross)-BigInt(
 assert.equal(finance.data.summary.pendingAttribution,expected.pending);
 assert.equal(finance.data.summary.paidInvoices,expected.invoices);
 assert.equal(finance.data.summary.activeSubscriptions,expected.active);
-const denied=await worker.fetch(new Request(preview+financeRoute,{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+fakeToken,'Content-Type':'application/json'},body:'{}'}),{...env,STAGING_JWT_VERIFIER:async()=> '00000000-0000-4000-8000-000000000000'},{});
+// Select a real verified non-admin subject without printing identity or email.
+const nonAdmins=await query(`SELECT m.neon_auth_user_id::text AS subject FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id WHERE m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email)) AND NOT EXISTS(SELECT 1 FROM public.app_admins adm WHERE adm.user_id=a.id) AND m.neon_auth_user_id<>$1::uuid ORDER BY m.neon_auth_user_id LIMIT 1`,[subject]);
+assert.equal(nonAdmins.length,1,'Verified non-admin identity required for authorization QA');
+const denied=await worker.fetch(new Request(preview+financeRoute,{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+fakeToken,'Content-Type':'application/json'},body:'{}'}),{...env,STAGING_JWT_VERIFIER:async()=>nonAdmins[0].subject},{});
 assert.equal(denied.status,403);
 assert.equal((await denied.json()).summary,undefined);
 console.log('STAGING FINANCE: actual Neon SQL totals, current connection permissions, and owner/foreign/unauthenticated guards verified with local synthetic JWT.');
