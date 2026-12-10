@@ -172,6 +172,47 @@ export default {async fetch(req,env){
    return editorial.length===1?json({ok:true,editorial:editorial[0]}):json({error:"Editorial snapshot unavailable"},404);
   }catch{return json({error:"Studio editorial unavailable"},503);}
  }
+ if(path==="/studio/push"){
+  // Studio staging push registration reuses the existing Neon web_push_devices schema.
+  // Delivery stays disabled until VAPID keys and a push sender are explicitly certified.
+  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+  if(req.method!=="POST")return json({error:"Method not allowed"},405);
+  if(env.ENABLE_STUDIO_AUTH!=="true")return json({error:"Studio unavailable"},503);
+  try{
+   const {authBase,queryDb,production}=appAuthRuntime(env);
+   if(env.NEON_AUTH_URL?.replace(/\\/$/,"")!==authBase||env.NEON_JWT_ISSUER!==new URL(authBase).origin)return json({error:"Studio unavailable"},503);
+   const subject=await validateJwt(req,env,production);
+   if(!subject)return json({error:"Unauthorized"},401);
+   const admin=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[subject]);
+   if(admin.length!==1)return json({error:"Forbidden"},403);
+   if(production)return json({error:"Push staging only"},503);
+   const raw=await req.text();
+   if(raw.length>8192)return json({error:"Request too large"},413);
+   let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid request"},400)}
+   const action=body?.action;
+   if(action==="status"){
+    const count=await queryDb("SELECT count(*)::int AS devices FROM public.web_push_devices WHERE user_id=$1::uuid AND app_id='slg-studio'",[admin[0].ownerId]);
+    return json({ok:true,ready:false,reason:"dispatch_not_enabled",vapid:{configured:false},publicKey:null,registeredDevices:Number(count[0]?.devices||0)});
+   }
+   if(action==="test_push")return json({error:"Push dispatch unavailable in staging",code:"dispatch_not_enabled"},503);
+   if(action==="subscribe"){
+    const sub=body.subscription;
+    if(typeof sub?.endpoint!=="string"||sub.endpoint.length>2048||typeof sub.keys?.p256dh!=="string"||typeof sub.keys?.auth!=="string"||!/^B[A-Za-z0-9_-]{86}$/.test(sub.keys.p256dh)||!/^[A-Za-z0-9_-]{22}$/.test(sub.keys.auth))return json({error:"Invalid subscription"},400);
+    let endpoint;try{endpoint=new URL(sub.endpoint)}catch{return json({error:"Invalid subscription"},400)}
+    if(endpoint.protocol!=="https:"||endpoint.username||endpoint.password||endpoint.port||endpoint.hash||!["web.push.apple.com","fcm.googleapis.com","updates.push.services.mozilla.com"].includes(endpoint.hostname)&&!endpoint.hostname.endsWith(".push.apple.com"))return json({error:"Invalid subscription"},400);
+    const owner=admin[0].ownerId;
+    const device=await queryDb(`INSERT INTO public.web_push_devices(user_id,app_id,endpoint,p256dh,auth_key) VALUES($1::uuid,'slg-studio',$2,$3,$4) ON CONFLICT(endpoint) DO UPDATE SET p256dh=EXCLUDED.p256dh,auth_key=EXCLUDED.auth_key WHERE web_push_devices.user_id=EXCLUDED.user_id AND web_push_devices.app_id=EXCLUDED.app_id RETURNING id`,[owner,sub.endpoint,sub.keys.p256dh,sub.keys.auth]);
+    return device.length===1?json({ok:true,device_id:device[0].id,delivery_enabled:false}):json({error:"Endpoint already registered to a different user or app"},409);
+   }
+   if(action==="unsubscribe"){
+    if(typeof body.device_id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.device_id))return json({error:"Invalid device"},400);
+    const removed=await queryDb("DELETE FROM public.web_push_devices WHERE id=$1::uuid AND user_id=$2::uuid AND app_id='slg-studio' RETURNING id",[body.device_id,admin[0].ownerId]);
+    return removed.length===1?json({ok:true}):json({error:"Device not found"},404);
+   }
+   return json({error:"Invalid push action"},400);
+  }catch{return json({error:"Studio push unavailable"},503)}
+ }
  if(path==="/studio/notifications/read"){
   if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
