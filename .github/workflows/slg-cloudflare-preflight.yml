@@ -180,6 +180,15 @@ jobs:
           while read -r rev; do
             git show "$rev:cloudflare/slg-api/worker.js" > "$work/history/$rev.js" || { rm -f "$work/history/$rev.js"; continue; }
           done < "$work/revisions"
+          # Reproduce recent reviewed bundles from both main and this integration branch.
+          mkdir -p "$work/bundles"
+          git log --all --format=%H -n 40 -- cloudflare/slg-api/worker.js cloudflare/slg-api/stripe-oauth-neon.mjs cloudflare/slg-api/stripe-oauth-callback.mjs cloudflare/slg-api/stripe-oauth-refresh.mjs cloudflare/slg-api/studio-web-push.mjs cloudflare/slg-api/free-app-preferences.mjs > "$work/bundle-revisions"
+          while read -r rev; do
+            mkdir -p "$work/rebuild"
+            git archive "$rev" cloudflare/slg-api | tar -x -C "$work/rebuild"
+            (cd "$work/rebuild" && npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/bundles/$rev.mjs" >/dev/null 2>&1) || true
+            rm -rf "$work/rebuild"
+          done < "$work/bundle-revisions"
           # Accept only a reviewed baseline or exact target, never overwrite unknown code.
           python - "$work" <<'PY'
           import sys, pathlib, email, email.policy, hashlib
@@ -229,6 +238,23 @@ jobs:
                   print('Baseline structure flags (not source): missing='+','.join(x for x in required if x not in source)+'; extra_routes='+','.join(x for x in absent if x in source))
           if captured:
               print('Owner-reviewed, exact Cloudflare freebies-only baseline verified (digest + route/Neon/Resend invariants).')
+          # Historical bundles are diagnostic only: do not authorize a new baseline automatically.
+          for historical in (w/'bundles').glob('*.mjs'):
+              if any(p and p.strip()==historical.read_bytes().strip() for p in parts):
+                  print('Exact reviewed historical bundle match (diagnostic only): '+historical.stem)
+          import re, difflib
+          for part in parts:
+              if not part: continue
+              source=part.decode('utf-8',errors='replace')
+              expected=(w/'worker.mjs').read_text()
+              def routes(s):
+                  return set(re.findall(r'\bpath\s*={2,3}\s*["\x27](/[^"\x27]*?)["\x27]',s))
+              live_routes=routes(source); target_routes=routes(expected)
+              # Output route names only if also present in repository source, avoiding private source or credentials.
+              print('Live known routes: '+','.join(sorted(live_routes & target_routes)))
+              print('Target routes absent from live: '+','.join(sorted(target_routes-live_routes)))
+              print('Additional live route count: '+str(len(live_routes-target_routes)))
+              print('Live module bytes: '+str(len(part))+'; target bytes: '+str(len(expected.encode())))
           if not (recognized or captured):
               print('::error::Deployed code differs from reviewed repository baseline; refusing overwrite.')
               print('Deployed module fingerprints: '+','.join(hashlib.sha256(p).hexdigest() for p in parts if p))
