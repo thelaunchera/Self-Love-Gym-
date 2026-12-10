@@ -34,7 +34,8 @@ async function run(engine,options,label){
  const browser=await engine.launch({headless:true});
  const context=await browser.newContext(options);
  const page=await context.newPage(),errors=[],unintended=[];
- let loggedIn=false,adminAllowed=true,logouts=0,studioCalls=0;
+ let loggedIn=false,adminAllowed=true,financeAllowed=true,financeUnavailable=false,logouts=0,studioCalls=0,financeCalls=0;
+ const financeSummary={currency:'USD',grossCents:'998',refundCents:'150',netCents:'848',activeSubscriptions:1,paidInvoices:2,pendingAttribution:1};
  page.on('pageerror',e=>errors.push(String(e)));
  page.on('request',r=>{
   if(r.url().includes('supabase.co')||r.url().includes('api.stripe.com')||r.url().includes('api.resend.com'))unintended.push(r.url());
@@ -57,6 +58,14 @@ async function run(engine,options,label){
   assert.equal(r.request().headers().authorization,'Bearer mocked.jwt.token','Worker requests must carry a JWT');
   const data={ok:true};
   if(pathname==='/studio/session'){if(!adminAllowed)return r.fulfill({status:403,headers:cors,body:'{"error":"Forbidden"}'});data.ownerId=validOwner}
+  else if(pathname==='/studio/commercial-finance'){
+   financeCalls++;
+   assert.equal(r.request().method(),'POST');
+   assert.deepEqual(JSON.parse(r.request().postData()||'{}'),{});
+   if(!adminAllowed||!financeAllowed)return r.fulfill({status:403,headers:cors,body:'{"error":"Forbidden"}'});
+   if(financeUnavailable)return r.fulfill({status:503,headers:cors,body:'{"error":"Unavailable"}'});
+   data.summary={...financeSummary};
+  }
   else if(pathname==='/studio/inquiries')data.inquiries=[];
   else if(pathname==='/studio/freebies')data.freebies=[];
   else if(pathname==='/studio/notifications')data.notifications=[];
@@ -97,6 +106,20 @@ async function run(engine,options,label){
    await page.evaluate(name=>document.querySelector('button[data-page="'+name+'"]').click(),section);
    await page.waitForFunction(name=>document.querySelector('#page-'+name)?.hidden===false,section);
   }
+  await page.evaluate(()=>document.querySelector('button[data-page="products"]').click());
+  await page.waitForFunction(()=>document.querySelector('#commercial-net')?.textContent?.includes('8.48'));
+  for(const [id,expected] of [['gross','9.98'],['refund','1.50'],['net','8.48']])assert((await page.locator('#commercial-'+id).textContent()).includes(expected),'Finance '+id+' must display recorded cents as USD');
+  for(const [id,expected] of [['active','1'],['invoices','2'],['pending','1']])assert.equal(await page.locator('#commercial-'+id).textContent(),expected);
+  assert(financeCalls>0,'Finance must call authenticated Worker');
+  financeUnavailable=true;
+  await page.locator('#commercial-finance-refresh').click();
+  await page.waitForFunction(()=>/unavailable|no disponibles/i.test(document.querySelector('#commercial-finance-status')?.textContent||''));
+  for(const id of ['gross','refund','net','active','invoices','pending'])assert.equal(await page.locator('#commercial-'+id).textContent(),'—','Unavailable finance must not show false zero or stale values');
+  financeUnavailable=false;
+  Object.assign(financeSummary,{grossCents:'0',refundCents:'0',netCents:'0',activeSubscriptions:0,paidInvoices:0,pendingAttribution:0});
+  await page.locator('#commercial-finance-refresh').click();
+  await page.waitForFunction(()=>document.querySelector('#commercial-net')?.textContent?.includes('0.00'));
+  for(const id of ['gross','refund','net'])assert((await page.locator('#commercial-'+id).textContent()).includes('0.00'),'Verified empty ledger must display zero');
   await page.waitForTimeout(200);
   assert.deepEqual(unintended,[],'Every Studio section must avoid Supabase/Stripe/Resend requests');
   await page.evaluate(()=>document.querySelector('button[data-page="integrations"]').click());
@@ -110,6 +133,16 @@ async function run(engine,options,label){
   await page.waitForFunction(()=>document.querySelector('#signin')?.hidden===false,{timeout:10000});
   assert.equal(await page.locator('#app').isVisible(),false,'UI closed on logout');
   assert.equal(logouts,1);
+  await page.locator('#login-email').fill('owner@example.invalid');
+  await page.locator('#login-submit').click();
+  await page.locator('#login-otp').fill('123456');
+  await page.locator('#login-submit').click();
+  await page.waitForFunction(()=>document.querySelector('#app')?.hidden===false);
+  financeAllowed=false;
+  await page.evaluate(()=>document.querySelector('button[data-page="products"]').click());
+  await page.waitForFunction(()=>document.querySelector('#app')?.hidden===true);
+  assert.equal(await page.locator('#commercial-finance').isVisible(),false,'Finance 403 must close owner workspace');
+  for(const id of ['gross','refund','net'])assert.equal(await page.locator('#commercial-'+id).textContent(),'—','Forbidden finance cannot expose amounts');
   adminAllowed=false;
   await page.locator('#login-email').fill('owner@example.invalid');
   await page.locator('#login-submit').click();
