@@ -1,6 +1,8 @@
 -- Atomic Coach Desk subscription event processor. Review before installation.
 -- Invoker privileges only; no public execution or OAuth writes.
 BEGIN;
+CREATE TABLE IF NOT EXISTS slg_private.commercial_payment_attribution(payment_intent_id text PRIMARY KEY,stripe_subscription_id text NOT NULL REFERENCES public.coach_subscriptions(stripe_subscription_id),stripe_customer_id text NOT NULL,current_period_end timestamptz NOT NULL);
+REVOKE ALL ON slg_private.commercial_payment_attribution FROM PUBLIC;
 CREATE OR REPLACE FUNCTION slg_private.apply_commercial_stripe_event(ev jsonb)
 RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
 DECLARE
@@ -12,6 +14,8 @@ DECLARE
  verified boolean := false;
  old public.coach_subscriptions%ROWTYPE;
  claimed text;
+ uid uuid; identity_count integer; current_sub public.coach_subscriptions%ROWTYPE;
+ payment_id text; refund_sub text; refund_period timestamptz;
  app constant text := 'self-love-gym-coach-desk';
 BEGIN
  IF ev->>'livemode' IS DISTINCT FROM 'true' OR ev ? 'account' OR ev ? 'context' THEN RETURN 'ignored'; END IF;
@@ -36,9 +40,14 @@ BEGIN
   sid:=coalesce(o->>'subscription',o->'parent'->'subscription_details'->>'subscription'); cid:=o->>'customer';
   IF sid IS NULL THEN RETURN 'ignored'; END IF;
   st:=CASE WHEN typ='invoice.paid' THEN 'active' ELSE 'past_due' END;
+ ELSIF typ='charge.refunded' THEN
+  IF o->>'refunded' IS DISTINCT FROM 'true' THEN RETURN 'ignored'; END IF;
+  payment_id:=o->>'payment_intent'; cid:=o->>'customer';
+  IF payment_id IS NULL THEN RETURN 'ignored'; END IF;
+  SELECT stripe_subscription_id,current_period_end INTO refund_sub,refund_period FROM slg_private.commercial_payment_attribution WHERE payment_intent_id=payment_id AND stripe_customer_id=cid;
+  IF refund_sub IS NULL THEN RAISE EXCEPTION 'Refund attribution unavailable'; END IF;
+  sid:=refund_sub; st:='past_due';
  ELSE
-  -- Refunds need verified invoice/payment attribution; do not acknowledge as applied.
-  IF typ='charge.refunded' THEN RAISE EXCEPTION 'Refund reconciliation not enabled'; END IF;
   RETURN 'ignored';
  END IF;
  IF sid IS NULL OR sid !~ '^sub_[A-Za-z0-9]+$' OR cid IS NULL OR cid !~ '^cus_[A-Za-z0-9]+$' THEN RAISE EXCEPTION 'Invalid subscription identity'; END IF;
@@ -50,6 +59,7 @@ BEGIN
   IF typ IN ('invoice.paid','invoice.payment_failed') AND old.stripe_subscription_id IS NULL THEN RAISE EXCEPTION 'Invoice before subscription'; END IF;
   RETURN 'ignored';
  END IF;
+ IF typ='charge.refunded' AND (old.current_period_end IS DISTINCT FROM refund_period OR old.status='canceled') THEN RETURN 'stale'; END IF;
  IF old.price_id IS NOT NULL AND verified AND old.price_id<>pid THEN RAISE EXCEPTION 'Checkout price mismatch'; END IF;
  IF typ IN ('invoice.paid','invoice.payment_failed') THEN
   SELECT to_timestamp(max((i->'period'->>'end')::bigint)) INTO ending FROM jsonb_array_elements(coalesce(o->'lines'->'data','[]'::jsonb)) i WHERE coalesce(i->'price'->>'id',i->'pricing'->'price_details'->>'price',i->'plan'->>'id')=pid;
@@ -68,7 +78,19 @@ BEGIN
   VALUES(sid,cid,mail,pid,st,ending,verified,CASE WHEN verified THEN 0 ELSE ts END,CASE WHEN verified THEN to_timestamp(ts) END)
   ON CONFLICT(stripe_subscription_id) DO UPDATE SET price_id=excluded.price_id,status=excluded.status,current_period_end=coalesce(excluded.current_period_end,coach_subscriptions.current_period_end),last_stripe_event_created=excluded.last_stripe_event_created,updated_at=now();
  END IF;
+ SELECT * INTO current_sub FROM public.coach_subscriptions WHERE stripe_subscription_id=sid;
+ IF typ IN ('invoice.paid','checkout.session.completed','checkout.session.async_payment_succeeded') AND o->>'payment_intent' ~ '^pi_[A-Za-z0-9]+
+REVOKE ALL ON FUNCTION slg_private.apply_commercial_stripe_event(jsonb) FROM PUBLIC;
+COMMIT;
+ AND current_sub.current_period_end IS NOT NULL THEN
+  INSERT INTO slg_private.commercial_payment_attribution(payment_intent_id,stripe_subscription_id,stripe_customer_id,current_period_end) VALUES(o->>'payment_intent',sid,cid,current_sub.current_period_end) ON CONFLICT(payment_intent_id) DO NOTHING;
+ END IF;
+ SELECT count(*), (array_agg(m.legacy_user_id))[1] INTO identity_count,uid FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id WHERE m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=current_sub.email AND lower(btrim(u.email))=current_sub.email;
+ IF identity_count=1 THEN
+  INSERT INTO public.slg_app_entitlements(user_id,app_id,status,stripe_customer_id,stripe_subscription_id,stripe_price_id,current_period_end,access_granted_at) VALUES(uid,app,CASE WHEN current_sub.checkout_verified AND current_sub.current_period_end>now() AND current_sub.status IN ('active','trialing') THEN current_sub.status WHEN current_sub.status IN ('past_due','canceled') THEN current_sub.status ELSE 'inactive' END,cid,sid,current_sub.price_id,current_sub.current_period_end,CASE WHEN current_sub.checkout_verified AND current_sub.current_period_end>now() AND current_sub.status IN ('active','trialing') THEN now() END)
+  ON CONFLICT(user_id,app_id) DO UPDATE SET status=excluded.status,stripe_customer_id=excluded.stripe_customer_id,stripe_subscription_id=excluded.stripe_subscription_id,stripe_price_id=excluded.stripe_price_id,current_period_end=excluded.current_period_end,access_granted_at=CASE WHEN excluded.status IN ('active','trialing') THEN coalesce(slg_app_entitlements.access_granted_at,now()) END,updated_at=now() WHERE slg_app_entitlements.stripe_subscription_id=excluded.stripe_subscription_id OR slg_app_entitlements.stripe_subscription_id IS NULL;
+ END IF;
  RETURN 'applied';
-END $$;
+END $;
 REVOKE ALL ON FUNCTION slg_private.apply_commercial_stripe_event(jsonb) FROM PUBLIC;
 COMMIT;
