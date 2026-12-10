@@ -1,12 +1,40 @@
 name: Private database backup
 on:
   workflow_dispatch:
+  push:
+    branches: [audit/slg-db-credential-readonly-20261210]
 permissions:
   contents: read
 concurrency:
   group: private-database-backup
   cancel-in-progress: false
 jobs:
+  connection-check:
+    if: github.ref == 'refs/heads/audit/slg-db-credential-readonly-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      SOURCE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+    steps:
+      - name: Verify source credentials without exposing them
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, urllib.parse
+          try:
+              u = urllib.parse.urlparse(os.environ["SOURCE_DB_URL"])
+              ref = "atrkarecooxkzmpkxrdu"
+              assert u.scheme in ("postgres", "postgresql")
+              assert u.password and u.path == "/postgres"
+              assert (u.hostname == "db."+ref+".supabase.co" and u.port in (None,5432)) or (u.hostname and u.hostname.endswith(".pooler.supabase.com") and u.username == "postgres."+ref and u.port == 5432)
+          except Exception:
+              raise SystemExit("Missing or invalid source URL")
+          PY
+          export PGSSLMODE=require PGCONNECT_TIMEOUT=20 PGOPTIONS='-c default_transaction_read_only=on'
+          result="$(psql "$SOURCE_DB_URL" -X -w -At -v ON_ERROR_STOP=1 -c "SELECT CASE WHEN ssl AND current_setting('transaction_read_only') = 'on' THEN 1 ELSE 0 END FROM pg_stat_ssl WHERE pid=pg_backend_pid();" 2>/dev/null)" || { echo "::error::Database connection or query failed"; exit 1; }
+          test "$result" = 1
+          echo "Source authentication, TLS and read-only query verified."
   backup:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
