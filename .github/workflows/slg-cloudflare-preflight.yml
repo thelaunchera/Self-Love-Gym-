@@ -341,6 +341,35 @@ jobs:
           echo "Verified live deployment unchanged during candidate upload."
           if [[ "$GITHUB_HEAD_REF" == 'integration/slg-neon-stripe-reconciled-20261209' ]]; then
             echo "Commercial candidate version: $version" | tee -a "$GITHUB_STEP_SUMMARY"
+            # Diagnostic-only variant: same existing Worker and inherited resources,
+            # no deployment or modification of the production route or secrets.
+            curl -fsS --max-time 25 -H "$auth" "https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api" > "$work/worker-info.json"
+            jq -e '.success and .result.subdomain.previews_enabled==true and (.result.subdomain.preview_url_suffix|type=="string")' "$work/worker-info.json" >/dev/null || { echo "::error::Version URLs not enabled; no production settings changed."; exit 1; }
+            suffix=$(jq -r '.result.subdomain.preview_url_suffix' "$work/worker-info.json")
+            [[ "$suffix" == 'slg-api.thelaunchera.workers.dev' ]] || { echo "::error::Unexpected preview suffix"; exit 1; }
+            jq -e 'all(.result.bindings[]; .name!="SLG_COMMERCIAL_READINESS_KEY")' "$work/settings.json" >/dev/null
+            # Secret exists only in an inactive diagnostic version. Limit lifetime
+            # by an additional expiry binding checked server-side.
+            readiness_key=$(openssl rand -hex 32)
+            echo "::add-mask::$readiness_key"
+            export readiness_key
+            export readiness_expiry=$(($(date +%s)+600))
+            jq '.bindings += [{name:"SLG_COMMERCIAL_READINESS_KEY",type:"secret_text",text:env.readiness_key},{name:"SLG_COMMERCIAL_READINESS_EXPIRY",type:"plain_text",text:env.readiness_expiry}]' "$work/version-metadata.json" > "$work/probe-metadata.json"
+            curl -fsS --max-time 60 -X POST -H "$auth" -F "metadata=@$work/probe-metadata.json;type=application/json" -F "worker.mjs=@$work/worker.mjs;type=application/javascript+module" "$base/versions?bindings_inherit=strict" > "$work/probe-version.json"
+            probe_version=$(jq -er 'select(.success==true)|.result.id' "$work/probe-version.json")
+            [[ "$probe_version" =~ ^[a-f0-9-]{36}$ ]]
+            curl -fsS --max-time 30 -H "$auth" "$base/versions/$probe_version" > "$work/probe-inspect.json"
+            jq -n -e --slurpfile a "$work/settings.json" --slurpfile b "$work/probe-inspect.json" '($a[0].result.bindings|map({name,type})|sort_by(.name))==($b[0].result.resources.bindings|map(select(.name!="SLG_COMMERCIAL_READINESS_KEY" and .name!="SLG_COMMERCIAL_READINESS_EXPIRY")|{name,type})|sort_by(.name))' >/dev/null
+            probe_url="https://${probe_version:0:8}-$suffix/internal/commercial-readiness"
+            # Never send the secret to the active hostname or follow redirects.
+            status=$(curl -sS --max-time 30 -o "$work/probe-result.json" -w '%{http_code}' -X POST "$probe_url" -H "Authorization: Bearer $readiness_key")
+            unset readiness_key
+            rm -f "$work/probe-metadata.json"
+            echo "Private commercial readiness HTTP $status"
+            [[ "$status" == 200 ]] && jq -e '.ok==true and .webhookDisabled==true' "$work/probe-result.json" >/dev/null || { echo "::error::Effective Worker authorization not certified."; exit 1; }
+            curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active-after-probe.json"
+            jq -n -e --slurpfile a "$work/active-before.json" --slurpfile b "$work/active-after-probe.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+            echo "Actual Worker Neon commercial permissions verified; active deployment unchanged." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "Candidate only: inherited bindings verified; current production traffic unchanged; commercial webhook remains disabled." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
