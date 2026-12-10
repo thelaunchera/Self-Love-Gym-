@@ -106,7 +106,11 @@ try {
         const visible=()=>p.locator('input[type=email]').waitFor({state:'visible'});
         const enter=async()=>{await visible();await p.locator('input[type=email]').fill('coach@example.invalid');await p.getByRole('button',{name:/Send one-time code|Enviar código/i}).click();await p.locator('input[autocomplete=one-time-code]').fill('123456');await p.getByRole('button',{name:/Verify code|Verificar código/i}).click();};
         const ready=async()=>{
-          try{await p.locator('.topbar-private-label').filter({hasText:/Private workspace|Espacio privado/}).waitFor({state:'visible',timeout:15000});}
+          try{await p.getByRole('heading',{name:/Today's overview|Resumen de hoy/i,exact:true}).waitFor({state:'visible',timeout:15000});
+            await p.locator('.topbar-private-label').filter({hasText:/Private workspace|Espacio privado/}).waitFor({state:'attached'});
+            await p.locator(label==='iPhone WebKit'?'.bottom-nav':'.sidebar').waitFor({state:'visible'});
+            assert.equal(await p.locator('input[type=email]:visible,input[autocomplete=one-time-code]:visible').count(),0,'Authenticated workspace must not display login or OTP');
+            assert.deepEqual(pageErrors,[],'No browser rendering errors');}
           catch(e){throw Error('Coach Desk authenticated workspace absent; '+JSON.stringify({signedIn,otpRequests,authTrace:authTrace.slice(-35),alerts:await p.locator('[role=alert]').allTextContents(),pageErrors,headings:await p.locator('h1').allTextContents()}),{cause:e});}
         };
         await open();await enter();await ready();assert.equal(otpRequests,1);
@@ -117,6 +121,7 @@ try {
         workspaceUnavailable=false;await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).click();await ready();assert.equal(otpRequests,1);
         adminAllowed=false;await p.reload();await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).waitFor();
         assert.equal(await p.locator('.sidebar:visible,.bottom-nav:visible,.topbar-private-label:visible').count(),0);
+        assert.equal(await p.getByRole('heading',{name:/Today's overview|Resumen de hoy/i,exact:true}).count(),0,'Denied users must not render private overview');
         assert.equal(otpRequests,1);
         await p.getByRole('button',{name:/^Sign out$|^Cerrar sesión$/i}).click();assert.equal(signedIn,false);
         adminAllowed=true;await enter();await ready();assert.equal(otpRequests,2);
