@@ -173,6 +173,56 @@ export default {async fetch(req,env){
    return editorial.length===1?json({ok:true,editorial:editorial[0]}):json({error:"Editorial snapshot unavailable"},404);
   }catch{return json({error:"Studio editorial unavailable"},503);}
  }
+ if(path==="/studio/email"){
+  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+  if(req.method!=="POST")return json({error:"Method not allowed"},405);
+  if(env.ENABLE_STUDIO_AUTH!=="true")return json({error:"Studio unavailable"},503);
+  try{
+   const {authBase,queryDb,production}=appAuthRuntime(env);
+   if(env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER!==new URL(authBase).origin)return json({error:"Studio unavailable"},503);
+   const subject=await validateJwt(req,env,production);
+   if(!subject)return json({error:"Unauthorized"},401);
+   const admin=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[subject]);
+   if(admin.length!==1)return json({error:"Forbidden"},403);
+   if(production)return json({error:"Studio email staging only"},503);
+   const raw=await req.text();
+   if(raw.length>32000)return json({error:"Request too large"},413);
+   let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid request"},400)}
+
+   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+   const inquiryId=body?.inquiry_id,requestId=body?.request_id,mode=body?.mode;
+   const mailSubject=typeof body?.subject==="string"?body.subject.trim():"";
+   const message=typeof body?.message==="string"?body.message.trim():"";
+   if(!uuid.test(inquiryId||"")||!uuid.test(requestId||"")||!["reply","follow_up"].includes(mode)||!message||message.length>5000||mailSubject.length>180||/[\r\n]/.test(mailSubject))return json({error:"Invalid email request"},422);
+   const rows=await queryDb("SELECT id,email,full_name,locale,topic FROM public.slg_inquiries WHERE id=$1::uuid LIMIT 1",[inquiryId]);
+   if(rows.length!==1)return json({error:"Inquiry not found"},404);
+   const row=rows[0],to=String(row.email||"").trim().toLowerCase();
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))return json({error:"Invalid inquiry email"},422);
+   const esc=(v)=>v.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
+  const displayName=String(row.full_name||"there").split(/\s+/)[0];
+  const safeName=esc(displayName),safeMessage=esc(message).replaceAll("\n","<br>");
+  const emailSubject=mailSubject||(mode==="follow_up"?"Following up — Self Love Gym":"Re: "+String(row.topic||"Self Love Gym inquiry"));
+  const locale=String(row.locale||"en")==="es"?"es":"en";
+  const image=mode==="follow_up"?"workouts.png":"contact.png";
+  const imageAlt=locale==="es"?(mode==="follow_up"?"Entrenamientos de Self Love Gym":"Bienvenida a Self Love Gym"):(mode==="follow_up"?"Self Love Gym workouts":"Welcome to Self Love Gym");
+  const greeting=locale==="es"?"Hola":"Hi";
+  const signoff=locale==="es"?"Con cariño,":"Warmly,";
+  const visit=locale==="es"?"Visita Self Love Gym":"Visit Self Love Gym";
+  const html=`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0;padding:24px 12px;background:#faf9f7;font-family:Arial,Helvetica,sans-serif;color:#191919"><tr><td align="center"><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #e9e1e3;border-radius:14px;overflow:hidden"><tr><td align="center" style="padding:20px 24px 14px"><img src="https://gym.thelaunchera.com/self-love-gym/photos/self-love-gym-logo.png?v=20261204" width="180" height="165" alt="Self Love Gym" style="display:block;width:180px;max-width:100%;height:auto;margin:0 auto;border:0"></td></tr><tr><td><img src="https://gym.thelaunchera.com/self-love-gym/photos/${image}" width="600" alt="${imageAlt}" style="display:block;width:100%;max-width:600px;height:auto;border:0"></td></tr><tr><td style="padding:26px 24px 30px"><p style="margin:0 0 12px;color:#9a6178;font-size:11px;font-weight:bold;letter-spacing:2px">SELF LOVE GYM</p><p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:#51494d">${greeting} ${safeName},</p><div style="font-size:15px;line-height:1.75;color:#51494d;overflow-wrap:anywhere">${safeMessage}</div><p style="margin:22px 0 0;color:#51494d;font-size:14px;line-height:1.7">${signoff}<br><strong style="color:#191919">Self Love Gym</strong></p><div style="height:1px;background:#eee4e8;margin:24px 0 15px"></div><p style="margin:0;font-size:11px;line-height:1.6;color:#8b7d84"><a href="https://gym.thelaunchera.com/self-love-gym/" style="color:#8c526b;text-decoration:underline">${visit}</a> · Move at your own pace.</p></td></tr></table></td></tr></table>`;
+
+   // Staging must not use the production Resend binding or send during QA.
+   if(env.ENABLE_STUDIO_EMAIL_SEND!=="true"||!env.STUDIO_RESEND_API_KEY)return json({error:"Studio email delivery not enabled",code:"email_disabled"},503);
+   const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([admin[0].ownerId,inquiryId,mode,to,emailSubject,message,requestId])));
+   const eventKey="slg-studio-"+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+   const sent=await fetch("https://api.resend.com/emails",{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+env.STUDIO_RESEND_API_KEY,"Content-Type":"application/json","Idempotency-Key":eventKey},body:JSON.stringify({from:"Self Love Gym <hello@thelaunchera.com>",to:[to],reply_to:"hello@thelaunchera.com",subject:emailSubject,html,text:message+"\n\nSelf Love Gym"})});
+   const receipt=await sent.json().catch(()=>null);
+   if(!sent.ok||typeof receipt?.id!=="string"||!receipt.id.trim())return json({error:"Email acceptance not confirmed"},502);
+   const updated=await queryDb(mode==="follow_up"?"UPDATE public.slg_inquiries SET follow_up_at=now(),status='in_progress',updated_at=now() WHERE id=$1::uuid RETURNING id":"UPDATE public.slg_inquiries SET last_response_at=now(),status='contacted',updated_at=now() WHERE id=$1::uuid RETURNING id",[inquiryId]);
+   if(updated.length!==1)return json({error:"Email accepted; inquiry update not confirmed"},503);
+   return json({ok:true,email_id:receipt.id,provider_accepted:true,delivery_confirmed:false});
+  }catch{return json({error:"Studio email unavailable"},503)}
+ }
  if(path==="/studio/push"){
   // Studio staging push registration reuses the existing Neon web_push_devices schema.
   // Only an authenticated owner may request a single-device test; no automatic or bulk sends.
