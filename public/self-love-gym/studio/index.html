@@ -1057,7 +1057,7 @@ $("login-form").addEventListener("submit",async e=>{
  e.preventDefault();setError("login-error","");$("login-submit").disabled=true;
  const email=$("login-email").value.trim().toLowerCase();
  try{
-  if(!STUDIO_NEON_PREVIEW)throw Error(studioLang==="es"?"El nuevo acceso Neon está disponible exclusivamente en el ensayo del PR #88. El Studio de producción permanece sin cambios.":"Neon Studio sign-in is available only in PR #88 staging preview. Production Studio remains unchanged.");
+  if(!STUDIO_NEON_PREVIEW)throw Error(studioLang==="es"?"Este acceso Neon está reservado para un ensayo aislado.":"This Neon sign-in is reserved for isolated staging.");
   if($("studio-otp-step").hidden){
    studioNeonEmail=email;
    await neonAuthRequest("/email-otp/send-verification-otp",{email,type:"sign-in"});
