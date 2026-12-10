@@ -213,7 +213,7 @@ export default {async fetch(req,env){
    if(!id)return json({error:"Unauthorized"},401);
    const rows=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
    if(rows.length!==1)return json({error:"Forbidden"},403);
-   if(production)return json({error:"Overview staging only"},503);
+   if(production&&env.ENABLE_STUDIO_CORE_PRODUCTION!=="true")return json({error:"Studio core production unavailable"},503);
    const editorial=await queryDb("SELECT posts,refreshed_at FROM public.slg_editorial_snapshot WHERE id=$1",[1]);
    return editorial.length===1?json({ok:true,editorial:editorial[0]}):json({error:"Editorial snapshot unavailable"},404);
   }catch{return json({error:"Studio editorial unavailable"},503);}
@@ -342,7 +342,7 @@ export default {async fetch(req,env){
    if(!id)return json({error:"Unauthorized"},401);
    const rows=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
    if(rows.length!==1)return json({error:"Forbidden"},403);
-   if(production)return json({error:"Overview staging only"},503);
+   if(production&&env.ENABLE_STUDIO_CORE_PRODUCTION!=="true")return json({error:"Studio core production unavailable"},503);
    const raw=await req.text();if(raw.length>512)return json({error:"Request too large"},413);
    let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid request"},400);}
    if(typeof body?.id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.id))return json({error:"Invalid notification"},400);
@@ -362,7 +362,7 @@ export default {async fetch(req,env){
    if(!id)return json({error:"Unauthorized"},401);
    const rows=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
    if(rows.length!==1)return json({error:"Forbidden"},403);
-   if(production)return json({error:"Overview staging only"},503);
+   if(production&&env.ENABLE_STUDIO_CORE_PRODUCTION!=="true")return json({error:"Studio core production unavailable"},503);
    const notifications=await queryDb("SELECT id,kind,title,body,read_at,created_at FROM public.slg_studio_notifications ORDER BY created_at DESC LIMIT 100",[]);
    return json({ok:true,notifications});
   }catch{return json({error:"Studio notifications unavailable"},503);}
@@ -379,7 +379,7 @@ export default {async fetch(req,env){
    if(!id)return json({error:"Unauthorized"},401);
    const rows=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
    if(rows.length!==1)return json({error:"Forbidden"},403);
-   if(production)return json({error:"Overview staging only"},503);
+   if(production&&env.ENABLE_STUDIO_CORE_PRODUCTION!=="true")return json({error:"Studio core production unavailable"},503);
    const freebies=await queryDb("SELECT id,email,full_name,locale,freebie_key,delivery_status,created_at,delivered_at FROM public.slg_freebie_orders ORDER BY created_at DESC LIMIT 500",[]);
    return json({ok:true,freebies});
   }catch{return json({error:"Studio freebies unavailable"},503);}
@@ -396,7 +396,7 @@ export default {async fetch(req,env){
    if(!id)return json({error:"Unauthorized"},401);
    const rows=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
    if(rows.length!==1)return json({error:"Forbidden"},403);
-   if(production)return json({error:"Overview staging only"},503);
+   if(production&&env.ENABLE_STUDIO_CORE_PRODUCTION!=="true")return json({error:"Studio core production unavailable"},503);
    const raw=await req.text();if(raw.length>24000)return json({error:"Request too large"},413);
    let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid request"},400);}
    if(typeof body?.id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.id)||!["new","contacted","in_progress","resolved"].includes(body.status)||typeof body.admin_notes!=="string"||body.admin_notes.length>4000)return json({error:"Invalid inquiry update"},400);
@@ -418,7 +418,7 @@ export default {async fetch(req,env){
    if(!id)return json({error:"Unauthorized"},401);
    const rows=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
    if(rows.length!==1)return json({error:"Forbidden"},403);
-   if(production)return json({error:"Overview staging only"},503);
+   if(production&&env.ENABLE_STUDIO_CORE_PRODUCTION!=="true")return json({error:"Studio core production unavailable"},503);
    const inquiries=await queryDb("SELECT id,full_name,email,phone,topic,message,locale,source,status,admin_notes,ack_status,follow_up_at,last_response_at,created_at,updated_at FROM public.slg_inquiries ORDER BY created_at DESC LIMIT 500",[]);
    return json({ok:true,inquiries});
   }catch{return json({error:"Studio inquiries unavailable"},503);}
@@ -435,7 +435,7 @@ export default {async fetch(req,env){
    if(!id)return json({error:"Unauthorized"},401);
    const rows=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
    if(rows.length!==1)return json({error:"Forbidden"},403);
-   if(production)return json({error:"Commercial finance staging only"},503);
+   if(production&&env.ENABLE_STUDIO_CORE_PRODUCTION!=="true")return json({error:"Studio finance production unavailable"},503);
    const totals=await queryDb("SELECT (SELECT coalesce(sum(amount_paid),0)::text FROM slg_private.commercial_paid_invoices WHERE currency='usd') AS \"grossCents\",(SELECT coalesce(sum(amount_refunded),0)::text FROM slg_private.commercial_refunds WHERE currency='usd' AND stripe_subscription_id IS NOT NULL) AS \"refundCents\",(SELECT count(*)::int FROM slg_private.commercial_refunds WHERE stripe_subscription_id IS NULL) AS \"pendingAttribution\",(SELECT count(*)::int FROM slg_private.commercial_paid_invoices WHERE currency='usd' AND amount_paid>0) AS \"paidInvoices\",(SELECT count(*)::int FROM public.coach_subscriptions s JOIN public.slg_billing_prices p ON p.stripe_price_id=s.price_id AND p.status IN ('active','legacy') WHERE s.checkout_verified AND s.status IN ('active','trialing') AND s.current_period_end>now()) AS \"activeSubscriptions\"",[]);
    if(totals.length!==1)return json({error:"Commercial finance unavailable"},503);
    const v=totals[0];const gross=BigInt(v.grossCents),refunds=BigInt(v.refundCents);
@@ -454,7 +454,7 @@ export default {async fetch(req,env){
    if(!id)return json({error:"Unauthorized"},401);
    const rows=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
    if(rows.length!==1)return json({error:"Forbidden"},403);
-   if(production)return json({error:"Overview staging only"},503);
+   if(production&&env.ENABLE_STUDIO_CORE_PRODUCTION!=="true")return json({error:"Studio core production unavailable"},503);
    const counts=await queryDb("SELECT (SELECT count(*)::int FROM public.slg_inquiries) AS inquiries,(SELECT count(*)::int FROM public.slg_freebie_orders) AS freebies,(SELECT count(*)::int FROM public.slg_studio_notifications) AS notifications,(SELECT count(*)::int FROM public.slg_editorial_snapshot) AS editorial",[]);
    return json({ok:true,counts:counts[0]});
   }catch{return json({error:"Studio overview unavailable"},503);}
