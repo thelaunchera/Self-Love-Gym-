@@ -39,7 +39,10 @@ jobs:
               print("IPv4 DNS resolution: "+("available" if ip4 else "not available"))
               env=os.environ.copy()
               env.pop("SOURCE_DB_URL",None)
-              env.update(PGHOST=host,PGPORT=str(port),PGUSER=urllib.parse.unquote(u.username),PGPASSWORD=urllib.parse.unquote(u.password),PGDATABASE="postgres",PGSSLMODE="require",PGCONNECT_TIMEOUT="20",PGOPTIONS="-c default_transaction_read_only=on")
+              supplied_password=u.password
+              if supplied_password.lower() in ("[your-password]","[password]","your-password","password"):
+                  raise ValueError("URI contains a template password")
+              env.update(PGHOST=host,PGPORT=str(port),PGUSER=urllib.parse.unquote(u.username),PGPASSWORD=urllib.parse.unquote(supplied_password),PGDATABASE="postgres",PGSSLMODE="require",PGCONNECT_TIMEOUT="20",PGOPTIONS="-c default_transaction_read_only=on")
               if ip4: env["PGHOSTADDR"]=ip4[0]
           except (ValueError, TypeError, OSError, AttributeError):
               raise SystemExit("::error::Invalid or unreachable database endpoint")
@@ -47,6 +50,16 @@ jobs:
               res=subprocess.run(["psql","-X","-w","-At","-v","ON_ERROR_STOP=1","-c","SELECT CASE WHEN ssl AND current_setting('transaction_read_only')='on' THEN 1 ELSE 0 END FROM pg_stat_ssl WHERE pid=pg_backend_pid();"],env=env,capture_output=True,text=True,timeout=30)
           except (OSError, subprocess.TimeoutExpired):
               raise SystemExit("::error::PostgreSQL client unavailable or connection timed out")
+          if res.returncode and "password authentication failed" in res.stderr.lower() and "%" in supplied_password:
+              # Distinguish percent-encoded URI from a literal percent in the user's password.
+              env["PGPASSWORD"]=supplied_password
+              try:
+                  alternate=subprocess.run(["psql","-X","-w","-At","-v","ON_ERROR_STOP=1","-c","SELECT CASE WHEN ssl AND current_setting('transaction_read_only')='on' THEN 1 ELSE 0 END FROM pg_stat_ssl WHERE pid=pg_backend_pid();"],env=env,capture_output=True,text=True,timeout=30)
+                  if alternate.returncode==0 and alternate.stdout.strip()=="1":
+                      print("Source authentication, TLS and read-only query verified with literal percent password interpretation.")
+                      raise SystemExit(0)
+              except (OSError, subprocess.TimeoutExpired):
+                  pass
           if res.returncode:
               err=res.stderr.lower()
               if "password authentication failed" in err: reason="Authentication rejected"
