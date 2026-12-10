@@ -63,16 +63,31 @@ BEGIN
   sid:=o->>'id'; cid:=o->>'customer';
   SELECT i->'price'->>'id' INTO pid FROM jsonb_array_elements(coalesce(o->'items'->'data','[]'::jsonb)) i
    JOIN public.slg_billing_prices p ON p.stripe_price_id=i->'price'->>'id' AND p.status IN ('active','legacy') LIMIT 1;
+  IF pid IS NULL THEN RETURN 'ignored'; END IF;
   st:=CASE WHEN typ='customer.subscription.deleted' THEN 'canceled' ELSE o->>'status' END;
   SELECT to_timestamp(max(v)) INTO ending FROM (SELECT (o->>'current_period_end')::bigint v UNION ALL SELECT (i->>'current_period_end')::bigint FROM jsonb_array_elements(coalesce(o->'items'->'data','[]'::jsonb)) i) q;
  ELSIF typ IN ('invoice.paid','invoice.payment_failed') THEN
   sid:=coalesce(o->>'subscription',o->'parent'->'subscription_details'->>'subscription'); cid:=o->>'customer';
   IF sid IS NULL THEN RETURN 'ignored'; END IF;
+  -- A shared Stripe account delivers invoices from unrelated products as well.
+  SELECT coalesce(i->'price'->>'id',i->'pricing'->'price_details'->>'price',i->'plan'->>'id') INTO pid
+  FROM jsonb_array_elements(coalesce(o->'lines'->'data','[]'::jsonb)) i
+  JOIN public.slg_billing_prices p ON p.stripe_price_id=coalesce(i->'price'->>'id',i->'pricing'->'price_details'->>'price',i->'plan'->>'id')
+  WHERE p.status IN ('active','legacy') AND p.billing_interval='month' AND p.currency='usd' LIMIT 1;
+  IF pid IS NULL THEN RETURN 'ignored'; END IF;
+  -- Mixed or truncated invoice lines cannot safely attribute the entire amount to Gym.
+  IF o->'lines'->>'has_more'='true' OR EXISTS(
+   SELECT 1 FROM jsonb_array_elements(coalesce(o->'lines'->'data','[]'::jsonb)) i
+   WHERE NOT EXISTS(SELECT 1 FROM public.slg_billing_prices p WHERE p.stripe_price_id=coalesce(i->'price'->>'id',i->'pricing'->'price_details'->>'price',i->'plan'->>'id') AND p.status IN ('active','legacy') AND p.billing_interval='month' AND p.currency='usd')
+  ) THEN RAISE EXCEPTION 'Unresolved mixed commercial invoice'; END IF;
   st:=CASE WHEN typ='invoice.paid' THEN 'active' ELSE 'past_due' END;
  ELSIF typ='charge.refunded' THEN
   payment_id:=o->>'payment_intent'; cid:=o->>'customer'; charge_id:=o->>'id';
   IF payment_id IS NULL OR cid IS NULL THEN RETURN 'ignored'; END IF;
   IF payment_id !~ '^pi_[A-Za-z0-9]+$' OR cid !~ '^cus_[A-Za-z0-9]+$' OR charge_id IS NULL OR charge_id !~ '^ch_[A-Za-z0-9]+$' THEN RAISE EXCEPTION 'Invalid refund identity'; END IF;
+  -- Customer identity alone is insufficient: the same customer can buy other brands.
+  SELECT stripe_subscription_id,current_period_end INTO refund_sub,refund_period FROM slg_private.commercial_payment_attribution WHERE payment_intent_id=payment_id AND stripe_customer_id=cid;
+  IF refund_sub IS NULL THEN RETURN 'ignored'; END IF;
   original_amount:=(o->>'amount')::bigint; refund_amount:=(o->>'amount_refunded')::bigint; refund_currency:=o->>'currency';
   IF original_amount IS NULL OR refund_amount IS NULL OR original_amount<=0 OR refund_amount<=0 OR refund_amount>original_amount OR refund_currency IS NULL OR refund_currency !~ '^[a-z]{3}$' THEN RAISE EXCEPTION 'Invalid refund amounts'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(charge_id,1));
@@ -83,7 +98,7 @@ BEGIN
   VALUES(charge_id,payment_id,cid,original_amount,refund_amount,refund_currency,refund_sub,refund_period,ts)
   ON CONFLICT(stripe_charge_id) DO UPDATE SET amount_refunded=greatest(commercial_refunds.amount_refunded,excluded.amount_refunded),stripe_subscription_id=coalesce(commercial_refunds.stripe_subscription_id,excluded.stripe_subscription_id),current_period_end=coalesce(commercial_refunds.current_period_end,excluded.current_period_end),last_event_created=greatest(commercial_refunds.last_event_created,excluded.last_event_created),updated_at=now();
   -- Financial snapshots are cumulative by charge, not additive event amounts.
-  -- Unknown attribution remains private and unclassified; never revoke access.
+  -- Only payment intents previously attributed to Gym are recorded.
   IF refund_sub IS NULL OR refund_currency<>'usd' OR refund_amount<original_amount OR o->>'refunded' IS DISTINCT FROM 'true' THEN RETURN 'ignored'; END IF;
   sid:=refund_sub; st:='past_due';
  ELSE
@@ -95,7 +110,6 @@ BEGIN
  IF old.stripe_customer_id IS NOT NULL AND old.stripe_customer_id<>cid THEN RAISE EXCEPTION 'Customer mismatch'; END IF;
  pid:=coalesce(pid,old.price_id);
  IF NOT EXISTS(SELECT 1 FROM public.slg_billing_prices WHERE stripe_price_id=pid AND status IN ('active','legacy') AND billing_interval='month' AND currency='usd') THEN
-  IF typ IN ('invoice.paid','invoice.payment_failed') AND old.stripe_subscription_id IS NULL THEN RAISE EXCEPTION 'Invoice before subscription'; END IF;
   RETURN 'ignored';
  END IF;
  IF typ='charge.refunded' AND (old.current_period_end IS DISTINCT FROM refund_period OR old.status='canceled') THEN RETURN 'stale'; END IF;
