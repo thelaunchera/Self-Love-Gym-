@@ -391,6 +391,7 @@ function LegacyCoachApp() {
   const [inviteNotice, setInviteNotice] = useState('');
   const [mode, setMode] = useState<'demo' | 'account'>('demo');
   const [ready, setReady] = useState(false);
+  const [neonRestoreBlocked,setNeonRestoreBlocked]=useState(false);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -664,6 +665,7 @@ function LegacyCoachApp() {
 
   async function restore() {
     setReady(false);
+    setNeonRestoreBlocked(false);
     setErrorMessage('');
     if (isPublicPreview) {
       setAccount({ userId: 'public-preview', name: 'Preview Coach' });
@@ -696,6 +698,7 @@ function LegacyCoachApp() {
         authError?.code === 'session_not_found' ||
         authError?.message === 'Auth session missing!';
       setErrorMessage(missingSession ? '' : (cause instanceof Error ? cause.message : 'Your workspace could not load. Please retry before making changes.'));
+      if(neonLoginEnabled&&!missingSession)setNeonRestoreBlocked(true);
       setAccount(null);
       setWorkspace(withDefaults({ revision: 0, clients: [], sessions: [], payments: [], checkins: [], memberships: [], reminders: [] }));
       setMode('demo');
@@ -1231,7 +1234,7 @@ function LegacyCoachApp() {
   async function signIn() {
     setErrorMessage('');
     setAuthNotice('');
-    if(neonLoginEnabled){try{if(!otpSent){await neonCoachAuth.sendCode(loginEmail);setOtpSent(true);setAuthNotice('Check your email for your one-time code.');}else{await neonCoachAuth.verifyCode(loginEmail,loginPassword);setLoginPassword('');setOtpSent(false);await restore();}}catch(e){setErrorMessage(e instanceof Error?e.message:'Sign in failed');}return;}
+    if(neonLoginEnabled){if(neonRestoreBlocked){await restore();return;}try{if(!otpSent){const existing=await neonCoachAuth.getUser();if(existing){await restore();return;}await neonCoachAuth.sendCode(loginEmail);setOtpSent(true);setAuthNotice('Check your email for your one-time code.');}else{await neonCoachAuth.verifyCode(loginEmail,loginPassword);setLoginPassword('');setOtpSent(false);await restore();}}catch(e){setErrorMessage(e instanceof Error?e.message:'Sign in failed');}return;}
     if (!loginEmail.trim() || loginPassword.length < 6) {
       setErrorMessage(language === 'es' ? 'Ingresa tu correo y una contraseña de al menos 6 caracteres.' : 'Enter your email and a password of at least 6 characters.');
       return;
@@ -1449,6 +1452,10 @@ function LegacyCoachApp() {
         </main>
       </div>
     );
+  }
+
+  if (!account && neonLoginEnabled && (!ready || neonRestoreBlocked)) {
+    return <div className="shell slg-login-shell" style={{minHeight:'100dvh',display:'grid',placeItems:'center',padding:24}}><main className="panel slg-login-panel" style={{width:'100%',maxWidth:470,padding:32,textAlign:'center'}}><h1>{language==='es'?'Recuperar tu sesión':'Restore your session'}</h1><p role="status">{!ready?(language==='es'?'Comprobando tu sesión…':'Checking your session…'):(language==='es'?'No pudimos comprobar tu acceso. No necesitas solicitar otro código.':'We could not verify your access. You do not need to request another code.')}</p>{ready&&<><p role="alert">{errorMessage}</p><button type="button" className="primary-button" onClick={()=>void restore()}>{language==='es'?'Reintentar':'Retry'}</button><button type="button" className="text-action" onClick={async()=>{try{await signOut();setNeonRestoreBlocked(false);setOtpSent(false);setLoginPassword('');setErrorMessage('');}catch(e){setErrorMessage(e instanceof Error?e.message:'Sign out failed');}}}>{language==='es'?'Cerrar sesión':'Sign out'}</button></>}</main></div>;
   }
 
   if (!account) {
