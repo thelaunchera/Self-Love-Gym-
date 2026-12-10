@@ -83,6 +83,12 @@ async function run(engine,options,label){
   assert.equal(await page.locator('#studio-neon-mode').count(),1,'original UI staging mode banner');
   assert.equal(await page.locator('#neon-preview-products').count(),0,'no temporary panel');
   assert.equal(await page.locator('#page-integrations').count(),1,'original Integrations panel preserved');
+  for(const section of ['inquiries','products','freebies','notifications','editorial','analytics','integrations']){
+   await page.evaluate(name=>document.querySelector('button[data-page="'+name+'"]').click(),section);
+   await page.waitForFunction(name=>document.querySelector('#page-'+name)?.hidden===false,section);
+  }
+  await page.waitForTimeout(200);
+  assert.deepEqual(unintended,[],'Every Studio section must avoid Supabase/Stripe/Resend requests');
   await page.evaluate(()=>document.querySelector('button[data-page="integrations"]').click());
   assert.equal(await page.locator('#page-integrations').isVisible(),true,'Integrations navigation');
   await page.reload({waitUntil:'domcontentloaded'});
