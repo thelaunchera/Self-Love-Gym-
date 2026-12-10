@@ -101,7 +101,7 @@ jobs:
           JS
           STAGING_DATABASE_URL="$(cat "$RUNNER_TEMP/qa-db-url")" node "$RUNNER_TEMP/neon-live-qa.mjs"
           rm -f "$RUNNER_TEMP/qa-db-url"
-          NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/staging-entry.mjs --bundle --format=esm --platform=browser --outfile="$RUNNER_TEMP/worker.mjs"
+          NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/staging-entry.mjs --bundle --format=esm --platform=browser --loader:.html=text --outfile="$RUNNER_TEMP/worker.mjs"
           echo "Staging bundle from commit $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           sha256sum "$RUNNER_TEMP/worker.mjs" | awk '{print "Bundled module SHA-256: " $1}' | tee -a "$GITHUB_STEP_SUMMARY"
           for route in '/studio/session' '/studio/products' '/apps/access' '/apps/preferences' '/stripe/oauth/callback'; do
@@ -139,6 +139,23 @@ jobs:
             actual=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://invalid.example' "$url$route")
             [[ "$actual" == 403 ]]
           done
+          # Preview is served by the EXISTING staging Worker, never GitHub Pages/main.
+          # Only certify unauthenticated HTML/JS delivery here: owner login requires a real Safari session.
+          preview_status=$(curl -sS -o "$RUNNER_TEMP/studio-preview.html" -w '%{http_code}' "$url/studio-preview/")
+          [[ "$preview_status" == 200 ]]
+          grep -Fq 'const STUDIO_NEON_PREVIEW=true;' "$RUNNER_TEMP/studio-preview.html"
+          grep -Fq 'id="page-integrations"' "$RUNNER_TEMP/studio-preview.html"
+          grep -Fq 'id="login-form"' "$RUNNER_TEMP/studio-preview.html"
+          grep -Fq 'id="studio-back"' "$RUNNER_TEMP/studio-preview.html"
+          verifier_status=$(curl -sS -o "$RUNNER_TEMP/studio-jwt-verifier.js" -w '%{http_code}' "$url/auth-staging/jwt-verifier.js")
+          [[ "$verifier_status" == 200 ]]
+          grep -Fq 'export const checkJwtLocally=' "$RUNNER_TEMP/studio-jwt-verifier.js"
+          for guard in /studio/session /studio/inquiries /studio/notifications /studio/products; do
+            actual=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Origin: $url" "$url$guard")
+            echo "Same-origin Studio preview guard: $guard HTTP $actual"
+            [[ "$actual" == 401 ]]
+          done
+          echo "CERTIFIED: isolated original Studio preview HTML and verifier delivered; unauthorized API calls rejected." >> "$GITHUB_STEP_SUMMARY"
           echo "CERTIFIED: deployed staging Worker queried Neon staging and all three OAuth/identity tables." 
           echo "CERTIFIED: deployed staging Worker queried Neon staging and all three OAuth/identity tables." >> "$GITHUB_STEP_SUMMARY"
           printf "Verified staging Worker URL: %s\n" "$url" | tee -a "$GITHUB_STEP_SUMMARY"
