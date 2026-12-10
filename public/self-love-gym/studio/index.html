@@ -924,7 +924,6 @@ function renderDetail(){
    }catch(e){notice.textContent=e.message||"Save unavailable";}finally{save.disabled=false}
  });
  const sendEmail=async(mode)=>{
-   if(STUDIO_NEON_PREVIEW){notice.textContent="Email sending unavailable in Neon staging.";return;}
    const text=replyText.value.trim(),subject=replySubject.value;
    if(!text){notice.textContent=studioLang==="es"?"Escribe tu mensaje antes de enviarlo.":"Write your email before sending.";return}
    const key=studioEmailAttemptKey(row.id);
@@ -936,7 +935,8 @@ function renderDetail(){
    if(!attempt||attempt.signature!==signature){attempt={signature,id:crypto.randomUUID(),busy:false};try{persistStudioEmailAttempt(row.id,attempt)}catch{notice.textContent=studioLang==="es"?"No se puede guardar el identificador de envío. Habilita el almacenamiento del navegador.":"Cannot save the send identifier. Enable browser storage.";return}}
    attempt.busy=true;sendReply.disabled=sendFollowUp.disabled=true;notice.textContent=studioLang==="es"?"Enviando…":"Sending…";
    try{
-     const {data,error}=await client.functions.invoke("slg-studio-email",{body:{inquiry_id:row.id,mode,subject,message:text,request_id:attempt.id}});
+     const payload={inquiry_id:row.id,mode,subject,message:text,request_id:attempt.id};
+     const {data,error}=STUDIO_NEON_PREVIEW?{data:await studioNeonCall("/studio/email",payload),error:null}:await client.functions.invoke("slg-studio-email",{body:payload});
      if(error)throw error;if(!data?.ok||!data?.email_id)throw new Error("Email acceptance was not confirmed.");
      clearStudioEmailAttempt(row.id);
      replyText.value="";
