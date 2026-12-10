@@ -130,6 +130,16 @@ try {
     assert.equal(result.body.ignored,true);
   }
   assert.equal(requests.length,0,"Rejected or ignored webhook events must never reach Neon");
+  const diagnosticEnv={...billingEnv,SLG_COMMERCIAL_WEBHOOK_ENABLED:"false",SLG_COMMERCIAL_SIGNATURE_ONLY:"true",SLG_COMMERCIAL_SIGNATURE_EXPIRY:String(Math.floor(Date.now()/1000)+600)};
+  const verified=await inspect(await billingRequest(),diagnosticEnv);
+  assert.equal(verified.status,503,"Signature-only receiver must not acknowledge an unprocessed event");
+  assert.equal(verified.body.signatureVerified,true);
+  assert.equal(verified.body.processingDisabled,true);
+  assert.equal((await inspect(await billingRequest(event,{invalid:true}),diagnosticEnv)).status,400);
+  assert.equal((await inspect(await billingRequest(event,{unsigned:true}),diagnosticEnv)).status,400);
+  assert.equal((await inspect(await billingRequest(),{...diagnosticEnv,SLG_COMMERCIAL_SIGNATURE_EXPIRY:"0"})).status,503);
+  assert.equal((await inspect(await billingRequest(),{...diagnosticEnv,SLG_APP_AUTH_RUNTIME:"staging"})).status,503);
+  assert.equal(requests.length,0,"Signature-only verification must not call any external service");
   for(const status of ["applied","duplicate","stale","ignored"]){
     commercialResult=status;
     const result=await inspect(await billingRequest(),billingEnv);
