@@ -65,6 +65,10 @@ async function run(engine,options,label){
    const body=JSON.parse(r.request().postData()||'{}');
    if(body.action==='read')data.product={id:body.productId,name:body.productId,price_usd:body.productId==='self-love-gym-coach-desk'?'4.99':'0.00',access_mode:body.productId==='self-love-gym-coach-desk'?'paid':'free',billing_period:'month',public_status:'draft'};
    else data.draft=null;
+  } else if(pathname==='/studio/push'){
+   const body=JSON.parse(r.request().postData()||'{}');
+   if(body.action==='status'){data.ready=false;data.vapid={configured:false};data.publicKey=null;data.registeredDevices=2;}
+   else throw Error('No push sends or device mutation may run in browser smoke');
   } else if(pathname==='/studio/overview')data.overview={};
   else throw Error('Unexpected Worker path: '+pathname);
   return r.fulfill({status:200,headers:cors,body:JSON.stringify(data)});
@@ -83,6 +87,12 @@ async function run(engine,options,label){
   assert.equal(await page.locator('#studio-neon-mode').count(),1,'original UI staging mode banner');
   assert.equal(await page.locator('#neon-preview-products').count(),0,'no temporary panel');
   assert.equal(await page.locator('#page-integrations').count(),1,'original Integrations panel preserved');
+  assert.equal(await page.locator('#push-diagnostic').isVisible(),true,'Neon push diagnostic visible after owner sign-in');
+  await page.locator('#push-diagnostic-button').click();
+  await page.waitForFunction(()=>document.querySelector('#push-diagnostic-status')?.textContent?.includes('2'),null,{timeout:10000});
+  await page.locator('#push-test').click();
+  assert.match(await page.locator('#push-diagnostic-status').textContent(),/disabled|desactivado/i,'Test push must remain disabled without VAPID');
+
   for(const section of ['inquiries','products','freebies','notifications','editorial','analytics','integrations']){
    await page.evaluate(name=>document.querySelector('button[data-page="'+name+'"]').click(),section);
    await page.waitForFunction(name=>document.querySelector('#page-'+name)?.hidden===false,section);
