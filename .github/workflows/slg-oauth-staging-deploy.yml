@@ -132,7 +132,7 @@ jobs:
             if [[ "$attempt" == 6 ]]; then exit 1; fi
             sleep 3
           done
-          for route in /studio/session /studio/products /studio/overview /studio/inquiries /studio/inquiries/update /studio/freebies /studio/notifications /studio/notifications/read /studio/editorial /apps/access /apps/preferences; do
+          for route in /studio/session /studio/products /studio/overview /studio/inquiries /studio/inquiries/update /studio/freebies /studio/notifications /studio/notifications/read /studio/editorial /studio/push /apps/access /apps/preferences; do
             for method in OPTIONS GET POST; do
               case "$method" in OPTIONS) expected=204;; GET) expected=405;; POST) expected=401;; esac
               actual=$(curl -sS -o /dev/null -w '%{http_code}' -X "$method" -H 'Origin: https://gym.thelaunchera.com' "$url$route" || true)
@@ -150,10 +150,14 @@ jobs:
           grep -Fq 'id="page-integrations"' "$RUNNER_TEMP/studio-preview.html"
           grep -Fq 'id="login-form"' "$RUNNER_TEMP/studio-preview.html"
           grep -Fq 'id="studio-back"' "$RUNNER_TEMP/studio-preview.html"
+          push_sw_status=$(curl -sS -o "$RUNNER_TEMP/studio-push-sw.js" -w '%{http_code}' "$url/studio-preview/push-sw.js")
+          [[ "$push_sw_status" == 200 ]]
+          grep -Fq 'showNotification' "$RUNNER_TEMP/studio-push-sw.js"
+          echo "CERTIFIED: original push service worker served at isolated Studio preview scope." >> "$GITHUB_STEP_SUMMARY"
           verifier_status=$(curl -sS -o "$RUNNER_TEMP/studio-jwt-verifier.js" -w '%{http_code}' "$url/auth-staging/jwt-verifier.js")
           [[ "$verifier_status" == 200 ]]
           grep -Fq 'export const checkJwtLocally=' "$RUNNER_TEMP/studio-jwt-verifier.js"
-          for guard in /studio/session /studio/inquiries /studio/notifications /studio/products; do
+          for guard in /studio/session /studio/inquiries /studio/notifications /studio/products /studio/push; do
             actual=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Origin: $url" "$url$guard")
             echo "Same-origin Studio preview guard: $guard HTTP $actual"
             [[ "$actual" == 401 ]]
