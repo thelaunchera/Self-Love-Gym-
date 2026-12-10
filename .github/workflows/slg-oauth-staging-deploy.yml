@@ -66,6 +66,7 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/metadata.json" "$RUNNER_TEMP/settings.json" "$RUNNER_TEMP/qa-db-url"' EXIT
           node --input-type=module <<'JS'
           import fs from 'node:fs';
+          import {generateKeyPairSync} from 'node:crypto';
           const bindings=['ENABLE_STAGING_SESSION','STRIPE_APPS_OAUTH_ENABLED','STRIPE_APPS_LIVE_ENABLED'].map(name=>({name,type:'plain_text',text:'false'}));
           bindings.push(...Object.entries({SLG_APP_AUTH_RUNTIME:'staging',NEON_AUTH_URL:'https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth',NEON_JWT_ISSUER:'https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech',NEON_JWT_AUDIENCE:'https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech',ENABLE_PUBLIC_APP_AUTH:'true',ENABLE_STUDIO_AUTH:'true'}).map(([name,text])=>({name,type:'plain_text',text})));
           bindings.push({name:'STAGING_HEALTH_KEY',type:'secret_text',text:process.env.STAGING_HEALTH_KEY});
@@ -81,7 +82,13 @@ jobs:
             console.log('Existing repository VAPID secrets selected; runtime verification required.');
           }else if(inherited.length>0||supplied.length>0){
             throw Error('Incomplete VAPID configuration: refusing partial credentials or rotation.');
-          }else console.log('VAPID bindings not available; push dispatch remains disabled.');
+          }else{
+            const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+            const pub=publicKey.export({format:'jwk'}),priv=privateKey.export({format:'jwk'});
+            const values=[Buffer.concat([Buffer.from([4]),Buffer.from(pub.x,'base64url'),Buffer.from(pub.y,'base64url')]).toString('base64url'),priv.d,'mailto:hello@thelaunchera.com'];
+            values.forEach((value,i)=>{console.log('::add-mask::'+value);bindings.push({name:vapidNames[i],type:'secret_text',text:value});});
+            console.log('Generated isolated staging VAPID pair; subsequent deployments inherit bindings.');
+          }
           const d=process.env.STAGING_DATABASE_URL;
           const existing=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/settings.json')).result.bindings.some(b=>b.name==='STAGING_DATABASE_URL'&&b.type==='secret_text');
           if(d){
