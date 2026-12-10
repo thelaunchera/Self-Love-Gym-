@@ -3,6 +3,7 @@ import worker from './worker.js';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import studioHtml from '../../public/self-love-gym/studio/index.html';
 import { checkJwtLocally } from '../../public/auth-staging/jwt-verifier.js';
+import pushWorkerSource from '../../public/self-love-gym/studio/push-sw.js';
 const previewOrigin='https://slg-api-oauth-staging.thelaunchera.workers.dev';
 const previewHeaders={'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'};
 
@@ -19,6 +20,10 @@ export default {async fetch(req,env,ctx){
   if(!studioHtml.includes(exact))return new Response('Preview build mismatch',{status:503,headers:previewHeaders});
   const html=studioHtml.replace(exact,'const STUDIO_NEON_PREVIEW=true;');
   return new Response(html,{status:200,headers:previewHeaders});
+ }
+ if(target.origin===previewOrigin&&target.pathname==='/studio-preview/push-sw.js'&&req.method==='GET'){
+  // Give the preview an independent SW scope; never overwrite the live Gym Studio registration.
+  return new Response(pushWorkerSource,{status:200,headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Service-Worker-Allowed':'/studio-preview/'}});
  }
  if(target.origin===previewOrigin&&target.pathname==='/auth-staging/jwt-verifier.js'&&req.method==='GET'){
   const source='export const checkJwtLocally='+checkJwtLocally.toString()+';\n';
