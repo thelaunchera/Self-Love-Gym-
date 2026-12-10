@@ -159,15 +159,21 @@ jobs:
           # The Cloudflare content endpoint intermittently responds 5xx even when
           # settings/auth and the Worker itself remain healthy. Never treat a
           # failed or truncated response as an approved baseline.
+          # Resolve the active deployment BEFORE retrieving code; content/v2 alone may return an inactive candidate.
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active-before.json"
+          jq -e '.success and (.result.deployments[0].id|type=="string") and (.result.deployments[0].versions|length==1) and (.result.deployments[0].versions[0].percentage==100)' "$work/active-before.json" >/dev/null
+          active_version=$(jq -r '.result.deployments[0].versions[0].version_id' "$work/active-before.json")
+          [[ "$active_version" =~ ^[a-f0-9-]{36}$ ]]
+          content_url="$base/versions/$active_version/content"
           retrieved=false
           for attempt in 1 2 3 4 5; do
-            status=$(curl -sS --max-time 30 -D "$work/headers" -H "$auth" "$base/content/v2" -o "$work/deployed" -w '%{http_code}') || status=000
+            status=$(curl -sS --max-time 30 -D "$work/headers" -H "$auth" "$content_url" -o "$work/deployed" -w '%{http_code}') || status=000
             if [[ "$status" == 200 ]] && [[ -s "$work/deployed" ]]; then retrieved=true; break; fi
-            echo "::warning::Cloudflare content/v2 HTTP $status (attempt $attempt/5)"
+            echo "::warning::Cloudflare active version content HTTP $status (attempt $attempt/5)"
             case "$status" in 500|502|503|504|000) sleep $((attempt*2));; *) break;; esac
           done
           [[ "$retrieved" == true ]] || { echo "::error::Cloudflare source unavailable: no deployment attempted."; exit 1; }
-          echo "Cloudflare deployed content retrieved using content/v2."
+          echo "Cloudflare active version content retrieved: $active_version"
           git show fca40f845a1ee77e101e8bb7463ab63fe369f356:cloudflare/slg-api/worker.js > "$work/baseline.js"
           # Cloudflare serves the bundled module, not necessarily the repository source.
           # Reproduce the reviewed baseline using the same pinned bundler and relative paths.
@@ -281,13 +287,9 @@ jobs:
           print('Reviewed deployed entrypoint confirmed.')
           PY
           printf '%s' '{"main_module":"worker.mjs"}' > "$work/metadata.json"
-          # Record the actual production deployment before uploading a candidate.
-          # /content/v2 can return the latest uploaded candidate even before
-          # activation, so it is not a reliable post-upload race check.
-          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active-before.json"
-          jq -e '.success and (.result.deployments[0].id|type=="string")
-            and (.result.deployments[0].versions|length==1)
-            and (.result.deployments[0].versions[0].percentage==100)' "$work/active-before.json" >/dev/null
+          # Confirm active version still matches the one whose content was reviewed.
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active-preupload.json"
+          jq -n -e --slurpfile a "$work/active-before.json" --slurpfile b "$work/active-preupload.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
           # Version upload is not a deployment. Bindings must be inherited
           # strictly from the existing slg-api; never recreate secrets.
           jq -n --slurpfile s "$work/settings.json" '{
