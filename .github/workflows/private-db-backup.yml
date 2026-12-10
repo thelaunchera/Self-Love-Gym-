@@ -14,7 +14,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      SOURCE_DB_URL: ${{ secrets.SUPSBASE_DB_URL }}
+      SOURCE_DB_URL: ${{ secrets.SUPABASE_DB_URL || secrets.SUPSBASE_DB_URL }}
+      CANONICAL_PRESENT: ${{ secrets.SUPABASE_DB_URL != '' }}
+      LEGACY_PRESENT: ${{ secrets.SUPSBASE_DB_URL != '' }}
     steps:
       - name: Verify source credentials using parsed connection parameters
         shell: bash
@@ -22,7 +24,9 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import os, socket, subprocess, urllib.parse
-          raw=os.environ.get("SOURCE_DB_URL","")
+          print("Canonical secret present: "+os.environ.get("CANONICAL_PRESENT","unknown"))
+          print("Legacy secret present: "+os.environ.get("LEGACY_PRESENT","unknown"))
+          raw=os.environ.get("SOURCE_DB_URL","").strip()
           if not raw or raw != raw.strip():
               raise SystemExit("::error::Missing secret or invalid whitespace")
           try:
