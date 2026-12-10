@@ -136,8 +136,41 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Certify active commercial signing binding without changing production
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/slg-neon-stripe-reconciled-20261209' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\\.cloudflare\\.com/([a-fA-F0-9]{32})(/.*)?$#\\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active.json"
+          jq -e '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].percentage==100' "$work/active.json" >/dev/null
+          active=$(jq -er '.result.deployments[0].versions[0].version_id' "$work/active.json")
+          [[ "$active" =~ ^[a-f0-9-]{36}$ ]]
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/version.json"
+          jq -e --arg id "$active" '.success and .result.id==$id and (.result.resources.bindings|type=="array")' "$work/version.json" >/dev/null
+          jq -e '([.result.resources.bindings[]|select(.name=="SLG_BILLING_WEBHOOK_SECRET" and .type=="secret_text")]|length)==1' "$work/version.json" >/dev/null || { echo "::error::Signing secret not installed in active version."; exit 1; }
+          jq -e 'all(.result.resources.bindings[]; .name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or (.type=="plain_text" and .text=="false"))' "$work/version.json" >/dev/null
+          jq -e 'all(.result.resources.bindings[]; .name!="SLG_COMMERCIAL_READINESS_KEY" and .name!="SLG_COMMERCIAL_READINESS_EXPIRY") and any(.result.resources.bindings[]; .name=="DATABASE_URL" and .type=="secret_text")' "$work/version.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions/$active?include=modules" > "$work/content.json"
+          jq -e --arg id "$active" '.success and .result.id==$id and (.result.modules|length==1)' "$work/content.json" >/dev/null
+          jq -er '.result.modules[0].content_base64' "$work/content.json" | base64 -d > "$work/active.mjs"
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/reviewed.mjs"
+          cmp -s "$work/active.mjs" "$work/reviewed.mjs" || { echo "::error::Active code differs from reviewed source."; exit 1; }
+          root=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://slg-api.thelaunchera.workers.dev/)
+          billing=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST https://slg-api.thelaunchera.workers.dev/stripe/commercial/webhook)
+          [[ "$root" == 200 && "$billing" == 503 ]]
+          echo "Active signing secret binding present; reviewed code unchanged; root HTTP $root; disabled webhook HTTP $billing."
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/after.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+          echo "Read-only signing binding certification completed; no traffic or secrets modified."
       - name: Prepare commercial candidate or publish previously authorized callback
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'fix/neon-coach-stripe-read' || github.head_ref == 'integration/slg-neon-stripe-reconciled-20261209') && github.repository == 'thelaunchera/Self-Love-Gym-'
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/neon-coach-stripe-read' && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash
         run: |
           set -euo pipefail
