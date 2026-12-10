@@ -136,15 +136,18 @@ export default {async fetch(req,env){
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
   if(req.method!=="POST")return json({error:"Method not allowed"},405);
   if(env.ENABLE_STUDIO_AUTH!=="true")return json({error:"Studio unavailable"},503);
+  let stage="runtime";
   try{
    const {authBase,queryDb,production}=appAuthRuntime(env);
    if(env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER!==new URL(authBase).origin)return json({error:"Studio unavailable"},503);
+   stage="identity_verification";
    const id=await validateJwt(req,env,production);
    if(!id)return json({error:"Unauthorized"},401);
+   stage="admin_lookup";
    const rows=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
    if(rows.length!==1)return json({error:"Forbidden"},403);
    return json({ok:true,ownerId:rows[0].ownerId});
-  }catch{return json({error:"Studio unavailable"},503);}
+  }catch(e){const code=stage==="identity_verification"&&e?.message==="JWKS unavailable"?"jwks_unavailable":stage==="identity_verification"&&e?.message==="Invalid JWKS"?"jwks_invalid":stage;return json({error:"Studio unavailable",...(env.SLG_APP_AUTH_RUNTIME==="staging"?{code}:{})},503);}
  }
  if(path==="/studio/editorial"){
   if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
