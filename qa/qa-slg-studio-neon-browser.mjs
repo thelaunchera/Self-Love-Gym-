@@ -34,7 +34,7 @@ async function run(engine,options,label){
  const browser=await engine.launch({headless:true});
  const context=await browser.newContext(options);
  const page=await context.newPage(),errors=[],unintended=[];
- let loggedIn=false,adminAllowed=true,financeAllowed=true,financeUnavailable=false,logouts=0,studioCalls=0,financeCalls=0;
+ let loggedIn=false,adminAllowed=true,financeAllowed=true,financeUnavailable=false,logouts=0,studioCalls=0,financeCalls=0,otpRequests=0;
  const financeSummary={currency:'USD',grossCents:'998',refundCents:'150',netCents:'848',activeSubscriptions:1,paidInvoices:2,pendingAttribution:1};
  page.on('pageerror',e=>errors.push(String(e)));
  page.on('request',r=>{
@@ -47,7 +47,7 @@ async function run(engine,options,label){
   if(route==='/get-session'){
    return r.fulfill({status:loggedIn?200:401,headers:{...cors,'set-auth-jwt':'mocked.jwt.token'},body:JSON.stringify(loggedIn?{user:{id:validSession,email:'owner@example.invalid',emailVerified:true},session:{expiresAt:'2099-01-01T00:00:00.000Z'}}:{error:'No session'})});
   }
-  if(route==='/email-otp/send-verification-otp')return r.fulfill({status:200,headers:cors,body:'{"ok":true}'});
+  if(route==='/email-otp/send-verification-otp'){otpRequests++;return r.fulfill({status:200,headers:cors,body:'{"ok":true}'})}
   if(route==='/sign-in/email-otp'){assert.equal(JSON.parse(r.request().postData()||'{}').otp,'123456');loggedIn=true;return r.fulfill({status:200,headers:cors,body:'{"ok":true}'})}
   if(route==='/sign-out'){logouts++;loggedIn=false;return r.fulfill({status:200,headers:cors,body:'{"ok":true}'})}
   return r.fulfill({status:404,headers:cors,body:'{"error":"Not mocked"}'});
@@ -92,6 +92,7 @@ async function run(engine,options,label){
   await page.locator('#login-otp').fill('123456');
   await page.locator('#login-submit').click();
   await page.waitForFunction(()=>document.querySelector('#app')?.hidden===false,{timeout:10000});
+  assert.equal(otpRequests,1,'First sign-in requires exactly one OTP request');
   assert.equal(await page.locator('#admin-email').textContent(),'owner@example.invalid');
   assert.equal(await page.locator('#studio-neon-mode').count(),1,'original UI staging mode banner');
   assert.equal(await page.locator('#neon-preview-products').count(),0,'no temporary panel');
@@ -127,6 +128,7 @@ async function run(engine,options,label){
   await page.reload({waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.querySelector('#app')?.hidden===false,{timeout:10000});
   assert.equal(await page.locator('#page-integrations').isVisible(),true,'last page restored after refresh');
+  assert.equal(otpRequests,1,'Refresh must restore the verified session without another OTP');
   assert(studioCalls>=3,'signed-in navigation must call protected Worker');
   const logoutButton=label==='webkit-iphone'?'#mobile-logout':'#signout';
   await page.locator(logoutButton).click();
@@ -138,6 +140,7 @@ async function run(engine,options,label){
   await page.locator('#login-otp').fill('123456');
   await page.locator('#login-submit').click();
   await page.waitForFunction(()=>document.querySelector('#app')?.hidden===false);
+  assert.equal(otpRequests,2,'Explicit logout requires a fresh OTP');
   financeAllowed=false;
   await page.evaluate(()=>document.querySelector('button[data-page="products"]').click());
   await page.waitForFunction(()=>document.querySelector('#app')?.hidden===true);
@@ -146,9 +149,9 @@ async function run(engine,options,label){
   adminAllowed=false;
   await page.locator('#login-email').fill('owner@example.invalid');
   await page.locator('#login-submit').click();
-  await page.locator('#login-otp').fill('123456');
-  await page.locator('#login-submit').click();
-  await page.waitForFunction(()=>document.querySelector('#login-error')?.textContent?.includes('administrator'),{timeout:10000});
+  await page.waitForFunction(()=>document.querySelector('#login-error')?.textContent?.includes('administrator'),null,{timeout:10000});
+  assert.equal(otpRequests,2,'An existing authenticated session denied admin access must not request another OTP');
+  assert.equal(await page.locator('#login-otp').isVisible(),false,'Authorization denial is not an OTP challenge');
   assert.equal(await page.locator('#app').isVisible(),false,'403 must never display admin workspace');
   assert.deepEqual(unintended,[],'No data calls to Supabase/Stripe/Resend');
   assert.deepEqual(errors,[],'No unhandled JavaScript errors');
