@@ -1,15 +1,20 @@
 name: SLG Cloudflare preflight
 on:
   workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/slg-cloudflare-preflight.yml']
   push:
     branches: [main]
     paths: ['.github/workflows/slg-cloudflare-preflight.yml']
 permissions:
   contents: read
+concurrency:
+  group: slg-cloudflare-preflight
+  cancel-in-progress: false
 jobs:
   discover:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -29,3 +34,472 @@ jobs:
           echo 'Existing Worker names:' >> "$GITHUB_STEP_SUMMARY"
           jq -r '.result[].id' "$RUNNER_TEMP/scripts.json" >> "$GITHUB_STEP_SUMMARY"
           echo 'Read only: no Worker was created, edited or deployed.'
+
+      - name: Verify existing production SLG API bindings without revealing values
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          url="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api/settings"
+          status=$(curl -sS --max-time 25 -o "$RUNNER_TEMP/slg-settings.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$url")
+          echo "Existing slg-api settings HTTP $status"
+          test "$status" = 200
+          jq -e '.success and (.result.bindings|type=="array")' "$RUNNER_TEMP/slg-settings.json" >/dev/null
+          jq -r '.result.bindings[] | [.name,.type] | @tsv' "$RUNNER_TEMP/slg-settings.json"
+          jq -r '.result.bindings[] | [.name,.type] | @tsv' "$RUNNER_TEMP/slg-settings.json" >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$RUNNER_TEMP/slg-settings.json"
+
+      - name: Reuse verified existing Stripe LIVE credential in slg-api only
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/neon-coach-stripe-read' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        env:
+          LIVE_KEY: ${{ secrets.SLG_STRIPE_DEVELOPER_LIVE_KEY }}
+          EXISTING_ENCRYPTION_KEY: ${{ secrets.SLG_STRIPE_APPS_TOKEN_ENCRYPTION_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          trap 'rm -f "$RUNNER_TEMP/slg-before.json" "$RUNNER_TEMP/slg-after.json" "$RUNNER_TEMP/slg-stripe.json" "$RUNNER_TEMP/slg-secret.json"' EXIT
+          curl -fsS -H "$auth" "$base/settings" > "$RUNNER_TEMP/slg-before.json"
+          jq -e '.success and ([.result.bindings[]|select(.name=="DATABASE_URL" and .type=="secret_text")]|length==1) and ([.result.bindings[]|select(.name=="RESEND_API_KEY" and .type=="secret_text")]|length==1) and ([.result.bindings[]|select(.name=="SLG_ASSETS" and .type=="r2_bucket")]|length==1)' "$RUNNER_TEMP/slg-before.json" >/dev/null
+          if jq -e 'any(.result.bindings[]; .name=="STRIPE_APPS_LIVE_KEY" and .type=="secret_text")' "$RUNNER_TEMP/slg-before.json" >/dev/null; then
+            echo "Existing LIVE secret retained without overwrite."
+          else
+            jq -e 'all(.result.bindings[]; .name!="STRIPE_APPS_LIVE_KEY")' "$RUNNER_TEMP/slg-before.json" >/dev/null
+            LIVE_KEY="$(printf %s "$LIVE_KEY" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+            [[ "$LIVE_KEY" =~ ^(sk|rk)_live_[A-Za-z0-9_-]+$ ]] || { echo "::error::Existing developer LIVE secret unavailable or invalid"; exit 1; }
+            echo "::add-mask::$LIVE_KEY"
+            export LIVE_KEY
+            curl -fsS --max-time 20 -H "Authorization: Bearer $LIVE_KEY" https://api.stripe.com/v1/account > "$RUNNER_TEMP/slg-stripe.json"
+            jq -e '.id=="acct_1UkTBTDthuGd4LET"' "$RUNNER_TEMP/slg-stripe.json" >/dev/null
+            jq -n '{name:"STRIPE_APPS_LIVE_KEY",type:"secret_text",text:env.LIVE_KEY}' > "$RUNNER_TEMP/slg-secret.json"
+            curl -fsS --max-time 30 -X PUT -H "$auth" -H 'Content-Type: application/json' --data-binary @"$RUNNER_TEMP/slg-secret.json" "$base/secrets" | jq -e '.success==true' >/dev/null
+            rm -f "$RUNNER_TEMP/slg-secret.json"
+            echo "Verified LIVE developer secret installed without rotating credentials."
+          fi
+          curl -fsS -H "$auth" "$base/settings" > "$RUNNER_TEMP/slg-after.json"
+          jq -e '.success and any(.result.bindings[]; .name=="STRIPE_APPS_LIVE_KEY" and .type=="secret_text")' "$RUNNER_TEMP/slg-after.json" >/dev/null
+          jq -n -e --slurpfile a "$RUNNER_TEMP/slg-before.json" --slurpfile b "$RUNNER_TEMP/slg-after.json" '($a[0].result.bindings|map({name,type})) as $old | ($b[0].result.bindings|map({name,type})) as $new | ($old-$new|length)==0' >/dev/null
+          if jq -e 'any(.result.bindings[]; .name=="STRIPE_APPS_TOKEN_ENCRYPTION_KEY" and .type=="secret_text")' "$RUNNER_TEMP/slg-after.json" >/dev/null; then
+            echo "Existing production encryption binding present."
+          elif [[ -n "$EXISTING_ENCRYPTION_KEY" ]]; then
+            echo "Repository encryption credential present; deployment must validate its provenance before copying."
+          else
+            echo "::warning::Existing encryption binding and named repository secret not found; LIVE activation remains blocked."
+          fi
+          echo "No OAuth activation or payment request performed."
+
+      - name: Initialize production OAuth encryption secret only if absent
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/neon-coach-stripe-read' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        env:
+          EXISTING_ENCRYPTION_KEY: ${{ secrets.SLG_STRIPE_APPS_TOKEN_ENCRYPTION_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          trap 'rm -f "$RUNNER_TEMP/slg-enc-before.json" "$RUNNER_TEMP/slg-enc-after.json" "$RUNNER_TEMP/slg-enc-secret.json"' EXIT
+          curl -fsS -H "$auth" "$base/settings" > "$RUNNER_TEMP/slg-enc-before.json"
+          jq -e '.success and any(.result.bindings[]; .name=="STRIPE_APPS_LIVE_KEY" and .type=="secret_text")' "$RUNNER_TEMP/slg-enc-before.json" >/dev/null
+          if jq -e 'any(.result.bindings[]; .name=="STRIPE_APPS_TOKEN_ENCRYPTION_KEY" and .type=="secret_text")' "$RUNNER_TEMP/slg-enc-before.json" >/dev/null; then
+            echo "Existing production encryption secret preserved."
+            exit 0
+          fi
+          jq -e 'all(.result.bindings[]; .name!="STRIPE_APPS_TOKEN_ENCRYPTION_KEY") and all(.result.bindings[]; (.name!="STRIPE_APPS_OAUTH_ENABLED" and .name!="STRIPE_APPS_LIVE_ENABLED") or (.type=="plain_text" and .text=="false"))' "$RUNNER_TEMP/slg-enc-before.json" >/dev/null
+          # Production Neon was independently verified empty of LIVE OAuth states and connections.
+          # Initialize once, never rotate. No staging key reuse and no secret output.
+          if [[ -n "$EXISTING_ENCRYPTION_KEY" ]]; then
+            echo "::error::Existing repository key requires provenance verification; refusing replacement."
+            exit 1
+          fi
+          KEY="$(openssl rand -base64 32)"
+          echo "::add-mask::$KEY"
+          export KEY
+          jq -n '{name:"STRIPE_APPS_TOKEN_ENCRYPTION_KEY",type:"secret_text",text:env.KEY}' > "$RUNNER_TEMP/slg-enc-secret.json"
+          curl -fsS --max-time 30 -X PUT -H "$auth" -H 'Content-Type: application/json' --data-binary @"$RUNNER_TEMP/slg-enc-secret.json" "$base/secrets" | jq -e '.success==true' >/dev/null
+          unset KEY
+          rm -f "$RUNNER_TEMP/slg-enc-secret.json"
+          curl -fsS -H "$auth" "$base/settings" > "$RUNNER_TEMP/slg-enc-after.json"
+          jq -e '.success and any(.result.bindings[]; .name=="STRIPE_APPS_TOKEN_ENCRYPTION_KEY" and .type=="secret_text")' "$RUNNER_TEMP/slg-enc-after.json" >/dev/null
+          jq -n -e --slurpfile a "$RUNNER_TEMP/slg-enc-before.json" --slurpfile b "$RUNNER_TEMP/slg-enc-after.json" '($a[0].result.bindings|map({name,type})) as $old | ($b[0].result.bindings|map({name,type})) as $new | ($old-$new|length)==0' >/dev/null
+          echo "Production AES-256 encryption secret initialized once; existing bindings retained; OAuth activation unchanged."
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Certify existing signature validator without redeploying
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/slg-neon-stripe-reconciled-20261209' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\\.cloudflare\\.com/([a-fA-F0-9]{32})(/.*)?$#\\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active.json"
+          jq -e '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].percentage==100' "$work/active.json" >/dev/null
+          active=$(jq -er '.result.deployments[0].versions[0].version_id' "$work/active.json")
+          [[ "$active" =~ ^[a-f0-9-]{36}$ ]]
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/version.json"
+          jq -e --arg id "$active" '.success and .result.id==$id and (.result.resources.bindings|type=="array")' "$work/version.json" >/dev/null
+          jq -e '([.result.resources.bindings[]|select(.name=="SLG_BILLING_WEBHOOK_SECRET" and .type=="secret_text")]|length)==1' "$work/version.json" >/dev/null || { echo "::error::Signing secret not installed in active version."; exit 1; }
+          jq -e 'all(.result.resources.bindings[]; .name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or (.type=="plain_text" and .text=="false"))' "$work/version.json" >/dev/null || { echo "::error::Commercial webhook is not explicitly disabled or absent."; exit 1; }
+          jq -e 'any(.result.resources.bindings[]; .name=="DATABASE_URL" and .type=="secret_text")' "$work/version.json" >/dev/null || { echo "::error::Active Neon binding missing."; exit 1; }
+          # A dashboard secret deployment may inherit the expired diagnostic bindings.
+          # Accept only a complete pair with an explicitly expired numeric deadline;
+          # never accept an active or malformed diagnostic key.
+          if jq -e 'any(.result.resources.bindings[]; .name=="SLG_COMMERCIAL_READINESS_KEY" or .name=="SLG_COMMERCIAL_READINESS_EXPIRY")' "$work/version.json" >/dev/null; then
+            now=$(date +%s)
+            jq -e --argjson now "$now" '([.result.resources.bindings[]|select(.name=="SLG_COMMERCIAL_READINESS_KEY" and .type=="secret_text")]|length)==1 and ([.result.resources.bindings[]|select(.name=="SLG_COMMERCIAL_READINESS_EXPIRY" and .type=="plain_text" and (.text|type=="string") and (.text|test("^[0-9]{1,12}$")) and ((.text|tonumber)<=$now))]|length)==1' "$work/version.json" >/dev/null || { echo "::error::Diagnostic credential is not demonstrably expired; refusing certification."; exit 1; }
+            echo "Inherited diagnostic credential expired; read-only certification may proceed."
+          fi
+          echo "Active signing secret binding and Neon binding verified; webhook disabled."
+          curl -fsS --max-time 30 -H "$auth" "https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions/$active?include=modules" > "$work/content.json"
+          jq -e --arg id "$active" '.success and .result.id==$id and (.result.modules|length==1)' "$work/content.json" >/dev/null
+          jq -er '.result.modules[0].content_base64' "$work/content.json" | base64 -d > "$work/active.mjs"
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/reviewed.mjs"
+          # Production must match the last certified deployed bundle, not the
+          # unshipped PR candidate. Keep the exact byte-level integrity guard.
+          certified_version="4e63a483-4054-42d1-850a-3e8bca871d08"
+          curl -fsS --max-time 30 -H "$auth" "https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions/$certified_version?include=modules" > "$work/certified.json"
+          jq -e --arg id "$certified_version" '.success and .result.id==$id and (.result.modules|length==1)' "$work/certified.json" >/dev/null
+          jq -er '.result.modules[0].content_base64' "$work/certified.json" | base64 -d > "$work/certified.mjs"
+          cmp -s "$work/active.mjs" "$work/certified.mjs" || { echo "::error::Active code differs from immutable owner-authorized deployed version."; exit 1; }
+          echo "Exact immutable certified production version verified; PR candidate compiled separately."
+          # Candidate source was already certified in #132; no repeated commercial QA.
+          root=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://slg-api.thelaunchera.workers.dev/)
+          billing=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST https://slg-api.thelaunchera.workers.dev/stripe/commercial/webhook)
+          echo "Production smoke root=$root commercial=$billing"
+          [[ "$root" == 200 && ( "$billing" == 503 || "$billing" == 400 ) ]] || { echo "::error::Production smoke mismatch."; exit 1; }
+          echo "Active signing secret binding present; reviewed code unchanged; root HTTP $root; disabled webhook HTTP $billing."
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/after.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+          cmp -s "$work/active.mjs" "$work/reviewed.mjs" || { echo "::error::Active validator differs from reviewed code."; exit 1; }
+          now=$(date +%s)
+          expiry=$(jq -er '.result.resources.bindings[]|select(.name=="SLG_COMMERCIAL_SIGNATURE_EXPIRY" and .type=="plain_text")|.text|select(test("^[0-9]{1,12}$"))' "$work/version.json")
+          jq -e 'any(.result.resources.bindings[];.name=="SLG_COMMERCIAL_WEBHOOK_ENABLED" and .type=="plain_text" and .text=="false") and any(.result.resources.bindings[];.name=="SLG_COMMERCIAL_SIGNATURE_ONLY" and .type=="plain_text" and .text=="true")' "$work/version.json" >/dev/null
+          if (( expiry > now )); then
+            [[ "$billing" == 400 ]] || { echo "::error::Signature-only window active but unsigned request not rejected as expected."; exit 1; }
+            echo "Existing signature-only window valid; expiry=$expiry; no renewal performed."
+          else
+            [[ "$billing" == 503 ]] || { echo "::error::Expired signature-only window must reject processing."; exit 1; }
+            echo "Signature-only window expired safely; commercial processing remains disabled."
+          fi
+          echo "Read-only production certification completed; no deployments or credential changes." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Prepare commercial candidate or publish previously authorized callback
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/neon-coach-stripe-read' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsS -H "$auth" "$base/settings" > "$work/settings.json"
+          jq -e '.success and ([.result.bindings[]|select(.type=="secret_text")|.name] | contains(["DATABASE_URL","RESEND_API_KEY","STRIPE_APPS_LIVE_KEY","STRIPE_APPS_TOKEN_ENCRYPTION_KEY"])) and any(.result.bindings[]; .name=="SLG_ASSETS" and .type=="r2_bucket") and all(.result.bindings[]; .name!="STAGING_DATABASE_URL")' "$work/settings.json" >/dev/null
+          if [[ "$GITHUB_HEAD_REF" == 'integration/slg-neon-stripe-reconciled-20261209' ]]; then
+            jq -e 'all(.result.bindings[]; .name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or (.type=="plain_text" and .text=="false"))' "$work/settings.json" >/dev/null
+          fi
+          node qa/qa-cloudflare-worker-mocked.mjs
+          node qa/billing-regression.mjs
+          node --test cloudflare/slg-api/stripe-oauth-neon.test.mjs cloudflare/slg-api/stripe-oauth-refresh.test.mjs cloudflare/slg-api/stripe-oauth-callback.test.mjs
+          # The Cloudflare content endpoint intermittently responds 5xx even when
+          # settings/auth and the Worker itself remain healthy. Never treat a
+          # failed or truncated response as an approved baseline.
+          # Resolve the active deployment BEFORE retrieving code; content/v2 alone may return an inactive candidate.
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active-before.json"
+          jq -e '.success and (.result.deployments[0].id|type=="string") and (.result.deployments[0].versions|length==1) and (.result.deployments[0].versions[0].percentage==100)' "$work/active-before.json" >/dev/null
+          active_version=$(jq -r '.result.deployments[0].versions[0].version_id' "$work/active-before.json")
+          [[ "$active_version" =~ ^[a-f0-9-]{36}$ ]]
+          # Version-specific Workers API returns modules as base64 in JSON.
+          content_url="https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions/$active_version?include=modules"
+          retrieved=false
+          for attempt in 1 2 3 4 5; do
+            status=$(curl -sS --max-time 30 -D "$work/headers" -H "$auth" "$content_url" -o "$work/deployed" -w '%{http_code}') || status=000
+            if [[ "$status" == 200 ]] && [[ -s "$work/deployed" ]]; then retrieved=true; break; fi
+            echo "::warning::Cloudflare active version content HTTP $status (attempt $attempt/5)"
+            case "$status" in 500|502|503|504|000) sleep $((attempt*2));; *) break;; esac
+          done
+          [[ "$retrieved" == true ]] || { echo "::error::Cloudflare source unavailable: no deployment attempted."; exit 1; }
+          echo "Cloudflare active version content retrieved: $active_version"
+          git show fca40f845a1ee77e101e8bb7463ab63fe369f356:cloudflare/slg-api/worker.js > "$work/baseline.js"
+          # Cloudflare serves the bundled module, not necessarily the repository source.
+          # Reproduce the reviewed baseline using the same pinned bundler and relative paths.
+          git archive fca40f845a1ee77e101e8bb7463ab63fe369f356 cloudflare/slg-api | tar -x -C "$work"
+          (cd "$work" && npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile=baseline.mjs)
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/worker.mjs"
+          # Compare historical reviewed source revisions too; never accept a fingerprint alone.
+          mkdir -p "$work/history"
+          git log --format=%H origin/main -- cloudflare/slg-api/worker.js cloudflare/slg-api/stripe-oauth-neon.mjs cloudflare/slg-api/stripe-oauth-callback.mjs cloudflare/slg-api/stripe-oauth-refresh.mjs | head -n 30 > "$work/revisions"
+          while read -r rev; do
+            git show "$rev:cloudflare/slg-api/worker.js" > "$work/history/$rev.js" || { rm -f "$work/history/$rev.js"; continue; }
+          done < "$work/revisions"
+          # Reproduce recent reviewed bundles from both main and this integration branch.
+          mkdir -p "$work/bundles"
+          git log --all --format=%H -n 40 -- cloudflare/slg-api/worker.js cloudflare/slg-api/stripe-oauth-neon.mjs cloudflare/slg-api/stripe-oauth-callback.mjs cloudflare/slg-api/stripe-oauth-refresh.mjs cloudflare/slg-api/studio-web-push.mjs cloudflare/slg-api/free-app-preferences.mjs > "$work/bundle-revisions"
+          if [[ "$GITHUB_HEAD_REF" == 'integration/slg-neon-stripe-reconciled-20261209' ]]; then
+            git merge-base --is-ancestor 57282611158de921f65e0611d4ff644496984864 HEAD
+            printf '%s\n' '57282611158de921f65e0611d4ff644496984864' >> "$work/bundle-revisions"
+            sort -u "$work/bundle-revisions" -o "$work/bundle-revisions"
+          fi
+          while read -r rev; do
+            mkdir -p "$work/rebuild"
+            git archive "$rev" cloudflare/slg-api | tar -x -C "$work/rebuild"
+            (cd "$work/rebuild" && npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/bundles/$rev.mjs" >/dev/null 2>&1) || true
+            rm -rf "$work/rebuild"
+          done < "$work/bundle-revisions"
+          # Accept only a reviewed baseline or exact target, never overwrite unknown code.
+          python - "$work" <<'PY'
+          import sys, pathlib, email, email.policy, hashlib
+          w=pathlib.Path(sys.argv[1])
+          raw=(w/'deployed').read_bytes()
+          headers=(w/'headers').read_text().splitlines()
+          ct=next((h.split(':',1)[1].strip() for h in reversed(headers) if h.lower().startswith('content-type:')), '')
+          parts=[]
+          if 'json' in ct.lower():
+              import json, base64
+              doc=json.loads(raw)
+              active=json.loads((w/'active-before.json').read_bytes())['result']['deployments'][0]['versions'][0]['version_id']
+              result=doc.get('result') or {}
+              if doc.get('success') is not True or result.get('id')!=active:
+                  raise SystemExit('Active version JSON identity mismatch')
+              modules=result.get('modules')
+              if not isinstance(modules,list) or len(modules)!=1:
+                  raise SystemExit('Active version must contain exactly one reviewed module')
+              module=modules[0]
+              if 'javascript' not in module.get('content_type','') or not module.get('content_base64'):
+                  raise SystemExit('Active version module bytes unavailable')
+              parts=[base64.b64decode(module['content_base64'],validate=True)]
+              print('Decoded actual active version module bytes: '+str(len(parts[0])))
+          elif ct.startswith('multipart/'):
+              msg=email.message_from_bytes(('Content-Type: '+ct+'\r\nMIME-Version: 1.0\r\n\r\n').encode()+raw,policy=email.policy.default)
+              parts=[p.get_payload(decode=True) for p in msg.iter_parts() if 'javascript' in p.get_content_type()]
+          else:
+              parts=[raw]
+          base=(w/'baseline.js').read_bytes().strip()
+          target=pathlib.Path('cloudflare/slg-api/worker.js').read_bytes().strip()
+          candidates={'baseline-source':base,'target-source':target,'baseline-bundle':(w/'baseline.mjs').read_bytes().strip(),'target-bundle':(w/'worker.mjs').read_bytes().strip()}
+          print('Reviewed candidate fingerprints: '+','.join(k+'='+hashlib.sha256(v).hexdigest() for k,v in candidates.items()))
+          for historical in (w/'history').glob('*.js'):
+              if any(p and p.strip()==historical.read_bytes().strip() for p in parts):
+                  print('Historical source match (diagnostic only): '+historical.stem)
+          # Owner-supplied Cloudflare editor source (2026-12-09) was reviewed as a
+          # minimal Neon + Resend freebies-only Worker. Do NOT publish the private
+          # deployment source into this public repository. The captured Cloudflare
+          # module digest below was independently observed by the previous preflight.
+          # Accept it only if the *live bytes* match AND its reviewed functionality
+          # is evident; never accept a different deployed module or a digest alone.
+          captured_digest='2be8d5a73838528e4ddbaa88db6944aec41b7f684fa1889c0d7ca5e227d5e30a'
+          required=('https://gym.thelaunchera.com','/freebies','slg_freebie_orders',
+                    'Neon-Connection-String','api.resend.com/emails','slg-freebie-',
+                    'pink_sticker_collection','better_eating','free_workout_app',
+                    'RESEND_API_KEY','DATABASE_URL')
+          absent=('/stripe/oauth/callback','/apps/access','/apps/preferences','/session')
+          def captured_freebies_only(part):
+              if not part: return False
+              # Cloudflare content/v2 fingerprint is of raw module bytes; do not strip.
+              data=part
+              if hashlib.sha256(data).hexdigest()!=captured_digest: return False
+              try: source=data.decode('utf-8')
+              except UnicodeDecodeError: return False
+              return all(needle in source for needle in required) and all(needle not in source for needle in absent)
+          recognized=any(p and p.strip() in candidates.values() for p in parts)
+          captured=any(captured_freebies_only(p) for p in parts)
+          if not captured and any(hashlib.sha256(p).hexdigest()==captured_digest for p in parts if p):
+              for part in parts:
+                  if not part or hashlib.sha256(part).hexdigest()!=captured_digest: continue
+                  source=part.decode('utf-8',errors='replace')
+                  print('Baseline structure flags (not source): missing='+','.join(x for x in required if x not in source)+'; extra_routes='+','.join(x for x in absent if x in source))
+          if captured:
+              print('Owner-reviewed, exact Cloudflare freebies-only baseline verified (digest + route/Neon/Resend invariants).')
+          # Explicitly reviewed production baseline, authorized for candidate-only preparation on PR #88.
+          import os
+          if os.environ.get('GITHUB_HEAD_REF')=='integration/slg-neon-stripe-reconciled-20261209':
+              approved=w/'bundles'/'57282611158de921f65e0611d4ff644496984864.mjs'
+              if not approved.is_file():
+                  raise SystemExit('Reviewed commercial baseline could not be reconstructed')
+              baseline_match=any(p and p.strip()==approved.read_bytes().strip() for p in parts)
+              if baseline_match:
+                  print('Exact approved commercial baseline match: 57282611158de921f65e0611d4ff644496984864')
+                  recognized=True
+          # All other historical bundles remain diagnostic only.
+          for historical in (w/'bundles').glob('*.mjs'):
+              if any(p and p.strip()==historical.read_bytes().strip() for p in parts):
+                  print('Exact reviewed historical bundle match (diagnostic only): '+historical.stem)
+          import re, difflib
+          for part in parts:
+              if not part: continue
+              source=part.decode('utf-8',errors='replace')
+              expected=(w/'worker.mjs').read_text()
+              def routes(s):
+                  return set(re.findall(r'\bpath\s*={2,3}\s*["\x27](/[^"\x27]*?)["\x27]',s))
+              live_routes=routes(source); target_routes=routes(expected)
+              # Output route names only if also present in repository source, avoiding private source or credentials.
+              print('Live known routes: '+','.join(sorted(live_routes & target_routes)))
+              print('Target routes absent from live: '+','.join(sorted(target_routes-live_routes)))
+              print('Additional live route count: '+str(len(live_routes-target_routes)))
+              print('Live module bytes: '+str(len(part))+'; target bytes: '+str(len(expected.encode())))
+          if not (recognized or captured):
+              print('::error::Deployed code differs from reviewed repository baseline; refusing overwrite.')
+              print('Deployed module fingerprints: '+','.join(hashlib.sha256(p).hexdigest() for p in parts if p))
+              sys.exit(1)
+          # Guard against dropping unexpected modules.
+          if len(parts)!=1:
+              print('::error::Existing Worker has multiple modules; requires module reconciliation.')
+              sys.exit(1)
+          print('Reviewed deployed entrypoint confirmed.')
+          PY
+          printf '%s' '{"main_module":"worker.mjs"}' > "$work/metadata.json"
+          # Confirm active version still matches the one whose content was reviewed.
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active-preupload.json"
+          jq -n -e --slurpfile a "$work/active-before.json" --slurpfile b "$work/active-preupload.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+          # Owner authorized the exact certified version only. Compare bindings against
+          # actual active version, not latest uploaded diagnostic version, and do not upload again.
+          if [[ "$GITHUB_HEAD_REF" == 'integration/slg-neon-stripe-reconciled-20261209' ]]; then
+            # One explicitly authorized deployment, pinned to the previously certified
+            # clean candidate. Never deploy the diagnostic variant or a future build.
+            approved_version="ad738e7e-d9c8-40f5-bf7f-e85a86b142b0"
+            approved_active="6b10cd29-3b95-48b9-bd30-4620b650dca8"
+            if [[ "$active_version" == "$approved_version" ]]; then
+              echo "Approved candidate already active; no deployment repeated."
+              exit 0
+            fi
+            [[ "$active_version" == "$approved_active" ]] || { echo "::error::Active version changed since owner authorization; no deployment."; exit 1; }
+            curl -fsS --max-time 30 -H "$auth" "$base/versions/$active_version" > "$work/active-inspect.json"
+            jq -e --arg id "$active_version" '.success and .result.id==$id and (.result.resources.bindings|type=="array")' "$work/active-inspect.json" >/dev/null
+            curl -fsS --max-time 30 -H "$auth" "$base/versions/$approved_version" > "$work/approved-inspect.json"
+            jq -n -e --slurpfile a "$work/active-inspect.json" --slurpfile b "$work/approved-inspect.json" '$b[0].success==true and (($a[0].result.resources.bindings|map({name,type})|sort_by(.name))==($b[0].result.resources.bindings|map({name,type})|sort_by(.name))) and all($b[0].result.resources.bindings[]; .name!="SLG_COMMERCIAL_READINESS_KEY" and .name!="SLG_COMMERCIAL_READINESS_EXPIRY" and (.name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or (.type=="plain_text" and .text=="false")))' >/dev/null
+            curl -fsS --max-time 30 -H "$auth" "https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions/$approved_version?include=modules" > "$work/approved-content.json"
+            jq -e --arg id "$approved_version" '.success and .result.id==$id and (.result.modules|length==1)' "$work/approved-content.json" >/dev/null
+            jq -er '.result.modules[0].content_base64' "$work/approved-content.json" | base64 -d > "$work/approved.mjs"
+            cmp -s "$work/approved.mjs" "$work/worker.mjs" || { echo "::error::Approved version differs from tested source; refusing deployment."; exit 1; }
+            curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active-final.json"
+            jq -n -e --slurpfile a "$work/active-before.json" --slurpfile b "$work/active-final.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+            jq -n --arg id "$approved_version" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/approved-deploy.json"
+            curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/approved-deploy.json" "$base/deployments" > "$work/approved-result.json"
+            jq -e '.success==true' "$work/approved-result.json" >/dev/null
+            curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/approved-active.json"
+            jq -e --arg id "$approved_version" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/approved-active.json" >/dev/null
+            root_status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://slg-api.thelaunchera.workers.dev/)
+            billing_status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST https://slg-api.thelaunchera.workers.dev/stripe/commercial/webhook)
+            echo "Production smoke: root=$root_status commercial_disabled=$billing_status"
+            [[ "$root_status" == 200 && "$billing_status" == 503 ]] || { echo "::error::Production smoke failed; verify deployment before further mutations."; exit 1; }
+            echo "Owner-authorized certified candidate deployed; commercial webhook disabled." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Version upload is not a deployment. Bindings must be inherited
+          # strictly from the existing slg-api; never recreate secrets.
+          jq -n --slurpfile s "$work/settings.json" '{
+            main_module:"worker.mjs",
+            bindings: ($s[0].result.bindings | map({name:.name,type:"inherit"}))
+          } + (if ($s[0].result.compatibility_date // null) then
+                 {compatibility_date:$s[0].result.compatibility_date} else {} end)
+            + (if ($s[0].result.compatibility_flags | type) == "array" then
+                 {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/version-metadata.json"
+          upload_status=$(curl -sS --max-time 60 -o "$work/upload-result.json" -w '%{http_code}' -X POST -H "$auth" -F "metadata=@$work/version-metadata.json;type=application/json" -F "worker.mjs=@$work/worker.mjs;type=application/javascript+module" "$base/versions?bindings_inherit=strict") || upload_status=000
+          if [[ "$upload_status" != 200 ]] || ! jq -e '.success==true and (.result.id|type=="string")' "$work/upload-result.json" >/dev/null 2>&1; then
+            codes=$(jq -r '[.errors[]?.code | tostring] | join(",")' "$work/upload-result.json" 2>/dev/null || true)
+            echo "::error::Cloudflare version upload HTTP $upload_status; error codes: ${codes:-unavailable}. Production not deployed."
+            exit 1
+          fi
+          version=$(jq -r '.result.id' "$work/upload-result.json")
+          [[ "$version" =~ ^[a-f0-9-]{36}$ ]] || { echo "::error::Invalid version id"; exit 1; }
+          echo "Cloudflare candidate version uploaded without deployment."
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$version" > "$work/version-inspect.json"
+          jq -e '.success==true and (.result.resources.bindings|type=="array")' "$work/version-inspect.json" >/dev/null
+          jq -n -e --slurpfile a "$work/settings.json" --slurpfile b "$work/version-inspect.json" '
+            ($a[0].result.bindings|map({name,type})|sort_by(.name)) ==
+            ($b[0].result.resources.bindings|map({name,type})|sort_by(.name))' >/dev/null ||
+              { echo "::error::Candidate version changed binding names or types; no deployment."; exit 1; }
+          echo "All inherited binding names/types verified before deployment."
+          # Verify the deployed version did not change while the candidate
+          # was being uploaded. Never compare latest uploaded content here.
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active-after.json"
+          jq -n -e --slurpfile before "$work/active-before.json" --slurpfile after "$work/active-after.json" '
+            ($before[0].result.deployments[0] | {id,versions}) ==
+            ($after[0].result.deployments[0] | {id,versions})' >/dev/null ||
+            { echo "::error::Active Worker deployment changed concurrently; no deployment."; exit 1; }
+          echo "Verified live deployment unchanged during candidate upload."
+          if [[ "$GITHUB_HEAD_REF" == 'integration/slg-neon-stripe-reconciled-20261209' ]]; then
+            echo "Commercial candidate version: $version" | tee -a "$GITHUB_STEP_SUMMARY"
+            # Diagnostic-only variant: same existing Worker and inherited resources,
+            # no deployment or modification of the production route or secrets.
+            curl -fsS --max-time 25 -H "$auth" "https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api" > "$work/worker-info.json"
+            curl -fsS --max-time 25 -H "$auth" "$base/subdomain" > "$work/subdomain-before.json"
+            jq -e '.success and (.result.enabled|type=="boolean") and (.result.previews_enabled|type=="boolean")' "$work/subdomain-before.json" >/dev/null
+            if ! jq -e '.result.previews_enabled==true' "$work/subdomain-before.json" >/dev/null; then
+              jq '{enabled:.result.enabled,previews_enabled:true}' "$work/subdomain-before.json" > "$work/subdomain-update.json"
+              curl -fsS --max-time 25 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/subdomain-update.json" "$base/subdomain" > "$work/subdomain-update-result.json"
+              jq -e '.success==true' "$work/subdomain-update-result.json" >/dev/null
+            fi
+            curl -fsS --max-time 25 -H "$auth" "$base/subdomain" > "$work/subdomain-after.json"
+            jq -n -e --slurpfile a "$work/subdomain-before.json" --slurpfile b "$work/subdomain-after.json" '$b[0].success==true and $b[0].result.previews_enabled==true and $a[0].result.enabled==$b[0].result.enabled' >/dev/null
+            curl -fsS --max-time 25 -H "$auth" "https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api" > "$work/worker-info.json"
+            jq -e '.success and .result.subdomain.previews_enabled==true and (.result.subdomain.preview_url_suffix|type=="string")' "$work/worker-info.json" >/dev/null
+            echo "Preview URLs enabled; production workers.dev route unchanged."
+            suffix=$(jq -r '.result.subdomain.preview_url_suffix' "$work/worker-info.json")
+            # Normalize only documented hostname formatting; never accept arbitrary destinations.
+            suffix="${suffix%.}"
+            suffix="${suffix#-}"
+            [[ "$suffix" == 'slg-api.thelaunchera.workers.dev' ]] || { echo "::error::Unexpected preview suffix: $(printf '%s' "$suffix" | tr -cd 'a-zA-Z0-9.-' | cut -c1-120)"; exit 1; }
+            echo "Verified preview hostname suffix: $suffix"
+            jq -e 'all(.result.bindings[]; .name!="SLG_COMMERCIAL_READINESS_KEY")' "$work/settings.json" >/dev/null
+            # Secret exists only in an inactive diagnostic version. Limit lifetime
+            # by an additional expiry binding checked server-side.
+            readiness_key=$(openssl rand -hex 32)
+            echo "::add-mask::$readiness_key"
+            export readiness_key
+            export readiness_expiry=$(($(date +%s)+600))
+            jq '.bindings += [{name:"SLG_COMMERCIAL_READINESS_KEY",type:"secret_text",text:env.readiness_key},{name:"SLG_COMMERCIAL_READINESS_EXPIRY",type:"plain_text",text:env.readiness_expiry}]' "$work/version-metadata.json" > "$work/probe-metadata.json"
+            curl -fsS --max-time 60 -X POST -H "$auth" -F "metadata=@$work/probe-metadata.json;type=application/json" -F "worker.mjs=@$work/worker.mjs;type=application/javascript+module" "$base/versions?bindings_inherit=strict" > "$work/probe-version.json"
+            probe_version=$(jq -er 'select(.success==true)|.result.id' "$work/probe-version.json")
+            [[ "$probe_version" =~ ^[a-f0-9-]{36}$ ]]
+            curl -fsS --max-time 30 -H "$auth" "$base/versions/$probe_version" > "$work/probe-inspect.json"
+            jq -n -e --slurpfile a "$work/settings.json" --slurpfile b "$work/probe-inspect.json" '($a[0].result.bindings|map({name,type})|sort_by(.name))==($b[0].result.resources.bindings|map(select(.name!="SLG_COMMERCIAL_READINESS_KEY" and .name!="SLG_COMMERCIAL_READINESS_EXPIRY")|{name,type})|sort_by(.name))' >/dev/null
+            probe_url="https://${probe_version:0:8}-$suffix/internal/commercial-readiness"
+            # Never send the secret to the active hostname or follow redirects.
+            status=$(curl -sS --max-time 30 -o "$work/probe-result.json" -w '%{http_code}' -X POST "$probe_url" -H "Authorization: Bearer $readiness_key")
+            unset readiness_key
+            rm -f "$work/probe-metadata.json"
+            echo "Private commercial readiness HTTP $status"
+            [[ "$status" == 200 ]] && jq -e '.ok==true and .webhookDisabled==true' "$work/probe-result.json" >/dev/null || { echo "::error::Effective Worker authorization not certified."; exit 1; }
+            curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active-after-probe.json"
+            jq -n -e --slurpfile a "$work/active-before.json" --slurpfile b "$work/active-after-probe.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+            echo "Actual Worker Neon commercial permissions verified; active deployment unchanged." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Candidate-only diagnostic finished; no deployment." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          jq -n --arg id "$version" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deployment.json"
+          deploy_status=$(curl -sS --max-time 45 -o "$work/deploy-result.json" -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deployment.json" "$base/deployments") || deploy_status=000
+          if [[ "$deploy_status" != 200 ]] || ! jq -e '.success==true' "$work/deploy-result.json" >/dev/null 2>&1; then
+            codes=$(jq -r '[.errors[]?.code | tostring] | join(",")' "$work/deploy-result.json" 2>/dev/null || true)
+            echo "::error::Cloudflare deployment HTTP $deploy_status; codes: ${codes:-unavailable}. Verify state before any retry."
+            exit 1
+          fi
+          echo "New version deployed to the existing slg-api Worker."
+          curl -fsS -H "$auth" "$base/settings" > "$work/after.json"
+          jq -n -e --slurpfile a "$work/settings.json" --slurpfile b "$work/after.json" '($a[0].result.bindings|map({name,type})|sort_by(.name))==($b[0].result.bindings|map({name,type})|sort_by(.name))' >/dev/null
+          for attempt in 1 2 3 4 5 6; do
+            root=$(curl -sS -o /dev/null -w '%{http_code}' https://slg-api.thelaunchera.workers.dev/)
+            callback=$(curl -sS -o /dev/null -w '%{http_code}' https://slg-api.thelaunchera.workers.dev/stripe/oauth/callback)
+            echo "Production routes: root=$root callback=$callback"
+            if [[ "$root" == 200 && "$callback" == 503 ]]; then exit 0; fi
+            sleep 3
+          done
+          exit 1

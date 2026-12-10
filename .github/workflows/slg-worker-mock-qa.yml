@@ -30,3 +30,24 @@ jobs:
         run: |
           echo "Mocks intercept every fetch: no live Neon write, no Resend email and no Stripe charge." >> "$GITHUB_STEP_SUMMARY"
           echo "This does not establish deployed Worker configuration, JWT validation or full production checkout." >> "$GITHUB_STEP_SUMMARY"
+
+  runtime:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bundle and start isolated Worker runtime
+        run: |
+          npm install --prefix "$RUNNER_TEMP/slg-runtime" --no-audit --no-fund miniflare@4.20251125.0 esbuild@0.25.12
+          "$RUNNER_TEMP/slg-runtime/node_modules/.bin/esbuild" cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$RUNNER_TEMP/slg-runtime/worker.mjs"
+          cp qa/qa-slg-http-runtime.mjs "$RUNNER_TEMP/slg-runtime/qa.mjs"
+          cd "$RUNNER_TEMP/slg-runtime"
+          node qa.mjs
+      - name: Scope
+        run: echo "Local workerd HTTP only; no deployed edge, real Neon permissions, positive JWT or live Stripe certification." >> "$GITHUB_STEP_SUMMARY"

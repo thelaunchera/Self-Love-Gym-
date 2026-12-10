@@ -115,6 +115,8 @@ jobs:
           node --input-type=module -e 'import { chromium, webkit } from "playwright"; for (const engine of [chromium, webkit]) { const browser = await engine.launch({headless:true,timeout:30000}); await browser.close(); }'
       - name: Test Workout transfer in Chromium and WebKit
         run: node qa/qa-workout-transfer-browser.mjs
+      - name: Smoke test original Studio with Neon mock in Chromium and iPhone WebKit
+        run: node qa/qa-slg-studio-neon-browser.mjs
       - name: Run iPhone and desktop Coach Desk smoke tests
         run: node qa/calendar-smoke.mjs
       - name: Upload responsive QA screenshots

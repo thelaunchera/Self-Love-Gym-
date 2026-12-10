@@ -157,6 +157,12 @@ export const api = {
 
 export const coachStripe = {
   async request(action: string, payload: Record<string, unknown> = {}) {
+    if(neonLoginEnabled){
+      if(Object.keys(payload).length!==0)throw Error('Unexpected payment request parameters.');
+      if(action==='status')return {ok:true,...await (await neonOperations()).payments.status()};
+      if(action==='list')return {ok:true,...await (await neonOperations()).payments.list()};
+      throw Error('Stripe operations are read-only during the secure migration.');
+    }
     legacyOnly();
     const { data, error } = await supabase.functions.invoke('coach-owned-stripe', { body: { action, ...payload } });
     if (error) throw error;

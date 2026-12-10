@@ -8,7 +8,8 @@ assert(fn.includes('audience: expectedIssuer') && fn.includes('issuer: expectedI
 assert(fn.includes("const PRODUCTION_ISSUER = 'https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech'") && fn.includes("const STAGING_ISSUER = 'https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech'"), 'Pin both trusted issuers');
 assert(fn.includes("env('SLG_AUTH_BRIDGE_MODE') === 'production'") && fn.includes('production ? PRODUCTION_ISSUER : STAGING_ISSUER'), 'Production must be explicitly selected');
 assert(fn.includes('issuer !== expectedIssuer || !validAuthConfig') && fn.includes("env('NEON_AUTH_JWKS_URL') === expectedAuthBase + '/.well-known/jwks.json'"), 'Reject mismatched runtime issuer and JWKS');
-assert(fn.includes("if(production || env('STRIPE_APPS_OAUTH_ENABLED')!=='true')"), 'Staging Stripe OAuth must not run in production');
+assert(fn.includes("const mode=production?'live':'test'") && fn.includes("env('STRIPE_APPS_LIVE_ENABLED')!==(production?'true':'false')") && fn.includes("env('STRIPE_APPS_OAUTH_ENABLED')!=='true'"), 'OAuth mode must be server-selected and explicitly enabled');
+assert(fn.includes("stripeLiveAuthorization(env('STRIPE_APPS_LIVE_INSTALL_URL'),state,env('STRIPE_APPS_CALLBACK_URL'))"), 'LIVE must use verified production configuration');
 assert(fn.includes('maxTokenAge') && fn.includes('payload.sub'), 'JWT age and subject must be validated');
 assert(fn.includes('mapping_status') && fn.includes("!== 'verified'"), 'Unverified identity mappings must be denied');
 assert(fn.includes('emailVerified') && fn.includes('app_admins') && fn.includes('coach_subscriptions') && fn.includes('slg_billing_prices'), 'Existing Coach Desk admin and paid entitlement checks must be enforced');

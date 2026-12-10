@@ -2,8 +2,8 @@ name: SLG OAuth staging deployment
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths: ['.github/workflows/slg-oauth-staging-deploy.yml']
+    branches: [main, integration/slg-neon-stripe-reconciled-20261209]
+    paths: ['.github/workflows/slg-oauth-staging-deploy.yml', 'cloudflare/slg-api/**', 'public/self-love-gym/studio/index.html', 'public/auth-staging/jwt-verifier.js']
 permissions:
   contents: read
 concurrency:
@@ -11,13 +11,16 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration/slg-neon-stripe-reconciled-20261209'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       STAGING_DATABASE_URL: ${{ secrets.SLG_NEON_STAGING_URL }}
+      WEB_PUSH_VAPID_PUBLIC_KEY: ${{ secrets.WEB_PUSH_VAPID_PUBLIC_KEY }}
+      WEB_PUSH_VAPID_PRIVATE_KEY: ${{ secrets.WEB_PUSH_VAPID_PRIVATE_KEY }}
+      WEB_PUSH_VAPID_SUBJECT: ${{ secrets.WEB_PUSH_VAPID_SUBJECT }}
       WORKER_NAME: slg-api-oauth-staging
     steps:
       - uses: actions/checkout@v4
@@ -26,9 +29,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Refuse production or unrelated deployment sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == 'thelaunchera/Self-Love-Gym-' ]]
+          [[ "$GITHUB_REF" == 'refs/heads/main' || "$GITHUB_REF" == 'refs/heads/integration/slg-neon-stripe-reconciled-20261209' ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          test "$WORKER_NAME" = slg-api-oauth-staging
+          test -f cloudflare/slg-api/staging-entry.mjs
+          test -f cloudflare/slg-api/worker.js
+          test -f cloudflare/slg-api/free-app-preferences.mjs
       - name: Run no-send regression checks
         run: |
-          node --test cloudflare/slg-api/stripe-oauth-neon.test.mjs cloudflare/slg-api/stripe-oauth-callback.test.mjs cloudflare/slg-api/stripe-oauth-refresh.test.mjs
+          node --test cloudflare/slg-api/stripe-oauth-neon.test.mjs cloudflare/slg-api/stripe-oauth-callback.test.mjs cloudflare/slg-api/stripe-oauth-refresh.test.mjs cloudflare/slg-api/studio-web-push.test.mjs
           node qa/billing-regression.mjs
           node qa/qa-cloudflare-worker-mocked.mjs
       - name: Certify deployed staging Worker database connectivity
@@ -43,7 +57,7 @@ jobs:
           base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers"
           auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
           curl -fsS -H "$auth" "$base/scripts/$WORKER_NAME/settings" > "$RUNNER_TEMP/settings.json"
-          jq -e '.success and (.result.bindings|type=="array") and (.result.bindings|all((.name=="STAGING_DATABASE_URL" and .type=="secret_text") or (.name=="STAGING_HEALTH_KEY" and .type=="secret_text") or ((.name=="ENABLE_STAGING_SESSION" or .name=="STRIPE_APPS_OAUTH_ENABLED" or .name=="STRIPE_APPS_LIVE_ENABLED") and .type=="plain_text" and .text=="false")))' "$RUNNER_TEMP/settings.json" >/dev/null
+          jq -e '.success and (.result.bindings|type=="array") and (.result.bindings|all((.name=="STAGING_DATABASE_URL" and .type=="secret_text") or (.name=="STAGING_HEALTH_KEY" and .type=="secret_text") or ((.name=="WEB_PUSH_VAPID_PUBLIC_KEY" or .name=="WEB_PUSH_VAPID_PRIVATE_KEY" or .name=="WEB_PUSH_VAPID_SUBJECT") and .type=="secret_text") or (.type=="plain_text" and ((.name=="SLG_APP_AUTH_RUNTIME" and .text=="staging") or (.name=="NEON_AUTH_URL" and .text=="https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth") or ((.name=="NEON_JWT_ISSUER" or .name=="NEON_JWT_AUDIENCE") and .text=="https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech") or ((.name=="ENABLE_PUBLIC_APP_AUTH" or .name=="ENABLE_STUDIO_AUTH") and (.text=="false" or .text=="true")))) or ((.name=="ENABLE_STAGING_SESSION" or .name=="STRIPE_APPS_OAUTH_ENABLED" or .name=="STRIPE_APPS_LIVE_ENABLED") and .type=="plain_text" and .text=="false")))' "$RUNNER_TEMP/settings.json" >/dev/null
           curl -fsS -H "$auth" "$base/subdomain" > "$RUNNER_TEMP/subdomain.json"
           subdomain=$(jq -er '.result.subdomain|select(test("^[a-z0-9-]+$"))' "$RUNNER_TEMP/subdomain.json")
           url="https://$WORKER_NAME.$subdomain.workers.dev"
@@ -52,8 +66,29 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/metadata.json" "$RUNNER_TEMP/settings.json" "$RUNNER_TEMP/qa-db-url"' EXIT
           node --input-type=module <<'JS'
           import fs from 'node:fs';
+          import {generateKeyPairSync} from 'node:crypto';
           const bindings=['ENABLE_STAGING_SESSION','STRIPE_APPS_OAUTH_ENABLED','STRIPE_APPS_LIVE_ENABLED'].map(name=>({name,type:'plain_text',text:'false'}));
+          bindings.push(...Object.entries({SLG_APP_AUTH_RUNTIME:'staging',NEON_AUTH_URL:'https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth',NEON_JWT_ISSUER:'https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech',NEON_JWT_AUDIENCE:'https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech',ENABLE_PUBLIC_APP_AUTH:'true',ENABLE_STUDIO_AUTH:'true'}).map(([name,text])=>({name,type:'plain_text',text})));
           bindings.push({name:'STAGING_HEALTH_KEY',type:'secret_text',text:process.env.STAGING_HEALTH_KEY});
+          const vapidNames=['WEB_PUSH_VAPID_PUBLIC_KEY','WEB_PUSH_VAPID_PRIVATE_KEY','WEB_PUSH_VAPID_SUBJECT'];
+          const current=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/settings.json')).result.bindings;
+          const supplied=vapidNames.filter(name=>!!process.env[name]);
+          const inherited=vapidNames.filter(name=>current.some(b=>b.name===name&&b.type==='secret_text'));
+          if(inherited.length===3){
+            bindings.push(...vapidNames.map(name=>({name,type:'inherit'})));
+            console.log('Existing VAPID bindings preserved; runtime verification required.');
+          }else if(inherited.length===0&&supplied.length===3){
+            bindings.push(...vapidNames.map(name=>({name,type:'secret_text',text:process.env[name]})));
+            console.log('Existing repository VAPID secrets selected; runtime verification required.');
+          }else if(inherited.length>0||supplied.length>0){
+            throw Error('Incomplete VAPID configuration: refusing partial credentials or rotation.');
+          }else{
+            const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+            const pub=publicKey.export({format:'jwk'}),priv=privateKey.export({format:'jwk'});
+            const values=[Buffer.concat([Buffer.from([4]),Buffer.from(pub.x,'base64url'),Buffer.from(pub.y,'base64url')]).toString('base64url'),priv.d,'mailto:hello@thelaunchera.com'];
+            values.forEach((value,i)=>{console.log('::add-mask::'+value);bindings.push({name:vapidNames[i],type:'secret_text',text:value});});
+            console.log('Generated isolated staging VAPID pair; subsequent deployments inherit bindings.');
+          }
           const d=process.env.STAGING_DATABASE_URL;
           const existing=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/settings.json')).result.bindings.some(b=>b.name==='STAGING_DATABASE_URL'&&b.type==='secret_text');
           if(d){
@@ -77,7 +112,7 @@ jobs:
           else throw Error('No existing staging database binding or repository staging secret');
           fs.writeFileSync(process.env.RUNNER_TEMP+'/metadata.json',JSON.stringify({main_module:'worker.mjs',compatibility_date:'2026-12-08',bindings}),{mode:0o600});
           JS
-          npm install --prefix "$RUNNER_TEMP/neon-build" --no-audit --no-fund --ignore-scripts @neondatabase/serverless@1.0.2 esbuild@0.25.12
+          npm install --prefix "$RUNNER_TEMP/neon-build" --no-audit --no-fund --ignore-scripts @neondatabase/serverless@1.0.2 esbuild@0.25.12 jose@6.1.0
           # Bundle the real database QA with the same pinned driver; normalize without logging credentials.
           NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/stripe-oauth-neon-live-qa.mjs --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/neon-live-qa.mjs"
           node --input-type=module <<'JS'
@@ -88,8 +123,20 @@ jobs:
           fs.writeFileSync(process.env.RUNNER_TEMP+'/qa-db-url',b.text,{mode:0o600});
           JS
           STAGING_DATABASE_URL="$(cat "$RUNNER_TEMP/qa-db-url")" node "$RUNNER_TEMP/neon-live-qa.mjs"
+          NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/studio-admin-live-qa.mjs --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/studio-admin-live-qa.mjs"
+          STAGING_DATABASE_URL="$(cat "$RUNNER_TEMP/qa-db-url")" node "$RUNNER_TEMP/studio-admin-live-qa.mjs"
+          echo "STAGING: direct Worker handler + real Neon admin read and isolated price draft QA completed (no real JWT involved)." >> "$GITHUB_STEP_SUMMARY"
           rm -f "$RUNNER_TEMP/qa-db-url"
-          NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/staging-entry.mjs --bundle --format=esm --platform=browser --outfile="$RUNNER_TEMP/worker.mjs"
+          cp public/self-love-gym/studio/push-sw.js public/self-love-gym/studio/push-sw.txt
+          NODE_PATH="$RUNNER_TEMP/neon-build/node_modules" "$RUNNER_TEMP/neon-build/node_modules/.bin/esbuild" cloudflare/slg-api/staging-entry.mjs --bundle --format=esm --platform=browser --loader:.html=text --loader:.txt=text --outfile="$RUNNER_TEMP/worker.mjs"
+          rm -f public/self-love-gym/studio/push-sw.txt
+          echo "Staging bundle from commit $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "$RUNNER_TEMP/worker.mjs" | awk '{print "Bundled module SHA-256: " $1}' | tee -a "$GITHUB_STEP_SUMMARY"
+          for route in '/studio/session' '/studio/products' '/studio/commercial-finance' '/apps/access' '/apps/preferences' '/stripe/oauth/callback'; do
+            grep -Fq "$route" "$RUNNER_TEMP/worker.mjs" || { echo "::error::Missing reconciled route $route"; exit 1; }
+          done
+          grep -Fq 'slg_private.auth_identity_map' "$RUNNER_TEMP/worker.mjs" || { echo '::error::Reconciled ownership query absent'; exit 1; }
+          jq -e '.bindings | all(.name != "DATABASE_URL" and .name != "RESEND_API_KEY" and .name != "STRIPE_APPS_LIVE_KEY" and .name != "SLG_ASSETS")' "$RUNNER_TEMP/metadata.json" >/dev/null
           curl -fsS -X PUT -H "$auth" -F "metadata=@$RUNNER_TEMP/metadata.json;type=application/json" -F "worker.mjs=@$RUNNER_TEMP/worker.mjs;type=application/javascript+module" "$base/scripts/$WORKER_NAME" | jq -e '.success' >/dev/null
           # Wait for the new version to reach the edge before checking its routes.
           for attempt in $(seq 1 15); do
@@ -110,6 +157,48 @@ jobs:
             if [[ "$attempt" == 6 ]]; then exit 1; fi
             sleep 3
           done
+          for route in /studio/session /studio/products /studio/commercial-finance /studio/overview /studio/inquiries /studio/inquiries/update /studio/freebies /studio/notifications /studio/notifications/read /studio/editorial /studio/push /apps/access /apps/preferences; do
+            for method in OPTIONS GET POST; do
+              case "$method" in OPTIONS) expected=204;; GET) expected=405;; POST) expected=401;; esac
+              actual=$(curl -sS -o /dev/null -w '%{http_code}' -X "$method" -H 'Origin: https://gym.thelaunchera.com' "$url$route" || true)
+              echo "$route $method HTTP $actual"
+              [[ "$actual" == "$expected" ]]
+            done
+            actual=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://invalid.example' "$url$route")
+            [[ "$actual" == 403 ]]
+          done
+          # Preview is served by the EXISTING staging Worker, never GitHub Pages/main.
+          # Only certify unauthenticated HTML/JS delivery here: owner login requires a real Safari session.
+          preview_status=$(curl -sS -o "$RUNNER_TEMP/studio-preview.html" -w '%{http_code}' "$url/studio-preview/")
+          [[ "$preview_status" == 200 ]]
+          grep -Fq 'const STUDIO_NEON_PREVIEW=true;' "$RUNNER_TEMP/studio-preview.html"
+          grep -Fq 'id="page-integrations"' "$RUNNER_TEMP/studio-preview.html"
+          grep -Fq 'id="commercial-finance"' "$RUNNER_TEMP/studio-preview.html"
+          grep -Fq 'id="login-form"' "$RUNNER_TEMP/studio-preview.html"
+          grep -Fq 'id="studio-back"' "$RUNNER_TEMP/studio-preview.html"
+          push_sw_status=$(curl -sS -o "$RUNNER_TEMP/studio-push-sw.js" -w '%{http_code}' "$url/studio-preview/push-sw.js")
+          [[ "$push_sw_status" == 200 ]]
+          grep -Fq 'showNotification' "$RUNNER_TEMP/studio-push-sw.js"
+          echo "CERTIFIED: original push service worker served at isolated Studio preview scope." >> "$GITHUB_STEP_SUMMARY"
+          verifier_status=$(curl -sS -o "$RUNNER_TEMP/studio-jwt-verifier.js" -w '%{http_code}' "$url/auth-staging/jwt-verifier.js")
+          [[ "$verifier_status" == 200 ]]
+          grep -Fq 'export const checkJwtLocally=' "$RUNNER_TEMP/studio-jwt-verifier.js"
+          for guard in /studio/session /studio/inquiries /studio/notifications /studio/products /studio/commercial-finance /studio/push; do
+            actual=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Origin: $url" "$url$guard")
+            echo "Same-origin Studio preview guard: $guard HTTP $actual"
+            [[ "$actual" == 401 ]]
+          done
+          # No OTP request is made: verify the Neon staging Auth CORS contract for the isolated origin.
+          neon_auth='https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth'
+          auth_status=$(curl -sS -o /dev/null -D "$RUNNER_TEMP/studio-auth-cors.txt" -w '%{http_code}' -H "Origin: $url" "$neon_auth/get-session")
+          echo "Neon staging session CORS probe HTTP $auth_status (no cookie, no email)"
+          [[ "$auth_status" == 200 || "$auth_status" == 401 ]]
+          tr -d '\r' < "$RUNNER_TEMP/studio-auth-cors.txt" > "$RUNNER_TEMP/studio-auth-cors-normalized.txt"
+          grep -Fqi "access-control-allow-origin: $url" "$RUNNER_TEMP/studio-auth-cors-normalized.txt"
+          grep -Fqi 'access-control-allow-credentials: true' "$RUNNER_TEMP/studio-auth-cors-normalized.txt"
+          echo "CERTIFIED: Neon staging Auth permits credentialed requests from the isolated Worker preview origin." >> "$GITHUB_STEP_SUMMARY"
+          echo "CERTIFIED: isolated original Studio preview HTML and verifier delivered; unauthorized API calls rejected." >> "$GITHUB_STEP_SUMMARY"
           echo "CERTIFIED: deployed staging Worker queried Neon staging and all three OAuth/identity tables." 
           echo "CERTIFIED: deployed staging Worker queried Neon staging and all three OAuth/identity tables." >> "$GITHUB_STEP_SUMMARY"
+          printf "Verified staging Worker URL: %s\n" "$url" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "OAuth remains disabled; no Stripe requests. Disposable Neon QA fixtures cleaned up." >> "$GITHUB_STEP_SUMMARY"

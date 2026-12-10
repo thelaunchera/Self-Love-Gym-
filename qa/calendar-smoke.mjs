@@ -43,6 +43,96 @@ try {
     await reminderPage.close();
     console.log('PASS: '+route+' reminder alert, matching brand color, completion and persistence');
   }
+
+  // Serve a separately compiled Neon-enabled Coach Desk on localhost only.
+  // All external requests are intercepted; no real credentials or emails.
+  const {webkit,devices}=await import('playwright');
+  const {execFileSync}=await import('node:child_process');
+  const {mkdtempSync,rmSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {createServer}=await import('node:http');
+  const {readFile}=await import('node:fs/promises');
+  const {resolve,sep}=await import('node:path');
+  const testDir=mkdtempSync(join(tmpdir(),'slg-neon-browser-'));
+  let testServer;
+  try{
+    execFileSync('./node_modules/.bin/vite',['build','--outDir',testDir,'--emptyOutDir'],{env:{...process.env,VITE_SLG_NEON_LOGIN_ENABLED:'true'},stdio:'inherit'});
+    testServer=createServer(async(req,res)=>{
+      try{
+        const pathname=new URL(req.url,'http://localhost').pathname;
+        const file=resolve(testDir,pathname==='/'?'coach-desk.html':pathname.slice(1));
+        if(!file.startsWith(testDir+sep))throw Error('Invalid path');
+        const bytes=await readFile(file);
+        res.writeHead(200,{'Content-Type':file.endsWith('.html')?'text/html':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'application/octet-stream'});
+        res.end(bytes);
+      }catch{res.writeHead(404);res.end();}
+    });
+    await new Promise(done=>testServer.listen(0,'127.0.0.1',done));
+    const origin='http://127.0.0.1:'+testServer.address().port;
+    for(const [engine,options,label] of [[chromium,{viewport:{width:1360,height:900}},'desktop'],[webkit,devices['iPhone 13'],'iPhone WebKit']]){
+      const instance=await engine.launch({headless:true});
+      try{
+        const ctx=await instance.newContext(options);
+        let signedIn=false,otpRequests=0,workspaceUnavailable=false,adminAllowed=true,malformedSession=false;
+        const authTrace=[],pageErrors=[];
+        const owner='11111111-1111-4111-8111-111111111111',subject='22222222-2222-4222-8222-222222222222';
+        const workspace={revision:0,clients:[],sessions:[],payments:[],checkins:[],memberships:[],reminders:[],workouts:[],videoInvites:[]};
+        await ctx.route('**/*',async route=>{
+          const url=new URL(route.request().url());
+          if(url.origin===origin)return route.continue();
+          const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'content-type,authorization','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Expose-Headers':'set-auth-jwt','set-auth-jwt':'fixture.jwt.token'};
+          const reply=(body,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(body)});
+          if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
+          if(url.hostname==='ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech'){
+            const action=url.pathname.split('/').pop();authTrace.push('auth:'+action);
+            if(action==='get-session')return malformedSession?reply({unexpected:true}):signedIn?reply({user:{id:subject,email:'coach@example.invalid',name:'Fixture Coach',emailVerified:true},session:{userId:subject,expiresAt:'2099-01-01T00:00:00Z'}}):reply({error:'Unauthorized'},401);
+            if(action==='send-verification-otp'){otpRequests++;return reply({ok:true});}
+            if(action==='email-otp'){assert.equal(route.request().postDataJSON().otp,'123456');signedIn=true;return reply({ok:true});}
+            if(action==='sign-out'){signedIn=false;return reply({ok:true});}
+          }
+          if(url.hostname==='br-round-fog-beqd3h4i-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech'){
+            assert.equal(route.request().headers().authorization,'Bearer fixture.jwt.token');
+            if(!signedIn||!adminAllowed)return reply({ok:false},403);
+            authTrace.push('bridge:'+url.pathname);
+            if(url.pathname==='/')return reply({ok:true,canAccessCoachDesk:true,role:'admin',isAdmin:true});
+            if(url.pathname==='/workspace')return workspaceUnavailable?reply({ok:false},503):reply({ok:true,ownerId:owner,data:workspace});
+            if(url.pathname==='/coach-data')return reply({ok:true,ownerId:owner,data:{},items:[],preferences:{},links:[],payments:[]});
+          }
+          return route.abort();
+        });
+        let p=await ctx.newPage();p.on('pageerror',e=>pageErrors.push(e.message));
+        const open=()=>p.goto(origin+'/coach-desk.html',{waitUntil:'domcontentloaded'});
+        const visible=()=>p.locator('input[type=email]').waitFor({state:'visible'});
+        const enter=async()=>{await visible();await p.locator('input[type=email]').fill('coach@example.invalid');await p.getByRole('button',{name:/Send one-time code|Enviar código/i}).click();await p.locator('input[autocomplete=one-time-code]').fill('123456');await p.getByRole('button',{name:/Verify code|Verificar código/i}).click();};
+        const ready=async()=>{
+          try{await p.getByRole('heading',{name:/Today's overview|Resumen de hoy/i,exact:true}).waitFor({state:'visible',timeout:15000});
+            await p.locator('.topbar-private-label').filter({hasText:/Private workspace|Espacio privado/}).waitFor({state:'attached'});
+            await p.locator(label==='iPhone WebKit'?'.bottom-nav':'.sidebar').waitFor({state:'visible'});
+            assert.equal(await p.locator('input[type=email]:visible,input[autocomplete=one-time-code]:visible').count(),0,'Authenticated workspace must not display login or OTP');
+            assert.deepEqual(pageErrors,[],'No browser rendering errors');}
+          catch(e){throw Error('Coach Desk authenticated workspace absent; '+JSON.stringify({signedIn,otpRequests,authTrace:authTrace.slice(-35),alerts:await p.locator('[role=alert]').allTextContents(),pageErrors,headings:await p.locator('h1').allTextContents()}),{cause:e});}
+        };
+        await open();await enter();await ready();assert.equal(otpRequests,1);
+        malformedSession=true;await p.reload();await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).waitFor();assert.equal(otpRequests,1);assert.equal(await p.locator('input[autocomplete=one-time-code]').count(),0);
+        malformedSession=false;await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).click();await ready();
+        await p.reload();await ready();assert.equal(otpRequests,1);
+        await p.close();p=await ctx.newPage();p.on('pageerror',e=>pageErrors.push(e.message));await open();await ready();assert.equal(otpRequests,1);
+        workspaceUnavailable=true;await p.reload();await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).waitFor();
+        assert.equal(await p.locator('input[autocomplete=one-time-code]').count(),0);
+        workspaceUnavailable=false;await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).click();await ready();assert.equal(otpRequests,1);
+        adminAllowed=false;await p.reload();await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).waitFor();
+        assert.equal(await p.locator('.sidebar:visible,.bottom-nav:visible,.topbar-private-label:visible').count(),0);
+        assert.equal(await p.getByRole('heading',{name:/Today's overview|Resumen de hoy/i,exact:true}).count(),0,'Denied users must not render private overview');
+        assert.equal(otpRequests,1);
+        await p.getByRole('button',{name:/^Sign out$|^Cerrar sesión$/i}).click();assert.equal(signedIn,false);
+        adminAllowed=true;await enter();await ready();assert.equal(otpRequests,2);
+        await ctx.close();
+        console.log('PASS: Coach Desk Neon browser '+label+' restore, reopen, outage retry, authorization denial and logout OTP count (mocked provider).');
+      }finally{await instance.close();}
+    }
+  }finally{if(testServer)await new Promise(done=>testServer.close(done));rmSync(testDir,{recursive:true,force:true});}
+
   const loginPage = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const loginErrors = [];
   loginPage.on('pageerror', error => loginErrors.push(error.message));

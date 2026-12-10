@@ -94,6 +94,13 @@ export async function coachDataAction(sql,owner,action,data){
   const items=await sql`select id,event_type,recipient,subject,body,locale,status,scheduled_at,created_at,approved_at,approved_by,attempt_count,last_error,locked_at from public.coach_email_queue where coach_id=${owner}::uuid and status in ('pending','needs_review','failed','sending') order by created_at desc limit 100`;
   return ok({items});
  }
+ case 'payment-status': {
+  const rows=await sql`select stripe_account_id,livemode,connection_status,last_sync_at from public.coach_owned_stripe_connections where coach_id=${owner}::uuid limit 2`;
+  if(rows.length>1)return fail(503,'ambiguous_payment_connection');
+  const c=rows[0];
+  // Stored connection metadata is not proof of a live Stripe provider connection.
+  return ok({connected:false,configured:!!c,accountId:c?.stripe_account_id??null,livemode:c?.livemode??null,connectionStatus:c?.connection_status??'not_connected',lastSyncAt:c?.last_sync_at??null,webhookUrl:null,readOnly:true});
+ }
  case 'visit-list': {
   if(data!==undefined)return fail(400,'invalid_visit_request');
   const items=await sql`select session_id as "sessionId",client_id as "clientId",to_char(visit_date,'YYYY-MM-DD') as date,to_char(visit_time,'HH24:MI') as "startTime",status,attendance_status as "attendanceStatus",sent_at as "sentAt",responded_at as "respondedAt" from public.coach_visit_rsvps where coach_id=${owner}::uuid`;

@@ -17,6 +17,6 @@ export function createProductionCoachSession(ownerId:string){
   preferences:{get:()=>guard(()=>data.getEmailPreferences()),save:(value:Record<string,boolean|string>)=>guard(()=>data.saveEmailPreferences(value))},
   queue:{list:()=>guard(()=>data.listEmailQueue()),edit:(value:Parameters<typeof data.editEmailDraft>[0])=>guard(()=>data.editEmailDraft(value)),cancel:(id:string)=>guard(()=>data.cancelEmailDraft(id))},
   visits:{list:()=>guard(()=>data.listVisits()),mark:(sessionId:string,status:'Scheduled'|'Attended'|'NoShow')=>guard(()=>data.markVisit(sessionId,status))},
-  payments:{list:()=>guard(()=>data.listPayments())}
+  payments:{list:()=>guard(()=>data.listPayments()),status:()=>guard(()=>data.getPaymentStatus())}
  };
 }
