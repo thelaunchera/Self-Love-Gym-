@@ -136,8 +136,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Publish callback code to existing production Worker without changing settings
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/neon-coach-stripe-read' && github.repository == 'thelaunchera/Self-Love-Gym-'
+      - name: Prepare commercial candidate or publish previously authorized callback
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'fix/neon-coach-stripe-read' || github.head_ref == 'integration/slg-neon-stripe-reconciled-20261209') && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash
         run: |
           set -euo pipefail
@@ -150,6 +150,9 @@ jobs:
           trap 'rm -rf "$work"' EXIT
           curl -fsS -H "$auth" "$base/settings" > "$work/settings.json"
           jq -e '.success and ([.result.bindings[]|select(.type=="secret_text")|.name] | contains(["DATABASE_URL","RESEND_API_KEY","STRIPE_APPS_LIVE_KEY","STRIPE_APPS_TOKEN_ENCRYPTION_KEY"])) and any(.result.bindings[]; .name=="SLG_ASSETS" and .type=="r2_bucket") and all(.result.bindings[]; .name!="STAGING_DATABASE_URL")' "$work/settings.json" >/dev/null
+          if [[ "$GITHUB_HEAD_REF" == 'integration/slg-neon-stripe-reconciled-20261209' ]]; then
+            jq -e 'all(.result.bindings[]; .name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or (.type=="plain_text" and .text=="false"))' "$work/settings.json" >/dev/null
+          fi
           node qa/qa-cloudflare-worker-mocked.mjs
           node qa/billing-regression.mjs
           node --test cloudflare/slg-api/stripe-oauth-neon.test.mjs cloudflare/slg-api/stripe-oauth-refresh.test.mjs cloudflare/slg-api/stripe-oauth-callback.test.mjs
@@ -277,6 +280,11 @@ jobs:
             ($after[0].result.deployments[0] | {id,versions})' >/dev/null ||
             { echo "::error::Active Worker deployment changed concurrently; no deployment."; exit 1; }
           echo "Verified live deployment unchanged during candidate upload."
+          if [[ "$GITHUB_HEAD_REF" == 'integration/slg-neon-stripe-reconciled-20261209' ]]; then
+            echo "Commercial candidate version: $version" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Candidate only: inherited bindings verified; current production traffic unchanged; commercial webhook remains disabled." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           jq -n --arg id "$version" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deployment.json"
           deploy_status=$(curl -sS --max-time 45 -o "$work/deploy-result.json" -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deployment.json" "$base/deployments") || deploy_status=000
           if [[ "$deploy_status" != 200 ]] || ! jq -e '.success==true' "$work/deploy-result.json" >/dev/null 2>&1; then
