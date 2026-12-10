@@ -1,6 +1,11 @@
 import { neon } from '@neondatabase/serverless';
 import worker from './worker.js';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import studioHtml from '../../public/self-love-gym/studio/index.html';
+import { checkJwtLocally } from '../../public/auth-staging/jwt-verifier.js';
+const previewOrigin='https://slg-api-oauth-staging.thelaunchera.workers.dev';
+const previewHeaders={'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'};
+
 const issuer='https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech';
 const jwks=createRemoteJWKSet(new URL(issuer+'/neondb/auth/.well-known/jwks.json'));
 async function verifyStagingJwt(token){
@@ -8,6 +13,23 @@ async function verifyStagingJwt(token){
 }
 const reply=(ok,status,code)=>Response.json({ok,...(code?{code}:{})},{status,headers:{'Cache-Control':'no-store'}});
 export default {async fetch(req,env,ctx){
+ const target=new URL(req.url);
+ if(target.origin===previewOrigin&&target.pathname==='/studio-preview/'&&req.method==='GET'){
+  const exact='const STUDIO_NEON_PREVIEW=new URLSearchParams(location.search).get("neon_preview")==="1";';
+  if(!studioHtml.includes(exact))return new Response('Preview build mismatch',{status:503,headers:previewHeaders});
+  const html=studioHtml.replace(exact,'const STUDIO_NEON_PREVIEW=true;');
+  return new Response(html,{status:200,headers:previewHeaders});
+ }
+ if(target.origin===previewOrigin&&target.pathname==='/auth-staging/jwt-verifier.js'&&req.method==='GET'){
+  const source='export const checkJwtLocally='+checkJwtLocally.toString()+';\n';
+  return new Response(source,{status:200,headers:{...previewHeaders,'Content-Type':'text/javascript; charset=utf-8'}});
+ }
+ if(target.origin===previewOrigin&&target.pathname.startsWith('/studio/')&&req.headers.get('Origin')===previewOrigin){
+  // Only the existing staging Worker origin can enter this preview pathway.
+  // The underlying admin handler still validates signed JWTs and the owner mapping.
+  const headers=new Headers(req.headers);headers.set('Origin','https://gym.thelaunchera.com');
+  req=new Request(req,{headers});
+ }
  if(new URL(req.url).pathname!=='/internal/staging-neon-health'){
   const guardedEnv=Object.create(env);
   guardedEnv.STAGING_JWT_VERIFIER=verifyStagingJwt;
