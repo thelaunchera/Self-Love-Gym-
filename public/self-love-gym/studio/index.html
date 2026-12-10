@@ -1066,7 +1066,7 @@ $("login-form").addEventListener("submit",async e=>{
    $("login-otp").focus();
   }else{
    const otp=$("login-otp").value.trim();
-   if(!/^\\d{6,8}$/.test(otp))throw Error(studioLang==="es"?"Introduce un código de 6 a 8 dígitos.":"Enter a 6–8 digit code.");
+   if(!/^\d{6,8}$/.test(otp))throw Error(studioLang==="es"?"Introduce un código de 6 a 8 dígitos.":"Enter a 6–8 digit code.");
    await neonAuthRequest("/sign-in/email-otp",{email:studioNeonEmail,otp});
    await verifyNeonOwner();
   }
