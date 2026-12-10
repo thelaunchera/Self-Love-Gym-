@@ -137,60 +137,6 @@ jobs:
             sleep 3
           done
           exit 1
-      - name: Prepare isolated production Studio candidate without deploying
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-production-neon-owner-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
-          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
-          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
-          modules="https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions"
-          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
-          issuer="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech"
-          work="$(mktemp -d)"
-          trap 'rm -rf "$work"' EXIT
-          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/deployments.json"
-          jq -e '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].percentage==100' "$work/deployments.json" >/dev/null
-          active=$(jq -er '.result.deployments[0].versions[0].version_id' "$work/deployments.json")
-          [[ "$active" == "15b09614-db9b-4027-989d-239da6f2d97a" ]] || { echo "::error::Active version changed; inspect before any upload."; exit 1; }
-          curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/active.json"
-          jq -e --arg id "$active" --arg issuer "$issuer" '.success and .result.id==$id and ((.result.resources.bindings) as $b | any($b[];.name=="ENABLE_PUBLIC_APP_AUTH" and .type=="plain_text" and .text=="true") and any($b[];.name=="NEON_AUTH_URL" and .type=="plain_text" and .text==($issuer+"/neondb/auth")) and all(["NEON_JWT_ISSUER","NEON_JWT_AUDIENCE"][]; . as $n | any($b[];.name==$n and .type=="plain_text" and .text==$issuer)) and all($b[];.name!="STAGING_DATABASE_URL" and (.name!="SLG_APP_AUTH_RUNTIME" or .text=="production") and (.name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or (.type=="plain_text" and .text=="false"))))' "$work/active.json" >/dev/null
-          curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$work/settings.json"
-          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def comparable: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|comparable)==($b[0].result.bindings|comparable)' >/dev/null
-          curl -fsS --max-time 30 -H "$auth" "$modules/$active?include=modules" > "$work/code.json"
-          jq -e --arg id "$active" '.success and .result.id==$id and (.result.modules|length==1)' "$work/code.json" >/dev/null
-          jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/active.mjs"
-          git show 14d6eed69e0ec87de7e13e70d9f8f31abd054ac5:cloudflare/slg-api/worker.js > "$work/base-worker.js"
-          # Only the already reviewed Studio production guards may change.
-          python3 - "$work/base-worker.js" cloudflare/slg-api/worker.js <<'PY'
-          import pathlib,sys
-          a,b=(pathlib.Path(p).read_text() for p in sys.argv[1:])
-          old='if(production)return json({error:"Overview staging only"},503);'
-          new='if(production&&env.ENABLE_STUDIO_CORE_PRODUCTION!=="true")return json({error:"Studio core production unavailable"},503);'
-          assert a.count(old)==7
-          a=a.replace(old,new)
-          a=a.replace('if(production)return json({error:"Commercial finance staging only"},503);','if(production&&env.ENABLE_STUDIO_CORE_PRODUCTION!=="true")return json({error:"Studio finance production unavailable"},503);')
-          assert a==b, 'Unexpected non-Studio source changes'
-          PY
-          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/worker.mjs"
-          curl -fsS --max-time 30 -H "$auth" "$modules/4e63a483-4054-42d1-850a-3e8bca871d08?include=modules" > "$work/certified.json"
-          jq -er '.result.modules[0].content_base64' "$work/certified.json" | base64 -d > "$work/certified.mjs"
-          cmp -s "$work/active.mjs" "$work/certified.mjs" || { echo "::error::Active code changed."; exit 1; }
-          jq -n --slurpfile s "$work/settings.json" '{main_module:"worker.mjs",bindings:(($s[0].result.bindings|map(select(.name!="ENABLE_STUDIO_AUTH" and .name!="ENABLE_STUDIO_CORE_PRODUCTION")|{name,type:"inherit"}))+[{name:"ENABLE_STUDIO_AUTH",type:"plain_text",text:"true"},{name:"ENABLE_STUDIO_CORE_PRODUCTION",type:"plain_text",text:"true"}])} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/metadata.json"
-          curl -fsS --max-time 60 -X POST -H "$auth" -F "metadata=@$work/metadata.json;type=application/json" -F "worker.mjs=@$work/worker.mjs;type=application/javascript+module" "$base/versions?bindings_inherit=strict" > "$work/upload.json"
-          candidate=$(jq -er 'select(.success==true)|.result.id' "$work/upload.json")
-          [[ "$candidate" =~ ^[a-f0-9-]{36}$ ]]
-          curl -fsS --max-time 30 -H "$auth" "$base/versions/$candidate" > "$work/candidate.json"
-          jq -e --arg id "$candidate" '.success and .result.id==$id and ((.result.resources.bindings) as $b | all(["ENABLE_STUDIO_AUTH","ENABLE_STUDIO_CORE_PRODUCTION"][]; . as $n | any($b[];.name==$n and .type=="plain_text" and .text=="true")))' "$work/candidate.json" >/dev/null
-          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/candidate.json" 'def unaffected: map(select(.name!="ENABLE_STUDIO_AUTH" and .name!="ENABLE_STUDIO_CORE_PRODUCTION")|if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|unaffected)==($b[0].result.resources.bindings|unaffected)' >/dev/null
-          curl -fsS --max-time 30 -H "$auth" "$modules/$candidate?include=modules" > "$work/candidate-code.json"
-          jq -er '.result.modules[0].content_base64' "$work/candidate-code.json" | base64 -d > "$work/candidate.mjs"
-          cmp -s "$work/worker.mjs" "$work/candidate.mjs"
-          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
-          jq -n -e --slurpfile a "$work/deployments.json" --slurpfile b "$work/after.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
-          echo "Studio candidate: $candidate; active deployment unchanged." | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Reuse verified existing Stripe LIVE credential in slg-api only
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/neon-coach-stripe-read' && github.repository == 'thelaunchera/Self-Love-Gym-'
         env:
@@ -276,6 +222,60 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Prepare isolated production Studio candidate without deploying
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-production-neon-owner-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          modules="https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          issuer="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/deployments.json"
+          jq -e '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].percentage==100' "$work/deployments.json" >/dev/null
+          active=$(jq -er '.result.deployments[0].versions[0].version_id' "$work/deployments.json")
+          [[ "$active" == "15b09614-db9b-4027-989d-239da6f2d97a" ]] || { echo "::error::Active version changed; inspect before any upload."; exit 1; }
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/active.json"
+          jq -e --arg id "$active" --arg issuer "$issuer" '.success and .result.id==$id and ((.result.resources.bindings) as $b | any($b[];.name=="ENABLE_PUBLIC_APP_AUTH" and .type=="plain_text" and .text=="true") and any($b[];.name=="NEON_AUTH_URL" and .type=="plain_text" and .text==($issuer+"/neondb/auth")) and all(["NEON_JWT_ISSUER","NEON_JWT_AUDIENCE"][]; . as $n | any($b[];.name==$n and .type=="plain_text" and .text==$issuer)) and all($b[];.name!="STAGING_DATABASE_URL" and (.name!="SLG_APP_AUTH_RUNTIME" or .text=="production") and (.name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or (.type=="plain_text" and .text=="false"))))' "$work/active.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$work/settings.json"
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def comparable: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|comparable)==($b[0].result.bindings|comparable)' >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$modules/$active?include=modules" > "$work/code.json"
+          jq -e --arg id "$active" '.success and .result.id==$id and (.result.modules|length==1)' "$work/code.json" >/dev/null
+          jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/active.mjs"
+          git show 14d6eed69e0ec87de7e13e70d9f8f31abd054ac5:cloudflare/slg-api/worker.js > "$work/base-worker.js"
+          # Only the already reviewed Studio production guards may change.
+          python3 - "$work/base-worker.js" cloudflare/slg-api/worker.js <<'PY'
+          import pathlib,sys
+          a,b=(pathlib.Path(p).read_text() for p in sys.argv[1:])
+          old='if(production)return json({error:"Overview staging only"},503);'
+          new='if(production&&env.ENABLE_STUDIO_CORE_PRODUCTION!=="true")return json({error:"Studio core production unavailable"},503);'
+          assert a.count(old)==7
+          a=a.replace(old,new)
+          a=a.replace('if(production)return json({error:"Commercial finance staging only"},503);','if(production&&env.ENABLE_STUDIO_CORE_PRODUCTION!=="true")return json({error:"Studio finance production unavailable"},503);')
+          assert a==b, 'Unexpected non-Studio source changes'
+          PY
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/worker.mjs"
+          curl -fsS --max-time 30 -H "$auth" "$modules/4e63a483-4054-42d1-850a-3e8bca871d08?include=modules" > "$work/certified.json"
+          jq -er '.result.modules[0].content_base64' "$work/certified.json" | base64 -d > "$work/certified.mjs"
+          cmp -s "$work/active.mjs" "$work/certified.mjs" || { echo "::error::Active code changed."; exit 1; }
+          jq -n --slurpfile s "$work/settings.json" '{main_module:"worker.mjs",bindings:(($s[0].result.bindings|map(select(.name!="ENABLE_STUDIO_AUTH" and .name!="ENABLE_STUDIO_CORE_PRODUCTION")|{name,type:"inherit"}))+[{name:"ENABLE_STUDIO_AUTH",type:"plain_text",text:"true"},{name:"ENABLE_STUDIO_CORE_PRODUCTION",type:"plain_text",text:"true"}])} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/metadata.json"
+          curl -fsS --max-time 60 -X POST -H "$auth" -F "metadata=@$work/metadata.json;type=application/json" -F "worker.mjs=@$work/worker.mjs;type=application/javascript+module" "$base/versions?bindings_inherit=strict" > "$work/upload.json"
+          candidate=$(jq -er 'select(.success==true)|.result.id' "$work/upload.json")
+          [[ "$candidate" =~ ^[a-f0-9-]{36}$ ]]
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$candidate" > "$work/candidate.json"
+          jq -e --arg id "$candidate" '.success and .result.id==$id and ((.result.resources.bindings) as $b | all(["ENABLE_STUDIO_AUTH","ENABLE_STUDIO_CORE_PRODUCTION"][]; . as $n | any($b[];.name==$n and .type=="plain_text" and .text=="true")))' "$work/candidate.json" >/dev/null
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/candidate.json" 'def unaffected: map(select(.name!="ENABLE_STUDIO_AUTH" and .name!="ENABLE_STUDIO_CORE_PRODUCTION")|if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|unaffected)==($b[0].result.resources.bindings|unaffected)' >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$modules/$candidate?include=modules" > "$work/candidate-code.json"
+          jq -er '.result.modules[0].content_base64' "$work/candidate-code.json" | base64 -d > "$work/candidate.mjs"
+          cmp -s "$work/worker.mjs" "$work/candidate.mjs"
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
+          jq -n -e --slurpfile a "$work/deployments.json" --slurpfile b "$work/after.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+          echo "Studio candidate: $candidate; active deployment unchanged." | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Certify existing signature validator without redeploying
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/slg-neon-stripe-reconciled-20261209' && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash
