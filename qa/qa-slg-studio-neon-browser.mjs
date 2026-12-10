@@ -15,7 +15,7 @@ const server=createServer(async(req,res)=>{
    res.end('export async function checkJwtLocally(){ return {audience:"mock",expires:"2099-01-01T00:00:00.000Z"}; }');
    return;
   }
-  const filepath=resolve(root,url.pathname.replace(/^\\/+/,''),url.pathname.endsWith('/')?'index.html':'');
+  const filepath=resolve(root,url.pathname.startsWith('/')?url.pathname.slice(1):url.pathname,url.pathname.endsWith('/')?'index.html':'');
   if(!filepath.startsWith(root+sep))throw Error('File outside public');
   const bytes=await readFile(filepath);
   const type=filepath.endsWith('.html')?'text/html':filepath.endsWith('.js')?'text/javascript':filepath.endsWith('.css')?'text/css':'application/octet-stream';
