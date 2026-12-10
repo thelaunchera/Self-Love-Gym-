@@ -3,6 +3,20 @@
 BEGIN;
 CREATE TABLE IF NOT EXISTS slg_private.commercial_payment_attribution(payment_intent_id text PRIMARY KEY,stripe_subscription_id text NOT NULL REFERENCES public.coach_subscriptions(stripe_subscription_id),stripe_customer_id text NOT NULL,current_period_end timestamptz NOT NULL);
 REVOKE ALL ON slg_private.commercial_payment_attribution FROM PUBLIC;
+CREATE TABLE IF NOT EXISTS slg_private.commercial_refunds (
+ stripe_charge_id text PRIMARY KEY,
+ payment_intent_id text NOT NULL,
+ stripe_customer_id text NOT NULL,
+ amount_original bigint NOT NULL CHECK(amount_original>0),
+ amount_refunded bigint NOT NULL CHECK(amount_refunded>0 AND amount_refunded<=amount_original),
+ currency text NOT NULL CHECK(currency ~ '^[a-z]{3}$'),
+ stripe_subscription_id text REFERENCES public.coach_subscriptions(stripe_subscription_id),
+ current_period_end timestamptz,
+ last_event_created bigint NOT NULL,
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ CHECK((stripe_subscription_id IS NULL)=(current_period_end IS NULL))
+);
+REVOKE ALL ON slg_private.commercial_refunds FROM PUBLIC;
 CREATE OR REPLACE FUNCTION slg_private.apply_commercial_stripe_event(ev jsonb)
 RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
 DECLARE
@@ -16,6 +30,7 @@ DECLARE
  claimed text;
  uid uuid; identity_count integer; current_sub public.coach_subscriptions%ROWTYPE;
  payment_id text; refund_sub text; refund_period timestamptz;
+ charge_id text; refund_amount bigint; original_amount bigint; refund_currency text; ledger slg_private.commercial_refunds%ROWTYPE;
  app constant text := 'self-love-gym-coach-desk';
 BEGIN
  IF ev->>'livemode' IS DISTINCT FROM 'true' OR ev ? 'account' OR ev ? 'context' THEN RETURN 'ignored'; END IF;
@@ -41,11 +56,21 @@ BEGIN
   IF sid IS NULL THEN RETURN 'ignored'; END IF;
   st:=CASE WHEN typ='invoice.paid' THEN 'active' ELSE 'past_due' END;
  ELSIF typ='charge.refunded' THEN
-  IF o->>'refunded' IS DISTINCT FROM 'true' THEN RETURN 'ignored'; END IF;
-  payment_id:=o->>'payment_intent'; cid:=o->>'customer';
-  IF payment_id IS NULL THEN RETURN 'ignored'; END IF;
+  payment_id:=o->>'payment_intent'; cid:=o->>'customer'; charge_id:=o->>'id';
+  IF payment_id IS NULL OR cid IS NULL THEN RETURN 'ignored'; END IF;
+  IF payment_id !~ '^pi_[A-Za-z0-9]+$' OR cid !~ '^cus_[A-Za-z0-9]+$' OR charge_id IS NULL OR charge_id !~ '^ch_[A-Za-z0-9]+$' THEN RAISE EXCEPTION 'Invalid refund identity'; END IF;
+  original_amount:=(o->>'amount')::bigint; refund_amount:=(o->>'amount_refunded')::bigint; refund_currency:=o->>'currency';
+  IF original_amount IS NULL OR refund_amount IS NULL OR original_amount<=0 OR refund_amount<=0 OR refund_amount>original_amount OR refund_currency IS NULL OR refund_currency !~ '^[a-z]{3}$' THEN RAISE EXCEPTION 'Invalid refund amounts'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(charge_id,1));
+  SELECT * INTO ledger FROM slg_private.commercial_refunds WHERE stripe_charge_id=charge_id FOR UPDATE;
+  IF ledger.stripe_charge_id IS NOT NULL AND (ledger.payment_intent_id<>payment_id OR ledger.stripe_customer_id<>cid OR ledger.amount_original<>original_amount OR ledger.currency<>refund_currency) THEN RAISE EXCEPTION 'Refund identity mismatch'; END IF;
   SELECT stripe_subscription_id,current_period_end INTO refund_sub,refund_period FROM slg_private.commercial_payment_attribution WHERE payment_intent_id=payment_id AND stripe_customer_id=cid;
-  IF refund_sub IS NULL THEN RAISE EXCEPTION 'Refund attribution unavailable'; END IF;
+  INSERT INTO slg_private.commercial_refunds(stripe_charge_id,payment_intent_id,stripe_customer_id,amount_original,amount_refunded,currency,stripe_subscription_id,current_period_end,last_event_created)
+  VALUES(charge_id,payment_id,cid,original_amount,refund_amount,refund_currency,refund_sub,refund_period,ts)
+  ON CONFLICT(stripe_charge_id) DO UPDATE SET amount_refunded=greatest(commercial_refunds.amount_refunded,excluded.amount_refunded),stripe_subscription_id=coalesce(commercial_refunds.stripe_subscription_id,excluded.stripe_subscription_id),current_period_end=coalesce(commercial_refunds.current_period_end,excluded.current_period_end),last_event_created=greatest(commercial_refunds.last_event_created,excluded.last_event_created),updated_at=now();
+  -- Financial snapshots are cumulative by charge, not additive event amounts.
+  -- Unknown attribution remains private and unclassified; never revoke access.
+  IF refund_sub IS NULL OR refund_currency<>'usd' OR refund_amount<original_amount OR o->>'refunded' IS DISTINCT FROM 'true' THEN RETURN 'ignored'; END IF;
   sid:=refund_sub; st:='past_due';
  ELSE
   RETURN 'ignored';
@@ -79,8 +104,8 @@ BEGIN
   ON CONFLICT(stripe_subscription_id) DO UPDATE SET price_id=excluded.price_id,status=excluded.status,current_period_end=coalesce(excluded.current_period_end,coach_subscriptions.current_period_end),last_stripe_event_created=excluded.last_stripe_event_created,updated_at=now();
  END IF;
  SELECT * INTO current_sub FROM public.coach_subscriptions WHERE stripe_subscription_id=sid;
- IF typ IN ('invoice.paid','checkout.session.completed','checkout.session.async_payment_succeeded') AND o->>'payment_intent' ~ '^pi_[A-Za-z0-9]+$' AND current_sub.current_period_end IS NOT NULL THEN
-  INSERT INTO slg_private.commercial_payment_attribution(payment_intent_id,stripe_subscription_id,stripe_customer_id,current_period_end) VALUES(o->>'payment_intent',sid,cid,current_sub.current_period_end) ON CONFLICT(payment_intent_id) DO NOTHING;
+ IF typ='invoice.paid' AND o->>'payment_intent' ~ '^pi_[A-Za-z0-9]+$' AND ending IS NOT NULL THEN
+  INSERT INTO slg_private.commercial_payment_attribution(payment_intent_id,stripe_subscription_id,stripe_customer_id,current_period_end) VALUES(o->>'payment_intent',sid,cid,ending) ON CONFLICT(payment_intent_id) DO NOTHING;
  END IF;
  SELECT count(*), (array_agg(m.legacy_user_id))[1] INTO identity_count,uid FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id WHERE m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=current_sub.email AND lower(btrim(u.email))=current_sub.email;
  IF identity_count=1 THEN
