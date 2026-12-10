@@ -19,6 +19,7 @@ for (const [label, pattern] of [
 
 const neonStudioAssertions=[
  ["isolated Neon preview flag", /const STUDIO_NEON_PREVIEW=new URLSearchParams\(location\.search\)\.get\("neon_preview"\)==="1"/],
+ ["do not initialize Supabase in Neon staging", /const client=STUDIO_NEON_PREVIEW\?null:createClient\(URL,KEY,/],
  ["original Studio enabled after authorized Neon owner", /activeUser=\{id:String\(authorized\.ownerId\),email:session\.user\.email\|\|""\};ownerReady=true/],
  ["original Studio navigation restored", /studioTrail=\[\];setPage\(recoverStudioPage\(\),true\);await refresh\(\);return true;/],
  ["Neon JWT locally verified", /await checkJwtLocally\(jwt,data\.user\.id,STUDIO_NEON_AUTH\)/],
