@@ -357,7 +357,11 @@ jobs:
             jq -e '.success and .result.subdomain.previews_enabled==true and (.result.subdomain.preview_url_suffix|type=="string")' "$work/worker-info.json" >/dev/null
             echo "Preview URLs enabled; production workers.dev route unchanged."
             suffix=$(jq -r '.result.subdomain.preview_url_suffix' "$work/worker-info.json")
-            [[ "$suffix" == 'slg-api.thelaunchera.workers.dev' ]] || { echo "::error::Unexpected preview suffix"; exit 1; }
+            # Normalize only documented hostname formatting; never accept arbitrary destinations.
+            suffix="${suffix%.}"
+            suffix="${suffix#-}"
+            [[ "$suffix" == 'slg-api.thelaunchera.workers.dev' ]] || { echo "::error::Unexpected preview suffix: $(printf '%s' "$suffix" | tr -cd 'a-zA-Z0-9.-' | cut -c1-120)"; exit 1; }
+            echo "Verified preview hostname suffix: $suffix"
             jq -e 'all(.result.bindings[]; .name!="SLG_COMMERCIAL_READINESS_KEY")' "$work/settings.json" >/dev/null
             # Secret exists only in an inactive diagnostic version. Limit lifetime
             # by an additional expiry binding checked server-side.
