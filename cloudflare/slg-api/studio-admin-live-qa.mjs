@@ -50,6 +50,26 @@ for(const id of ['self-love-gym-free','better-eating','self-love-gym-coach-desk'
  assert.equal(result.status,200,'Read product '+id);
  assert.equal(result.data.product?.id,id);
 }
+const unauthenticatedPush=await call('/studio/push',{action:'status'},false);
+assert.equal(unauthenticatedPush.status,401,'Push status requires signed admin JWT');
+const foreignPush=await call('/studio/push',{action:'status'},true,'https://evil.example');
+assert.equal(foreignPush.status,403,'Push status rejects foreign origins');
+const pushStatus=await call('/studio/push',{action:'status'});
+assert.equal(pushStatus.status,200,'Authorized Studio push status');
+assert.equal(pushStatus.data.ok,true);
+assert.equal(pushStatus.data.ready,false,'Push dispatch remains disabled');
+assert.equal(pushStatus.data.vapid?.configured,false);
+assert.equal(pushStatus.data.publicKey,null);
+assert(Number.isInteger(pushStatus.data.registeredDevices));
+const pushTest=await call('/studio/push',{action:'test_push'});
+assert.equal(pushTest.status,503,'Real push tests are not dispatched from staging');
+assert.equal(pushTest.data.code,'dispatch_not_enabled');
+const badPush=await call('/studio/push',{action:'subscribe',subscription:{endpoint:'https://evil.example',keys:{p256dh:'bad',auth:'bad'}}});
+assert.equal(badPush.status,400,'Invalid push endpoints cannot be stored');
+const badDelete=await call('/studio/push',{action:'unsubscribe',device_id:'bad'});
+assert.equal(badDelete.status,400,'Invalid device IDs cannot delete subscriptions');
+console.log('STAGING WORKER: push status/admin gate, invalid registration, origin guards, and disabled delivery verified without sends.');
+
 const invalid=await call('/studio/products',{action:'save_draft',productId:'better-eating',priceCents:-1,accessMode:'paid'});
 assert.equal(invalid.status,400,'Invalid prices rejected before writes');
 
