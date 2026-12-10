@@ -222,6 +222,88 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Diagnose authenticated Studio runtime in an inactive private version
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-live-session-diagnostic-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          modules="https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active.json"
+          active=$(jq -er '.result.deployments[0].versions[0].version_id' "$work/active.json")
+          [[ "$active" == "a7c326dc-d333-4610-a8b7-45d53fe001b9" ]] || { echo "::error::Active version changed; inspect coordination."; exit 1; }
+          jq -e '.result.deployments[0].versions|length==1 and .[0].percentage==100' "$work/active.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/version.json"
+          curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$work/settings.json"
+          jq -n -e --slurpfile a "$work/version.json" --slurpfile b "$work/settings.json" 'def comparable: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|comparable)==($b[0].result.bindings|comparable)' >/dev/null
+          jq -e '.result.resources.bindings|all(.name!="STUDIO_DIAGNOSTIC_KEY" and .name!="STUDIO_DIAGNOSTIC_EXPIRY" and .name!="STAGING_DATABASE_URL")' "$work/version.json" >/dev/null
+          curl -fsS --max-time 25 -H "$auth" "https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api" > "$work/info.json"
+          suffix=$(jq -er 'select(.success and .result.subdomain.previews_enabled==true)|.result.subdomain.preview_url_suffix' "$work/info.json")
+          suffix="${suffix%.}"
+          suffix="${suffix#-}"
+          [[ "$suffix" == 'slg-api.thelaunchera.workers.dev' ]]
+          export probe_key="$(openssl rand -hex 32)"
+          echo "::add-mask::$probe_key"
+          export probe_expiry=$(($(date +%s)+600))
+          jq -n --slurpfile s "$work/settings.json" '{main_module:"worker.mjs",bindings:(($s[0].result.bindings|map({name,type:"inherit"}))+[{name:"STUDIO_DIAGNOSTIC_KEY",type:"secret_text",text:env.probe_key},{name:"STUDIO_DIAGNOSTIC_EXPIRY",type:"plain_text",text:env.probe_expiry}])} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/metadata.json"
+          # This is an isolated diagnostic module; it is NEVER deployed. No app or payment handlers.
+          cat > "$work/worker.mjs" <<'JS'
+          export default {async fetch(req,env){
+           if(new URL(req.url).pathname!=="/internal/studio-readiness"||req.method!=="POST"||!env.STUDIO_DIAGNOSTIC_KEY||env.STUDIO_DIAGNOSTIC_KEY.length!==64||req.headers.get("Authorization")!=="Bearer "+env.STUDIO_DIAGNOSTIC_KEY||Number(env.STUDIO_DIAGNOSTIC_EXPIRY)<=Date.now()/1000)return new Response(null,{status:404});
+           const out={};const response=()=>Response.json(out,{headers:{"Cache-Control":"no-store"}});
+           try{
+            const base=new URL(env.NEON_AUTH_URL);
+            out.config=env.ENABLE_STUDIO_AUTH==="true"&&env.ENABLE_STUDIO_CORE_PRODUCTION==="true"&&env.NEON_JWT_ISSUER===base.origin&&env.NEON_JWT_AUDIENCE===base.origin&&base.origin==="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech"&&!env.STAGING_DATABASE_URL;
+            if(!out.config)return response();
+            try{
+             const r=await fetch(base.href.replace(/\/$/,"")+"/.well-known/jwks.json",{redirect:"error",signal:AbortSignal.timeout(5000)});
+             out.jwksHttp=r.status;
+             if(r.ok){const d=await r.json();const keys=Array.isArray(d.keys)?d.keys.filter(k=>k.kty==="OKP"&&k.crv==="Ed25519"&&(!k.alg||k.alg==="EdDSA"||k.alg==="Ed25519")&&(!k.use||k.use==="sig")):[];out.jwksKeys=keys.length;out.jwksImport=keys.length>0&&!!await crypto.subtle.importKey("jwk",keys[0],{name:"Ed25519"},false,["verify"]);}
+            }catch(e){out.jwksError=e.name;}
+            const db=new URL(env.DATABASE_URL);out.dbHost=db.hostname.replace("-pooler.",".")==="ep-soft-rice-beei6dq0.c-9.us-east-2.aws.neon.tech"&&db.pathname==="/neondb"&&!!db.username&&!!db.password;
+            if(!out.dbHost)return response();
+            async function sql(query,params=[]){
+             const r=await fetch("https://"+db.hostname.replace("-pooler.",".")+"/sql",{method:"POST",headers:{"Content-Type":"application/json","Neon-Connection-String":env.DATABASE_URL,"Neon-Raw-Text-Output":"false","Neon-Array-Mode":"false"},body:JSON.stringify({query,params})});
+             const d=await r.json().catch(()=>null);return {status:r.status,rows:r.ok?d?.rows:undefined,code:/^[0-9A-Z]{5}$/.test(d?.code||"")?d.code:undefined};
+            }
+            const check=await sql("SELECT current_user AS role, (SELECT count(*)::int FROM public.app_admins) AS admins");
+            out.dbHttp=check.status;out.dbCode=check.code;out.dbRows=Array.isArray(check.rows);out.roleClass=["neondb_owner","cloud_admin","neon_service","neon_auth"].includes(check.rows?.[0]?.role)?check.rows[0].role:"other";out.adminCount=Number(check.rows?.[0]?.admins??-1);
+            const identity=await sql('SELECT u.id FROM neon_auth."user" u JOIN slg_private.auth_identity_map m ON m.neon_auth_user_id=u.id JOIN public.app_admins a ON a.user_id=m.legacy_user_id WHERE u."emailVerified"=true AND m.mapping_status=\'verified\'');
+            out.identityHttp=identity.status;out.identityCode=identity.code;out.identityRows=identity.rows?.length??-1;
+            if(identity.rows?.length===1){
+             const id=identity.rows[0].id;out.identityUuid=typeof id==="string"&&/^[a-f0-9-]{36}$/i.test(id);
+             const verified=await sql('SELECT id FROM neon_auth."user" WHERE id=$1::uuid AND "emailVerified"=true',[id]);
+             out.verifiedHttp=verified.status;out.verifiedCode=verified.code;out.verifiedIdentity=verified.rows?.length===1&&verified.rows[0].id===id;
+             const admin=await sql('SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status=\'verified\' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))',[id]);
+             out.adminHttp=admin.status;out.adminCode=admin.code;out.ownerMatch=admin.rows?.length===1&&typeof admin.rows[0].ownerId==="string";
+            }
+           }catch(e){out.runtimeError=e.name;}
+           return response();
+          }};
+          JS
+          curl -fsS --max-time 60 -X POST -H "$auth" -F "metadata=@$work/metadata.json;type=application/json" -F "worker.mjs=@$work/worker.mjs;type=application/javascript+module" "$base/versions?bindings_inherit=strict" > "$work/upload.json"
+          probe=$(jq -er 'select(.success==true)|.result.id' "$work/upload.json")
+          [[ "$probe" =~ ^[a-f0-9-]{36}$ ]]
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$probe" > "$work/probe.json"
+          jq -n -e --slurpfile a "$work/version.json" --slurpfile b "$work/probe.json" 'def comparable: map(select(.name!="STUDIO_DIAGNOSTIC_KEY" and .name!="STUDIO_DIAGNOSTIC_EXPIRY")|if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|comparable)==($b[0].result.resources.bindings|comparable)' >/dev/null
+          probe_url="https://${probe:0:8}-$suffix/internal/studio-readiness"
+          for attempt in 1 2 3 4 5; do
+            status=$(curl -sS --max-time 30 -o "$work/output.json" -w '%{http_code}' -X POST "$probe_url" -H "Authorization: Bearer $probe_key")
+            if [[ "$status" == 200 ]]; then break; fi
+            sleep 3
+          done
+          unset probe_key
+          [[ "$status" == 200 ]] || { echo "::error::Private preview HTTP $status"; exit 1; }
+          jq -c '{config,jwksHttp,jwksKeys,jwksImport,jwksError,dbHost,dbHttp,dbCode,dbRows,roleClass,adminCount,identityHttp,identityCode,identityRows,identityUuid,verifiedHttp,verifiedCode,verifiedIdentity,adminHttp,adminCode,ownerMatch,runtimeError}' "$work/output.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/after.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+          echo "Read-only Studio diagnostics completed; production deployment unchanged."
       - name: Deploy previously verified Studio candidate only
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-production-neon-owner-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash
