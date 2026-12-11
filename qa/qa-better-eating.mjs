@@ -12,6 +12,15 @@ requireText(app,"<title>Better Eating | Free Meal Prep Planner</title>","Better 
 requireText(app,'rel="canonical" href="https://gym.thelaunchera.com/eating/"',"canonical URL");
 for(const feature of ["Meal planner","Recipe corner","Shopping list","Weekly reset"])requireText(app,feature,"app feature");
 requireText(app,'const storageKey="better-eating-planner-v1";',"local plan storage");
+if(/slgInteriorBack|class="slg-interior-back"/.test(app))throw new Error("Better Eating must not expose an external website Back control.");
+const home=app.slice(app.indexOf('id="view-home"'),app.indexOf('id="view-planner"'));
+if(/id="home-install"|id="install-help"|id="install-options"/.test(home))throw new Error("Installation controls must not occupy the home screen.");
+requireText(app,'<details id="install-options" class="install-options" hidden>',"collapsed optional install section");
+const footer=app.slice(app.indexOf('<footer class="footer">'),app.indexOf('</footer>'));
+for(const id of ["install-options","install-summary","home-install","install-help"])requireText(footer,'id="'+id+'"',"footer-only installation control");
+requireText(app,'$("install-options").hidden=window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true',"hide install options in installed app");
+requireText(app,'$("install-summary").textContent=es?"Instalar Better Eating":"Install Better Eating"',"bilingual installation label");
+requireText(app,'$("home-refresh").onclick=()=>{save();location.reload()}',"preserve refresh and saved meals");
 requireText(app,'localStorage.setItem(storageKey,JSON.stringify(state))',"local-only plan persistence");
 if(app.includes("session.user.id"))throw new Error("Better Eating plans must remain local to this device, not be tied to an account.");
 requireText(app,'data-app-id="better-eating"',"Better Eating shared auth gate");
