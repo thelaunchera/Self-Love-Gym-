@@ -1,10 +1,11 @@
-name: SLG native workout ledger isolation source QA
+name: SLG native workout ledger isolation QA
 on:
   pull_request:
     branches: [main]
     paths:
       - 'docs/migration-history/slg_native_workout_ledger_isolation.pending.sql'
       - 'qa/qa-workout-ledger-isolation-source.mjs'
+      - 'qa/fixtures/workout-ledger-isolation-*.sql'
       - '.github/workflows/slg-workout-ledger-isolation.yml'
 permissions:
   contents: read
@@ -21,3 +22,37 @@ jobs:
           node-version: 22
       - run: node qa/qa-workout-ledger-isolation-source.mjs
       - run: echo "Source-only guard checks; no production SQL or sends. Runtime database validation remains required." >> "$GITHUB_STEP_SUMMARY"
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local-synthetic-qa-only
+          POSTGRES_DB: slg_workout_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGDATABASE: slg_workout_qa
+      PGUSER: postgres
+      PGPASSWORD: local-synthetic-qa-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply exact legacy fixture, guarded migration and runtime assertions
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f qa/fixtures/workout-ledger-isolation-before.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/migration-history/slg_native_workout_ledger_isolation.pending.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/fixtures/workout-ledger-isolation-after.sql
+      - run: echo "Disposable PostgreSQL only; no production writes or emails." >> "$GITHUB_STEP_SUMMARY"
