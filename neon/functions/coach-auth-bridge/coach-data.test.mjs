@@ -93,3 +93,44 @@ for(const [fixture,options,expected] of [[listFixture,{},false],[listFixture,ena
  assert.equal(status,200);assert.equal(result.items[0].approval_available,expected);
 }
 console.log('Server-only per-draft approval availability passed');
+
+const workout={id:'workout-qa',target:'group'};
+const activeClient={id:'active-qa',email:'ACTIVE@example.invalid',status:'Active'};
+const pausedClient={id:'paused-qa',email:'paused@example.invalid',status:' Paused '};
+const snapshot={workouts:[workout],clients:[activeClient,pausedClient]};
+const request={workoutId:'workout-qa'};
+for(const invalid of [{...request,coach_id:B},{...request,recipients:['other@example.invalid']},{workoutId:''},{workoutId:' x '}]){
+ calls.length=0;
+ assert.equal((await coachDataAction(sql,A,'workout-delivery-status',invalid))[0],400);
+ assert.equal(calls.length,0);
+}
+for(const owner of [A,B]){
+ for(const receiptStatus of ['sent','pending','failed','unknown']){
+  const queries=[];
+  const fixture=async(strings,...args)=>{queries.push({query:strings.join('?'),args});return queries.length===1?[{workspace:snapshot}]:[{receipt:{status:receiptStatus,private:'never_return'}}];};
+  const [code,result]=await coachDataAction(fixture,owner,'workout-delivery-status',request);
+  assert.equal(code,200);
+  assert.deepEqual(result,{ok:true,status:receiptStatus});
+  assert.deepEqual(queries[0].args,[owner]);
+  assert.deepEqual(queries[1].args,[owner,request.workoutId,JSON.stringify(['active@example.invalid'])]);
+  assert.match(queries[0].query,/where user_id=\?::uuid/);
+  assert.match(queries[1].query,/slg_coach_workout_delivery_status\(\?::uuid,\?,/);
+  for(const q of queries)assert.match(q.query,/^select /i);
+ }
+}
+for(const [workspace,expectedCode,expectedStatus] of [
+ [{...snapshot,workouts:[]},404,undefined],
+ [{...snapshot,workouts:[workout,workout]},409,undefined],
+ [{...snapshot,clients:[pausedClient]},200,'unknown'],
+ [{...snapshot,clients:[activeClient,activeClient]},200,'unknown'],
+ [{...snapshot,workouts:[{...workout,target:'missing'}]},200,'unknown']
+]){
+ let n=0;
+ const [code,result]=await coachDataAction(async()=>{n++;return [{workspace}];},A,'workout-delivery-status',request);
+ assert.equal(code,expectedCode);
+ assert.equal(result.status,expectedStatus);
+ assert.equal(n,1);
+}
+let receiptQueries=0;
+assert.equal((await coachDataAction(async()=>++receiptQueries===1?[{workspace:snapshot}]:[{receipt:{status:'bogus'}}],A,'workout-delivery-status',request))[0],503);
+console.log('Workout receipt read: owner scope, historical status, paused clients, ambiguous IDs and no-send contract passed');
