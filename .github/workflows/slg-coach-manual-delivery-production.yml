@@ -1,0 +1,189 @@
+name: SLG Coach Desk manual-approved delivery production
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/slg-coach-manual-delivery-production.yml'
+permissions:
+  contents: read
+concurrency:
+  group: slg-cloudflare-preflight
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'thelaunchera/Self-Love-Gym-' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/slg-coach-manual-delivery-production-20261211'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Activate certified manually approved delivery without mailbox access
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          baseline=970d7e7dc467db5fffd3bebd1b31692ac920542d
+          reviewed=6a8de56428f3046f9cb987768692cea3d47daa67
+          active=8fb94d54-a25f-4b55-8471-1bc24175c301
+          git diff --exit-code "$reviewed" -- . ':!.github/workflows/slg-coach-manual-delivery-production.yml'
+          git diff --check "$reviewed"
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          test -n "$CLOUDFLARE_API_TOKEN"
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          modules="https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/lease.json"
+          jq -e --arg id "$active" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/lease.json" >/dev/null || { echo "::error::Active deployment changed; no overwrite."; exit 1; }
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/active.json"
+          curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$work/settings.json"
+          curl -fsS --max-time 30 -H "$auth" "$base/schedules" > "$work/schedules.json"
+          jq -e '.success and ((.result|if type=="array" then . else .schedules end)|map(.cron))==["*/2 * * * *"]' "$work/schedules.json" >/dev/null || { echo "::error::Unexpected Cron schedule; no deployment."; exit 1; }
+          echo "Active version binding guard:"
+          jq '{success,required_secret_count:([.result.resources.bindings[]|select((.name=="RESEND_API_KEY" or .name=="DATABASE_URL") and .type=="secret_text")]|length),native_send:([.result.resources.bindings[]|select(.name=="ENABLE_APP_EMAIL_CRON" and .type=="plain_text" and .text=="native-send")]|length==1),unexpected_email_flags:[.result.resources.bindings[]|select(.name|test("^(APP_EMAIL_|ENABLE_APP_EMAIL_)"))|select(.name!="ENABLE_APP_EMAIL_CRON")|.name]}' "$work/active.json"
+          jq -e '.success and (.result.resources.bindings as $b | all(["RESEND_API_KEY","DATABASE_URL"][];. as $n | any($b[];.name==$n and .type=="secret_text")) and all([["ENABLE_APP_EMAIL_CRON","native-send"],["ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE","true"],["APP_EMAIL_NATIVE_ISOLATION_VERIFIED","true"],["APP_EMAIL_NATIVE_UNSUBSCRIBE_VERIFIED","true"],["APP_EMAIL_NATIVE_START_AT","2026-12-11T16:25:04Z"],["ENABLE_COACH_EMAIL_DELIVERY","audit"],["COACH_EMAIL_DELIVERY_START_AT","2026-12-11T17:54:45Z"],["SLG_APP_AUTH_RUNTIME","production"],["ENABLE_COACH_EMAIL_DRAFT_CRON","drafts"],["COACH_EMAIL_DRAFT_START_AT","2026-12-11T17:28:14Z"],["COACH_EMAIL_DRAFT_WRITE_START_AT","2026-12-11T17:54:45Z"],["COACH_EMAIL_LEGACY_NEW_CLIENT_FROZEN","true"],["COACH_EMAIL_DRAFT_RUNTIME_VERIFIED","true"]][]; . as $p | ([ $b[]|select(.name==$p[0] and .type=="plain_text" and .text==$p[1]) ]|length)==1) and all($b[];.name!="STAGING_DATABASE_URL" and .name!="APP_EMAIL_LEGACY_RETIRED" and .name!="APP_EMAIL_NEON_UNSUBSCRIBE_VERIFIED" and .name!="ENABLE_APP_EMAIL_UNSUBSCRIBE" and .name!="COACH_EMAIL_LEGACY_CLAIM_ISOLATED" and .name!="COACH_MAILBOX_LIVE_LOOKUP_VERIFIED" and .name!="COACH_MAILBOX_WRITERS_ISOLATED" and .name!="COACH_EMAIL_DELIVERY_VERIFIED" and .name!="COACH_EMAIL_MANUAL_DELIVERY_VERIFIED" and .name!="COACH_EMAIL_APPROVAL_ENABLED" and .name!="COACH_EMAIL_APPROVAL_MODE" and .name!="ENABLE_COACH_MAILBOX_REFRESH"))' "$work/active.json" >/dev/null || { echo "::error::Unexpected active bindings or email flags; no deployment."; exit 1; }
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe)==($b[0].result.bindings|safe)' >/dev/null || { echo "::error::Unexpected settings drift; no deployment."; exit 1; }
+          curl -fsS --max-time 30 -H "$auth" "$modules/$active?include=modules" > "$work/code.json"
+          jq -e --arg id "$active" '.success and .result.id==$id and (.result.modules|length)==1' "$work/code.json" >/dev/null
+          jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/active.mjs"
+          mkdir -p "$work/baseline"
+          git archive "$baseline" cloudflare/slg-api | tar -x -C "$work/baseline"
+          (cd "$work/baseline" && npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/baseline.mjs")
+          cmp -s "$work/baseline.mjs" "$work/active.mjs" || { echo "::error::Active Worker bytes differ from certified baseline; no deployment."; exit 1; }
+          echo "Active code matches certified baseline; native-only delivery and schedule confirmed."
+          logo=public/self-love-gym/photos/0A23A1F3-5229-43C2-AECF-26A5D28A9E3F.png
+          test -s "$logo"
+          old_status=$(curl -sS --max-time 30 -o "$work/old-logo.png" -w '%{http_code} %{content_type}' 'https://gym.thelaunchera.com/self-love-gym/photos/self-love-gym-logo.png?v=20261204')
+          echo "Old logo response: $old_status"
+          logo_status=$(curl -sS --max-time 30 -H 'User-Agent: Mozilla/5.0' -o "$work/logo.png" -w '%{http_code} %{content_type}' 'https://gym.thelaunchera.com/self-love-gym/photos/0A23A1F3-5229-43C2-AECF-26A5D28A9E3F.png')
+          echo "Official logo response: $logo_status"
+          [[ "$logo_status" == "200 image/png" || "$logo_status" == "200 image/png;"* ]]
+          [[ "$(od -An -tx1 -N8 "$work/logo.png" | tr -d '[:space:]')" == 89504e470d0a1a0a ]]
+          cmp -s "$logo" "$work/logo.png" || { echo "::error::Public logo differs from official repository asset."; exit 1; }
+          echo "Official logo PNG is public, valid and byte-identical to the website asset."
+          curl -fsS --max-time 30 -H 'Cache-Control: no-cache' https://gym.thelaunchera.com/email-preferences/native/ > "$work/page.html"
+          cmp -s public/email-preferences/native/index.html "$work/page.html"
+          curl -fsS --max-time 30 -H 'Cache-Control: no-cache' https://gym.thelaunchera.com/email-preferences/ > "$work/legacy-page.html"
+          grep -Fq 'data-email-preferences-provider="legacy"' "$work/legacy-page.html"
+          echo "Native preferences page matches reviewed source; historical page unchanged."
+          node qa/qa-cloudflare-worker-mocked.mjs
+          node --test cloudflare/slg-api/studio-first-party-auth.test.mjs cloudflare/slg-api/app-email-cron.test.mjs cloudflare/slg-api/app-email-unsubscribe.test.mjs
+          node --test cloudflare/slg-api/coach-email-draft-plan.test.mjs cloudflare/slg-api/coach-email-draft-persistence.test.mjs cloudflare/slg-api/coach-email-draft-cron.test.mjs
+          node --test cloudflare/slg-api/coach-delivery-cron.test.mjs cloudflare/slg-api/coach-resend-delivery.test.mjs cloudflare/slg-api/coach-inbound-reply.test.mjs cloudflare/slg-api/coach-mailbox-grant.test.mjs
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/worker.mjs"
+          jq -n --arg active "$active" --slurpfile a "$work/active.json" --slurpfile s "$work/settings.json" --rawfile code "$work/worker.mjs" '{main_module:"worker.mjs",modules:[{name:"worker.mjs",content_type:"application/javascript+module",content_base64:($code|@base64)}],bindings:(($a[0].result.resources.bindings|map(select(.name!="ENABLE_COACH_EMAIL_DELIVERY")|{name,type:"inherit",version_id:$active}))+[{name:"ENABLE_COACH_EMAIL_DELIVERY",type:"plain_text",text:"manual-send"},{name:"COACH_EMAIL_DELIVERY_VERIFIED",type:"plain_text",text:"true"},{name:"COACH_EMAIL_MANUAL_DELIVERY_VERIFIED",type:"plain_text",text:"true"},{name:"COACH_EMAIL_LEGACY_CLAIM_ISOLATED",type:"plain_text",text:"true"}])} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/metadata.json"
+          cmp -s "$work/active.mjs" "$work/worker.mjs" || { echo "::error::Manual activation must not change certified code bytes."; exit 1; }
+          upload_status=$(curl -sS --max-time 60 -o "$work/upload.json" -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/metadata.json" "$modules")
+          echo "Candidate upload HTTP $upload_status"
+          [[ "$upload_status" == 200 || "$upload_status" == 201 ]] || { jq -r '.errors[]?.code' "$work/upload.json"; exit 1; }
+          candidate=$(jq -er 'select(.success==true)|.result.id' "$work/upload.json")
+          [[ "$candidate" =~ ^[a-f0-9-]{36}$ ]]
+          echo "Candidate version: $candidate"
+          # A newly uploaded version may not yet be visible on all read endpoints.
+          # Retry transient not-found/rate-limit/server responses; never skip verification.
+          read_candidate() {
+            local label="$1" url="$2" output="$3" status attempt
+            for attempt in 1 2 3 4 5 6 7 8; do
+              status=$(curl -sS --max-time 30 -H "$auth" -o "$output" -w '%{http_code}' "$url") || status=000
+              echo "$label read attempt $attempt/8: HTTP $status"
+              if [[ "$status" == 200 ]]; then
+                jq -e --arg id "$candidate" '.success == true and .result.id == $id' "$output" >/dev/null || { echo "::error::$label returned unexpected version."; return 1; }
+                return 0
+              fi
+              case "$status" in
+                000|404|429|500|502|503|504) ;;
+                *) echo "::error::$label read rejected; no deployment."; return 1 ;;
+              esac
+              if [[ "$attempt" != 8 ]]; then sleep 5; fi
+            done
+            echo "::error::$label not available after bounded retries; no deployment."
+            return 1
+          }
+          read_candidate "candidate bindings" "$base/versions/$candidate" "$work/candidate.json"
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/candidate.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ((($a[0].result.resources.bindings|map(select(.name!="ENABLE_COACH_EMAIL_DELIVERY")))+[{name:"ENABLE_COACH_EMAIL_DELIVERY",type:"plain_text",text:"manual-send"},{name:"COACH_EMAIL_DELIVERY_VERIFIED",type:"plain_text",text:"true"},{name:"COACH_EMAIL_MANUAL_DELIVERY_VERIFIED",type:"plain_text",text:"true"},{name:"COACH_EMAIL_LEGACY_CLAIM_ISOLATED",type:"plain_text",text:"true"}])|safe)==($b[0].result.resources.bindings|safe)' >/dev/null
+          read_candidate "candidate modules" "$modules/$candidate?include=modules" "$work/candidate-code.json"
+          jq -er '.result.modules[0].content_base64' "$work/candidate-code.json" | base64 -d > "$work/candidate.mjs"
+          cmp -s "$work/worker.mjs" "$work/candidate.mjs"
+          probe() {
+            local target="$1" status route
+            for route in studio/session studio/push studio/email studio/overview studio/notifications apps/access apps/preferences; do
+              status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/$route" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{"action":"status"}')
+              [[ "$status" == 401 ]] || { echo "::error::$route expected 401, got $status"; return 1; }
+              status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/$route" -H 'Origin: https://invalid.example')
+              [[ "$status" == 403 ]] || { echo "$route untrusted origin expected 403, got $status"; return 1; }
+            done
+            status=$(curl -sS --max-time 15 -o "$work/unsubscribe.json" -w '%{http_code}' -X POST "$target/apps/email/unsubscribe" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
+            [[ "$status" == 503 ]] && jq -e '.code=="unsubscribe_disabled"' "$work/unsubscribe.json" >/dev/null || { echo "Historical endpoint expected disabled 503, got $status"; return 1; }
+            status=$(curl -sS --max-time 15 -D "$work/cors.txt" -o /dev/null -w '%{http_code}' -X OPTIONS "$target/apps/email/unsubscribe-native" -H 'Origin: https://gym.thelaunchera.com' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type')
+            [[ "$status" == 204 ]] && grep -Eiq '^access-control-allow-origin: https://gym\.thelaunchera\.com[[:space:]]*$' "$work/cors.txt" || { echo "Native CORS expected 204 and exact allowed origin, got $status"; return 1; }
+            status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/apps/email/unsubscribe-native" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
+            [[ "$status" == 422 ]] || { echo "Native invalid payload expected 422, got $status"; return 1; }
+            status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/apps/email/unsubscribe-native" -H 'Origin: https://invalid.example' -H 'Content-Type: application/json' --data '{}')
+            [[ "$status" == 403 ]] || { echo "Native untrusted origin expected 403, got $status"; return 1; }
+            status=$(curl -sS --max-time 15 -o "$work/unknown.json" -w '%{http_code}' -X POST "$target/apps/email/unsubscribe-native" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{"token":"00000000-0000-4000-8000-000000000000"}')
+            [[ "$status" == 404 ]] || { echo "Unknown synthetic token expected 404, got $status"; return 1; }
+            echo "Nonexistent synthetic token reaches production SQL and is rejected without changing a customer record."
+            echo "Native unsubscribe: CORS 204, invalid payload 422, untrusted origin 403; historical endpoint disabled."
+          }
+          probe "https://slg-api.thelaunchera.workers.dev" || { echo "::error::Existing unsubscribe endpoint not certified; no activation."; exit 1; }
+          preview="https://$(printf %s "$candidate" | cut -c1-8)-slg-api.thelaunchera.workers.dev"
+          for attempt in 1 2 3; do
+            if probe "$preview"; then break; fi
+            [[ "$attempt" != 3 ]] || exit 1
+            sleep 3
+          done
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/before.json"
+          jq -n -e --slurpfile a "$work/lease.json" --slurpfile b "$work/before.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+          rollback() {
+            result=$?
+            trap - EXIT
+            if [[ "$result" != 0 ]]; then
+              if curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/current.json" && jq -e --arg id "$candidate" '.result.deployments[0].versions|length==1 and .[0].version_id==$id and .[0].percentage==100' "$work/current.json" >/dev/null; then
+                jq -n --arg id "$active" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/rollback.json"
+                curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/rollback.json" "$base/deployments" > "$work/restored.json"
+                jq -e '.success==true' "$work/restored.json" >/dev/null
+                echo "Previous Worker restored."
+              else echo "::error::Deployment lease changed; do not overwrite."; fi
+            fi
+            rm -rf "$work"
+            exit "$result"
+          }
+          trap rollback EXIT
+          jq -n --arg id "$candidate" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deploy.json"
+          curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deploy.json" "$base/deployments" > "$work/deployed.json"
+          jq -e '.success==true' "$work/deployed.json" >/dev/null || { echo "::error::Deployment API did not acknowledge candidate."; exit 1; }
+          echo "Deployment API accepted candidate; verifying active version and route propagation."
+          verified=false
+          for attempt in 1 2 3 4 5 6 7 8; do
+            curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
+            if jq -e --arg id "$candidate" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/after.json" >/dev/null; then
+              echo "Active candidate confirmed; production probe $attempt/8."
+              if probe "https://slg-api.thelaunchera.workers.dev"; then
+                verified=true
+                break
+              fi
+            elif jq -e --arg id "$active" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/after.json" >/dev/null; then
+              echo "Previous version still visible; awaiting control-plane convergence."
+            else
+              echo "::error::Unexpected active version or split deployment; stop without overwriting."
+              exit 1
+            fi
+            [[ "$attempt" == 8 ]] || sleep 8
+          done
+          [[ "$verified" == true ]] || { echo "::error::Production probes did not converge; rollback."; exit 1; }
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/final.json"
+          jq -e --arg id "$candidate" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/final.json" >/dev/null || { echo "::error::Active candidate changed during probes."; exit 1; }
+          curl -fsS --max-time 30 -H "$auth" "$base/schedules" > "$work/schedules-after.json"
+          jq -n -e --slurpfile a "$work/schedules.json" --slurpfile b "$work/schedules-after.json" '$a[0].result==$b[0].result' >/dev/null || { echo "::error::Cron schedule changed."; exit 1; }
+          echo "Production endpoint and unchanged Cron verified."
+          echo "Production Worker deployed: $candidate. Coach Desk manually approved delivery configured; free-app delivery and existing Cron preserved. Approval bridge not enabled here; no test email, mailbox access or autonomous release triggered." | tee -a "$GITHUB_STEP_SUMMARY"
