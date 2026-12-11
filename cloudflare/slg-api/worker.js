@@ -1,4 +1,5 @@
 import { runAppEmailCron } from './app-email-cron.mjs';
+import { handleAppEmailUnsubscribe } from './app-email-unsubscribe.mjs';
 import { sendStudioTestPush } from './studio-web-push.mjs';
 import { refreshStripeOAuth } from './stripe-oauth-refresh.mjs';
 import { stripeOAuthCallback } from './stripe-oauth-callback.mjs';
@@ -108,6 +109,7 @@ export default {async scheduled(controller,env){
  console.log("SLG app email cron",JSON.stringify(result));
 },async fetch(req,env){
  const path=new URL(req.url).pathname;
+ if(path==="/apps/email/unsubscribe")return handleAppEmailUnsubscribe(req,env,(q,p)=>sql(env,q,p));
  if(path==="/studio-auth"||path.startsWith("/studio-auth/"))return handleStudioFirstPartyAuth(req,env,{isOwnerEmail:async email=>{
   const rows=await sql(env,`SELECT 1 AS verified FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email)) AND lower(btrim(u.email))=$1`,[email]);
   return rows.length===1;
