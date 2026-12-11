@@ -1,0 +1,166 @@
+name: SLG native unsubscribe production certification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/slg-native-unsubscribe-enable.yml'
+permissions:
+  contents: read
+concurrency:
+  group: slg-cloudflare-preflight
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'thelaunchera/Self-Love-Gym-' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/slg-native-unsubscribe-enable-20261211'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Enable only native unsubscribe after verifying published page and audit-only Cron
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          baseline=6badc8dda8abbb4307d1515aef60946ad34f5ead
+          reviewed=ee7554821879db083d33cc37cb569f9373d89349
+          active=dabb39b4-6cbb-488f-b614-c4bf21b1933c
+          git diff --exit-code "$reviewed" -- cloudflare/slg-api qa/qa-cloudflare-worker-mocked.mjs
+          git diff --exit-code "$reviewed" -- . ':!.github/workflows/slg-native-unsubscribe-enable.yml'
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          test -n "$CLOUDFLARE_API_TOKEN"
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          modules="https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/lease.json"
+          jq -e --arg id "$active" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/lease.json" >/dev/null || { echo "::error::Active deployment changed; no overwrite."; exit 1; }
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/active.json"
+          curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$work/settings.json"
+          curl -fsS --max-time 30 -H "$auth" "$base/schedules" > "$work/schedules.json"
+          jq -e '.success and ((.result|if type=="array" then . else .schedules end)|map(.cron))==["*/2 * * * *"]' "$work/schedules.json" >/dev/null
+          jq -e '.success and (.result.resources.bindings as $b | all(["RESEND_API_KEY","DATABASE_URL"][];. as $n | any($b[];.name==$n and .type=="secret_text")) and any($b[];.name=="ENABLE_APP_EMAIL_CRON" and .type=="plain_text" and .text=="audit") and all($b[];.name!="STAGING_DATABASE_URL" and .name!="APP_EMAIL_LEGACY_RETIRED" and .name!="APP_EMAIL_NEON_UNSUBSCRIBE_VERIFIED" and .name!="ENABLE_APP_EMAIL_UNSUBSCRIBE" and .name!="APP_EMAIL_NATIVE_START_AT" and .name!="APP_EMAIL_NATIVE_ISOLATION_VERIFIED" and .name!="APP_EMAIL_NATIVE_UNSUBSCRIBE_VERIFIED" and .name!="ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE"))' "$work/active.json" >/dev/null
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe)==($b[0].result.bindings|safe)' >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$modules/$active?include=modules" > "$work/code.json"
+          jq -e --arg id "$active" '.success and .result.id==$id and (.result.modules|length)==1' "$work/code.json" >/dev/null
+          jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/active.mjs"
+          mkdir -p "$work/baseline"
+          git archive "$baseline" cloudflare/slg-api | tar -x -C "$work/baseline"
+          (cd "$work/baseline" && npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/baseline.mjs")
+          cmp -s "$work/baseline.mjs" "$work/active.mjs" || { echo "::error::Active Worker bytes differ from certified baseline; no deployment."; exit 1; }
+          echo "Active code matches certified baseline; audit-only flag and one schedule confirmed."
+          curl -fsS --max-time 30 -H 'Cache-Control: no-cache' https://gym.thelaunchera.com/email-preferences/native/ > "$work/page.html"
+          cmp -s public/email-preferences/native/index.html "$work/page.html"
+          curl -fsS --max-time 30 -H 'Cache-Control: no-cache' https://gym.thelaunchera.com/email-preferences/ > "$work/legacy-page.html"
+          grep -Fq 'data-email-preferences-provider="legacy"' "$work/legacy-page.html"
+          echo "Native preferences page matches reviewed source; historical page unchanged."
+          node qa/qa-cloudflare-worker-mocked.mjs
+          node --test cloudflare/slg-api/studio-first-party-auth.test.mjs cloudflare/slg-api/app-email-cron.test.mjs cloudflare/slg-api/app-email-unsubscribe.test.mjs
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/worker.mjs"
+          jq -n --arg active "$active" --slurpfile a "$work/active.json" --slurpfile s "$work/settings.json" --rawfile code "$work/worker.mjs" '{main_module:"worker.mjs",modules:[{name:"worker.mjs",content_type:"application/javascript+module",content_base64:($code|@base64)}],bindings:(($a[0].result.resources.bindings|map({name,type:"inherit",version_id:$active}))+[{name:"ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE",type:"plain_text",text:"true"}])} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/metadata.json"
+          cmp -s "$work/active.mjs" "$work/worker.mjs"
+          upload_status=$(curl -sS --max-time 60 -o "$work/upload.json" -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/metadata.json" "$modules")
+          echo "Candidate upload HTTP $upload_status"
+          [[ "$upload_status" == 200 || "$upload_status" == 201 ]] || { jq -r '.errors[]?.code' "$work/upload.json"; exit 1; }
+          candidate=$(jq -er 'select(.success==true)|.result.id' "$work/upload.json")
+          [[ "$candidate" =~ ^[a-f0-9-]{36}$ ]]
+          echo "Candidate version: $candidate"
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$candidate" > "$work/candidate.json"
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/candidate.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); (($a[0].result.resources.bindings+[{name:"ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE",type:"plain_text",text:"true"}])|safe)==($b[0].result.resources.bindings|safe)' >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$modules/$candidate?include=modules" > "$work/candidate-code.json"
+          jq -er '.result.modules[0].content_base64' "$work/candidate-code.json" | base64 -d > "$work/candidate.mjs"
+          cmp -s "$work/worker.mjs" "$work/candidate.mjs"
+          probe() {
+            local target="$1" status route
+            for route in studio/session studio/push studio/email studio/overview studio/notifications apps/access apps/preferences; do
+              status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/$route" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{"action":"status"}')
+              [[ "$status" == 401 ]] || { echo "::error::$route expected 401, got $status"; return 1; }
+              status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/$route" -H 'Origin: https://invalid.example')
+              [[ "$status" == 403 ]] || return 1
+            done
+            status=$(curl -sS --max-time 15 -o "$work/unsubscribe.json" -w '%{http_code}' -X POST "$target/apps/email/unsubscribe" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
+            [[ "$status" == 503 ]] && jq -e '.code=="unsubscribe_disabled"' "$work/unsubscribe.json" >/dev/null || return 1
+            status=$(curl -sS --max-time 15 -D "$work/cors.txt" -o /dev/null -w '%{http_code}' -X OPTIONS "$target/apps/email/unsubscribe-native" -H 'Origin: https://gym.thelaunchera.com' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type')
+            [[ "$status" == 204 ]] && grep -Eiq '^access-control-allow-origin: https://gym\.thelaunchera\.com[[:space:]]*
+          }
+          preview="https://$(printf %s "$candidate" | cut -c1-8)-slg-api.thelaunchera.workers.dev"
+          for attempt in 1 2 3; do
+            if probe "$preview"; then break; fi
+            [[ "$attempt" != 3 ]] || exit 1
+            sleep 3
+          done
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/before.json"
+          jq -n -e --slurpfile a "$work/lease.json" --slurpfile b "$work/before.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+          rollback() {
+            result=$?
+            trap - EXIT
+            if [[ "$result" != 0 ]]; then
+              if curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/current.json" && jq -e --arg id "$candidate" '.result.deployments[0].versions|length==1 and .[0].version_id==$id and .[0].percentage==100' "$work/current.json" >/dev/null; then
+                jq -n --arg id "$active" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/rollback.json"
+                curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/rollback.json" "$base/deployments" > "$work/restored.json"
+                jq -e '.success==true' "$work/restored.json" >/dev/null
+                echo "Previous Worker restored."
+              else echo "::error::Deployment lease changed; do not overwrite."; fi
+            fi
+            rm -rf "$work"
+            exit "$result"
+          }
+          trap rollback EXIT
+          jq -n --arg id "$candidate" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deploy.json"
+          curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deploy.json" "$base/deployments" > "$work/deployed.json"
+          jq -e '.success==true' "$work/deployed.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
+          jq -e --arg id "$candidate" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/after.json" >/dev/null
+          probe "https://slg-api.thelaunchera.workers.dev"
+          curl -fsS --max-time 30 -H "$auth" "$base/schedules" > "$work/schedules-after.json"
+          jq -n -e --slurpfile a "$work/schedules.json" --slurpfile b "$work/schedules-after.json" '$a[0].result==$b[0].result' >/dev/null
+          echo "Production Worker deployed: $candidate. Only native unsubscribe enabled; Cron audit and schedule unchanged; no valid tokens used or emails sent." | tee -a "$GITHUB_STEP_SUMMARY"
+ "$work/cors.txt" || return 1
+            status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/apps/email/unsubscribe-native" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
+            [[ "$status" == 422 ]] || return 1
+            status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/apps/email/unsubscribe-native" -H 'Origin: https://invalid.example' -H 'Content-Type: application/json' --data '{}')
+            [[ "$status" == 403 ]] || return 1
+            echo "Native unsubscribe: CORS 204, invalid payload 422, untrusted origin 403; historical endpoint disabled."
+          }
+          preview="https://$(printf %s "$candidate" | cut -c1-8)-slg-api.thelaunchera.workers.dev"
+          for attempt in 1 2 3; do
+            if probe "$preview"; then break; fi
+            [[ "$attempt" != 3 ]] || exit 1
+            sleep 3
+          done
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/before.json"
+          jq -n -e --slurpfile a "$work/lease.json" --slurpfile b "$work/before.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+          rollback() {
+            result=$?
+            trap - EXIT
+            if [[ "$result" != 0 ]]; then
+              if curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/current.json" && jq -e --arg id "$candidate" '.result.deployments[0].versions|length==1 and .[0].version_id==$id and .[0].percentage==100' "$work/current.json" >/dev/null; then
+                jq -n --arg id "$active" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/rollback.json"
+                curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/rollback.json" "$base/deployments" > "$work/restored.json"
+                jq -e '.success==true' "$work/restored.json" >/dev/null
+                echo "Previous Worker restored."
+              else echo "::error::Deployment lease changed; do not overwrite."; fi
+            fi
+            rm -rf "$work"
+            exit "$result"
+          }
+          trap rollback EXIT
+          jq -n --arg id "$candidate" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deploy.json"
+          curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deploy.json" "$base/deployments" > "$work/deployed.json"
+          jq -e '.success==true' "$work/deployed.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
+          jq -e --arg id "$candidate" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/after.json" >/dev/null
+          probe "https://slg-api.thelaunchera.workers.dev"
+          curl -fsS --max-time 30 -H "$auth" "$base/schedules" > "$work/schedules-after.json"
+          jq -n -e --slurpfile a "$work/schedules.json" --slurpfile b "$work/schedules-after.json" '$a[0].result==$b[0].result' >/dev/null
+          echo "Production Worker deployed: $candidate. Audit-only flag and schedules unchanged, all bindings inherited, no real email sent." | tee -a "$GITHUB_STEP_SUMMARY"
