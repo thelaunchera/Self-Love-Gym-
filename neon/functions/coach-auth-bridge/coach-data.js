@@ -94,7 +94,8 @@ export async function coachDataAction(sql,owner,action,data,options={}){
  case 'email-queue-approve': return approveCoachNewClientDraft(sql,owner,data,options.approval);
  case 'email-queue-list': {
   const items=await sql`select id,event_type,recipient,subject,body,locale,status,scheduled_at,created_at,approved_at,approved_by,attempt_count,last_error,locked_at from public.coach_email_queue where coach_id=${owner}::uuid and status in ('pending','needs_review','failed','sending') order by created_at desc limit 100`;
-  return ok({items});
+  // Expose only server-confirmed availability, never enable approval via the client.
+  return ok({items:items.map(item=>({...item,approval_available:options.approval?.enabled===true&&item.event_type==='new_client'&&item.status==='needs_review'&&item.attempt_count===0&&!item.approved_at&&!item.approved_by&&!item.locked_at}))});
  }
  case 'payment-status': {
   const rows=await sql`select stripe_account_id,livemode,connection_status,last_sync_at from public.coach_owned_stripe_connections where coach_id=${owner}::uuid limit 2`;
