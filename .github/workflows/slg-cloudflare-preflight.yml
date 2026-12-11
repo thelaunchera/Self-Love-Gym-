@@ -315,12 +315,8 @@ jobs:
           grep -q 'STUDIO_NEON_ENABLED' "$work/gym.html"
           echo "Push status-only Worker deployed: $candidate. No production push dispatch, binding changes or real sends; owner diagnostic still requires real session." | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Prepare isolated production VAPID candidate without activating or rotating subscriptions
+      - name: Activate only previously certified production push registration candidate
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-production-push-registration-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
-        env:
-          WEB_PUSH_VAPID_PUBLIC_KEY: ${{ secrets.WEB_PUSH_VAPID_PUBLIC_KEY }}
-          WEB_PUSH_VAPID_PRIVATE_KEY: ${{ secrets.WEB_PUSH_VAPID_PRIVATE_KEY }}
-          WEB_PUSH_VAPID_SUBJECT: ${{ secrets.WEB_PUSH_VAPID_SUBJECT }}
         shell: bash
         run: |
           set -euo pipefail
@@ -337,11 +333,9 @@ jobs:
           jq -e --arg id "$active" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/lease.json" >/dev/null
           curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/active.json"
           jq -e '.success and (.result.resources.bindings as $b | all(["ENABLE_STUDIO_AUTH","ENABLE_STUDIO_CORE_PRODUCTION","ENABLE_PUBLIC_APP_AUTH","ENABLE_STUDIO_FIRST_PARTY_AUTH"][];. as $n | any($b[];.name==$n and .type=="plain_text" and .text=="true")) and all($b[];.name!="STAGING_DATABASE_URL" and .name!="STUDIO_DIAGNOSTIC_KEY" and (.name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or .text=="false")))' "$work/active.json" >/dev/null
-          curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$work/settings.json"
-          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe)==($b[0].result.bindings|safe)' >/dev/null
           curl -fsS --max-time 30 -H "$auth" "$modules/$active?include=modules" > "$work/code.json"
           jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/active.mjs"
-          git diff --exit-code 1abba28cda215d595e2c3798b6210bbe0aae240a -- cloudflare/slg-api qa/qa-cloudflare-worker-mocked.mjs
+          git diff --exit-code 75e040aea15a47432925ef61fd81b5aa9ec81a8f -- cloudflare/slg-api qa/qa-cloudflare-worker-mocked.mjs public/self-love-gym/studio/index.html
           node qa/qa-cloudflare-worker-mocked.mjs
           node --test cloudflare/slg-api/studio-first-party-auth.test.mjs
           node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
@@ -352,43 +346,7 @@ jobs:
           cp "$work/reviewed.js" cloudflare/slg-api/worker.js
           cmp -s "$work/baseline.mjs" "$work/active.mjs" || { echo "::error::Active Worker differs from certified baseline; no deployment."; exit 1; }
           npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/worker.mjs"
-          jq -n --slurpfile a "$work/active.json" --slurpfile s "$work/settings.json" '{main_module:"worker.mjs",bindings:($a[0].result.resources.bindings|map({name,type:"inherit"}))} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/metadata.json"
-          # Only provision a new isolated production candidate if no active or latest VAPID bindings exist.
-          # Existing historical subscriptions and the active Worker remain untouched.
-          jq -e '[.result.resources.bindings[]|select(.name|startswith("WEB_PUSH_VAPID_"))]|length==0' "$work/active.json" >/dev/null
-          jq -e '[.result.bindings[]|select(.name|startswith("WEB_PUSH_VAPID_"))]|length==0' "$work/settings.json" >/dev/null
-          export VAPID_METADATA="$work/metadata.json"
-          node --input-type=module <<'NODE'
-          import fs from 'node:fs';
-          import {createECDH,generateKeyPairSync} from 'node:crypto';
-          const names=['WEB_PUSH_VAPID_PUBLIC_KEY','WEB_PUSH_VAPID_PRIVATE_KEY','WEB_PUSH_VAPID_SUBJECT'];
-          const present=names.filter(n=>Boolean(process.env[n]));
-          if(present.length!==0&&present.length!==3)throw Error('Partial VAPID configuration; refusing to replace it');
-          let values;
-          if(present.length===3){
-            values=names.map(n=>process.env[n]);
-          }else{
-            const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
-            const pub=publicKey.export({format:'jwk'}),priv=privateKey.export({format:'jwk'});
-            values=[Buffer.concat([Buffer.from([4]),Buffer.from(pub.x,'base64url'),Buffer.from(pub.y,'base64url')]).toString('base64url'),priv.d,'mailto:hello@thelaunchera.com'];
-          }
-          const [p,d,s]=values;
-          if(!/^[A-Za-z0-9_-]+$/.test(p)||!/^[A-Za-z0-9_-]+$/.test(d))throw Error('Invalid VAPID encoding');
-          const pub=Buffer.from(p,'base64url'),priv=Buffer.from(d,'base64url'),ecdh=createECDH('prime256v1');
-          if(pub.length!==65||pub[0]!==4||priv.length!==32)throw Error('Invalid VAPID sizes');
-          ecdh.setPrivateKey(priv);
-          if(!ecdh.getPublicKey().equals(pub))throw Error('VAPID key pair mismatch');
-          const subject=new URL(s);
-          if(!((subject.protocol==='mailto:'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(subject.pathname)&&!subject.search&&!subject.hash)||(subject.protocol==='https:'&&subject.hostname&&!subject.username&&!subject.password)))throw Error('Invalid VAPID subject');
-          const file=process.env.VAPID_METADATA,metadata=JSON.parse(fs.readFileSync(file));
-          values.forEach((value,index)=>{console.log('::add-mask::'+value);metadata.bindings.push({name:names[index],type:'secret_text',text:value});});
-          metadata.bindings.push({name:'ENABLE_STUDIO_PUSH_REGISTRATION',type:'plain_text',text:'true'});
-          fs.writeFileSync(file,JSON.stringify(metadata),{mode:0o600});
-          console.log(present.length===3?'Existing repository VAPID pair validated.':'New dedicated production candidate VAPID pair validated; no historical key rotation or active deployment.');
-          NODE
-          curl -fsS --max-time 60 -X POST -H "$auth" -F "metadata=@$work/metadata.json;type=application/json" -F "worker.mjs=@$work/worker.mjs;type=application/javascript+module" "$base/versions?bindings_inherit=strict" > "$work/upload.json"
-          candidate=$(jq -er 'select(.success==true)|.result.id' "$work/upload.json")
-          [[ "$candidate" =~ ^[a-f0-9-]{36}$ ]]
+          candidate="a96419ff-7c7a-461f-9ad2-c2ef765ad974"
           curl -fsS --max-time 30 -H "$auth" "$base/versions/$candidate" > "$work/candidate.json"
           jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/candidate.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe)==($b[0].result.resources.bindings|map(select((.name|startswith("WEB_PUSH_VAPID_")|not) and .name!="ENABLE_STUDIO_PUSH_REGISTRATION"))|safe) and ($b[0].result.resources.bindings as $bindings | all(["WEB_PUSH_VAPID_PUBLIC_KEY","WEB_PUSH_VAPID_PRIVATE_KEY","WEB_PUSH_VAPID_SUBJECT"][]; . as $name | any($bindings[];.name==$name and .type=="secret_text")) and any($bindings[];.name=="ENABLE_STUDIO_PUSH_REGISTRATION" and .type=="plain_text" and .text=="true"))' >/dev/null
           curl -fsS --max-time 30 -H "$auth" "$modules/$candidate?include=modules" > "$work/candidate-code.json"
@@ -412,7 +370,39 @@ jobs:
           done
           curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/before.json"
           jq -n -e --slurpfile a "$work/lease.json" --slurpfile b "$work/before.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
-          echo "Production push registration candidate verified: $candidate. Active Worker unchanged; historical subscriptions preserved; dispatch blocked." | tee -a "$GITHUB_STEP_SUMMARY"
+          # No key generation, upload or binding mutation: promote the exact certified version.
+          rollback() {
+            result=$?
+            trap - EXIT
+            if [[ "$result" != 0 ]]; then
+              if curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/current.json" && jq -e --arg id "$candidate" '.result.deployments[0].versions|length==1 and .[0].version_id==$id and .[0].percentage==100' "$work/current.json" >/dev/null; then
+                jq -n --arg id "$active" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/rollback.json"
+                curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/rollback.json" "$base/deployments" > "$work/restored.json"
+                jq -e '.success==true' "$work/restored.json" >/dev/null
+                echo "Previous Worker restored."
+              else echo "::error::Deployment lease changed or candidate not active; no overwrite."; fi
+            fi
+            rm -rf "$work"
+            exit "$result"
+          }
+          trap rollback EXIT
+          jq -n --arg id "$candidate" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deploy.json"
+          curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deploy.json" "$base/deployments" > "$work/deployed.json"
+          jq -e '.success==true' "$work/deployed.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
+          jq -e --arg id "$candidate" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/after.json" >/dev/null
+          probe "https://slg-api.thelaunchera.workers.dev"
+          endpoint="https://gym.thelaunchera.com/studio-auth/get-session"
+          status=$(curl -sS --max-time 20 -D "$work/headers" -o "$work/session.json" -w '%{http_code}' "$endpoint" -H 'X-SLG-Studio-Auth: 1' -H 'Sec-Fetch-Site: same-origin')
+          [[ "$status" == 200 ]]
+          jq -e '.==null' "$work/session.json" >/dev/null
+          grep -qi '^cache-control:.*no-store' "$work/headers"
+          status=$(curl -sS --max-time 20 -o "$work/session.json" -w '%{http_code}' "$endpoint" -H 'X-SLG-Studio-Auth: 1' -H 'Sec-Fetch-Site: same-origin' -H 'Cookie: __Secure-slg-studio-session=synthetic-invalid-session-only')
+          [[ "$status" == 200 || "$status" == 401 ]]
+          jq -e '.==null' "$work/session.json" >/dev/null
+          curl -fsS --max-time 25 -o "$work/gym.html" 'https://gym.thelaunchera.com/self-love-gym/studio/'
+          grep -q 'STUDIO_NEON_ENABLED' "$work/gym.html"
+          echo "Certified push registration Worker activated: $candidate. No key generation, real sends or device mutation; dispatch remains disabled." | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Certify and deploy Studio public-key repair
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-neon-public-key-verification-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
