@@ -19,9 +19,9 @@ function copy(appId,eventType,locale) {
  if(eventType==="followup_day_2")return es?{subject:"Un entrenamiento corto también cuenta",title:"Cinco minutos siguen siendo cinco minutos para ti.",body:"No necesitas un día perfecto ni una rutina larga. Elige un entrenamiento suave, muévete a tu ritmo y para si algo no se siente bien.",cta:"ELEGIR UN ENTRENAMIENTO"}:{subject:"A short workout still counts",title:"Five minutes are still five minutes for you.",body:"You don't need a perfect day or a long routine. Choose a gentle workout, move at your own pace and stop if something doesn't feel right.",cta:"PICK A WORKOUT"};
  return es?{subject:"¿Cómo te has sentido esta semana?",title:"Cada pequeño paso merece reconocimiento.",body:"Vuelve a revisar tus entrenamientos, observa qué te hizo sentir bien y elige un próximo paso que encaje con tu semana real.",cta:"VOLVER A SELF LOVE GYM"}:{subject:"How has your week been feeling?",title:"Every small step deserves a little credit.",body:"Take another look at your workouts, notice what felt good and choose a next step that fits your real week.",cta:"RETURN TO SELF LOVE GYM"};
 }
-function emailMarkup(app,event,prefs,locale) {
+function emailMarkup(app,event,prefs,locale,nativeLink=false) {
  const better=event.app_id==="better-eating";
-  const c=copy(event.app_id,event.event_type,locale),name=String(app.name||"Self Love Gym"),url=event.app_id==="self-love-gym-free"?"https://gym.thelaunchera.com/workout/":event.app_id==="better-eating"?"https://gym.thelaunchera.com/eating/":String(app.app_url),unsubscribe="https://gym.thelaunchera.com/email-preferences/?token="+encodeURIComponent(String(prefs.unsubscribe_token));
+  const c=copy(event.app_id,event.event_type,locale),name=String(app.name||"Self Love Gym"),url=event.app_id==="self-love-gym-free"?"https://gym.thelaunchera.com/workout/":event.app_id==="better-eating"?"https://gym.thelaunchera.com/eating/":String(app.app_url),unsubscribe="https://gym.thelaunchera.com/email-preferences/"+(nativeLink?"neon/":"")+"?token="+encodeURIComponent(String(prefs.unsubscribe_token));
  const isFollowup=event.event_type!=="welcome";
  const greeting=locale==="es"?"Hola":"Hi";
  const footer=locale==="es"?(isFollowup?"Recibes estos consejos porque aceptaste recibir seguimientos de esta aplicación gratuita. Puedes darte de baja cuando quieras.":"Este es el correo de bienvenida de tu cuenta. Puedes administrar tus preferencias de correo aquí."):(isFollowup?"You're receiving these tips because you opted in to follow-up emails from this free app. You can unsubscribe at any time.":"This is your account welcome email. You can manage your email preferences here.");
@@ -77,8 +77,8 @@ const finishSql=`WITH finished AS (UPDATE slg_private.app_email_release SET stat
  provider_message_id=CASE WHEN $2='accepted' THEN $3 ELSE e.provider_message_id END,
  locked_at=NULL,last_error=CASE WHEN $2='accepted' THEN NULL ELSE $2 END
  FROM finished f WHERE e.id=f.event_id AND e.status='sending' RETURNING e.id`;
-async function deliverAppEmail(env,e,send){
- const content=emailMarkup({name:e.name,app_url:e.app_url},e,e,e.locale==="es"?"es":"en");
+async function deliverAppEmail(env,e,send,nativeLink=false){
+ const content=emailMarkup({name:e.name,app_url:e.app_url},e,e,e.locale==="es"?"es":"en",nativeLink);
  let receipt=null;
  try{
   const response=await send("https://api.resend.com/emails",{method:"POST",redirect:"manual",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json","Idempotency-Key":e.idempotency_key},body:JSON.stringify({from:"Self Love Gym <hello@thelaunchera.com>",to:[e.recipient_email],reply_to:"hello@thelaunchera.com",subject:content.subject,html:content.html,text:content.text,headers:{"List-Unsubscribe":"<"+content.unsubscribe+">"}})});
@@ -101,7 +101,7 @@ async function runNativeQueue(env,query,send,start){
    if(result.length!==1)throw Error("Native cancellation not confirmed");
    cancelled++;continue;
   }
-  const receipt=await deliverAppEmail(env,e,send);
+  const receipt=await deliverAppEmail(env,e,send,env.ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE==="true");
   const result=await query(nativeFinishSql,[id,receipt?"accepted":"needs_review",receipt]);
   if(result.length!==1)throw Error("Native provider result not recorded; manual reconciliation required");
   if(receipt)accepted++;else needsReview++;
@@ -110,13 +110,19 @@ async function runNativeQueue(env,query,send,start){
 }
 export async function runAppEmailCron(env,query,send=fetch){
  const mode=env.ENABLE_APP_EMAIL_CRON;
- if(mode!=="audit"&&mode!=="send")return {mode:"disabled"};
+ if(mode!=="audit"&&mode!=="send"&&mode!=="native-send")return {mode:"disabled"};
  if(env.STAGING_DATABASE_URL||env.SLG_APP_AUTH_RUNTIME==="staging")throw Error("Cron production isolation guard");
  if(mode==="audit"){
   const counts=await query(auditSql,[]);
   const start=nativeStart(env);
   const native=start?await query(nativeAuditSql,[start]):null;
   return {mode:"audit",eligible:Number(counts[0]?.eligible||0),...(native?{nativeEligible:Number(native[0]?.eligible||0)}:{}),sent:0};
+ }
+ // Native-only mode cannot claim historical events, even if they are approved.
+ if(mode==="native-send"){
+  const start=nativeStart(env);
+  if(!start||env.APP_EMAIL_NATIVE_COEXISTENCE_VERIFIED!=="true"||env.APP_EMAIL_NATIVE_UNSUBSCRIBE_VERIFIED!=="true"||env.ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE!=="true"||!env.RESEND_API_KEY)return {mode:"blocked",sent:0};
+  return {mode:"native-send",native:await runNativeQueue(env,query,send,start)};
  }
  // Activation requires a separate verified legacy cutover and functioning Neon unsubscribe.
  // Both flags remain absent until those checks are certified. Historical rows are never approved here.
