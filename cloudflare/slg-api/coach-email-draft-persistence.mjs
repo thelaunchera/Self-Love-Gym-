@@ -34,7 +34,7 @@ export const coachDraftPersistSql=`WITH eligible AS MATERIALIZED (${eligible}), 
  AND d.scheduled_at>=($5::timestamptz+interval '24 hours') AND d.scheduled_at<=now()
  AND EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e.workspace->'clients')='array' THEN e.workspace->'clients' ELSE '[]'::jsonb END) c
  WHERE 'new_client:'||(c->>'id')=d.event_key AND lower(btrim(c->>'email'))=d.recipient
- AND COALESCE(c->>'status','') NOT IN ('paused','cancelled','canceled','inactive','archived'))
+ AND lower(btrim(COALESCE(c->>'status',''))) NOT IN ('paused','cancelled','canceled','inactive','archived'))
  AND NOT EXISTS(SELECT 1 FROM public.coach_email_accounts a WHERE a.coach_id=e.coach_id AND lower(btrim(a.email))=d.recipient)
  AND NOT EXISTS(SELECT 1 FROM public.coach_email_log l WHERE l.coach_id=e.coach_id AND (l.event_key=d.event_key OR (lower(btrim(l.recipient))=d.recipient AND l.sent_at>=d.scheduled_at-interval '24 hours')))
  AND NOT EXISTS(SELECT 1 FROM slg_private.coach_email_deliveries l WHERE l.coach_id=e.coach_id AND lower(btrim(l.recipient))=d.recipient AND l.created_at>=d.scheduled_at-interval '24 hours' AND l.status IN ('pending','processing','sent','needs_review'))

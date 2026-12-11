@@ -20,7 +20,7 @@ export function planCoachNewClientDrafts({now,start,coach,preferences,workspace,
  const drafts=[];
  for(const c of workspace.clients){
   const id=clean(c?.id),recipient=email(c?.email),created=time(c?.created_at);
-  if(!id||id.length>180||owners.get(id)!==1||c.status==="paused"||["cancelled","canceled","inactive","archived"].includes(c.status)||!validEmail.test(recipient)||recipient.length>320||recipient===ownerEmail||recipient===email(coach.accountEmail)||!Number.isFinite(created)||created<cutoff||created+86400000>at)continue;
+  if(!id||id.length>180||owners.get(id)!==1||["paused","cancelled","canceled","inactive","archived"].includes(clean(c.status).toLowerCase())||!validEmail.test(recipient)||recipient.length>320||recipient===ownerEmail||recipient===email(coach.accountEmail)||!Number.isFinite(created)||created<cutoff||created+86400000>at)continue;
   const eventKey="new_client:"+id;
   if(keys.has(eventKey))continue;
   // Preserve historical deduplication: any other sent conversation since enrollment
