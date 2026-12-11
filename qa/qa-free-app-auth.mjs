@@ -134,3 +134,45 @@ assert(auth.includes('id="slg-auth-overlay" hidden') && auth.includes('restoring
 const coachApp=readFileSync("src/App.tsx","utf8");
 assert(coachApp.includes("if(neonLoginEnabled&&!missingSession)setNeonRestoreBlocked(true)")&&coachApp.includes("if(neonRestoreBlocked){await restore();return;}")&&coachApp.includes("const existing=await neonCoachAuth.getUser();if(existing){await restore();return;}"),"Coach Desk must retry verified session before requesting new OTP");
 console.log("Coach Desk restore-before-OTP source contract verified (runtime browser test still required).");
+
+
+ // Exercise the existing public bearer-link page without a real network or account.
+ {
+  const page=readFileSync("public/email-preferences/index.html","utf8");
+  assert(page.includes('data-email-preferences-provider="legacy"'),"Keep legacy unsubscribe active until the coordinated cutover");
+  assert(page.includes('name="referrer" content="no-referrer"'));
+  const source=page.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const token="00000000-0000-4000-8000-000000000000";
+  async function simulate(provider,search,reply,language="en"){
+   const requests=[],elements={title:{},description:{},unsubscribe:{addEventListener(_,fn){this.click=fn;}},message:{}};
+   const document={documentElement:{dataset:{emailPreferencesProvider:provider}},getElementById:id=>elements[id]};
+   new Script(source).runInNewContext({document,navigator:{language},location:{search},URLSearchParams,fetch:async(url,options)=>{requests.push({url,options});return reply();}});
+   assert.equal(requests.length,0,"Opening a link must not revoke consent");
+   if(elements.unsubscribe.click)await elements.unsubscribe.click();
+   return {requests,elements};
+  }
+  const ok=()=>({ok:true,status:200,json:async()=>({ok:true})});
+  const legacy=await simulate("legacy","?token="+token,ok);
+  assert.equal(legacy.requests.length,1);
+  assert.match(legacy.requests[0].url,/\.supabase\.co\/functions\/v1\/slg-app-email-unsubscribe$/);
+  assert.equal(legacy.elements.unsubscribe.hidden,true);
+  const neon=await simulate("neon","?token="+token+"&provider=legacy",ok,"es");
+  assert.equal(neon.requests.length,1);
+  assert.equal(neon.requests[0].url,"https://slg-api.thelaunchera.workers.dev/apps/email/unsubscribe");
+  assert.equal(neon.requests[0].options.headers.apikey,undefined);
+  assert.equal(neon.requests[0].options.referrerPolicy,"no-referrer");
+  assert.equal(neon.requests[0].options.redirect,"error");
+  assert.equal(JSON.parse(neon.requests[0].options.body).token,token);
+  assert.equal(neon.elements.unsubscribe.hidden,true);
+  for(const reply of [()=>({ok:false,status:503,json:async()=>({error:"disabled"})}),()=>({ok:true,status:200,json:async()=>({})}),()=>{throw Error("ambiguous");}]){
+   const failed=await simulate("neon","?token="+token,reply);
+   assert.equal(failed.requests.length,1,"No automatic retry against legacy");
+   assert.equal(failed.elements.unsubscribe.disabled,false);
+   assert.notEqual(failed.elements.unsubscribe.hidden,true);
+  }
+  for(const [provider,search] of [["unknown","?token="+token],["neon","?token=invalid"],["legacy",""]]){
+   const invalid=await simulate(provider,search,ok);
+   assert.equal(invalid.requests.length,0);assert.equal(invalid.elements.unsubscribe.disabled,true);
+  }
+  console.log("Email preference page provider isolation, explicit revocation and failure handling QA passed.");
+ }

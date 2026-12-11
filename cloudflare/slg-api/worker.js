@@ -1,3 +1,6 @@
+import {nativeStart} from "./native-app-email.mjs";
+import { runAppEmailCron } from './app-email-cron.mjs';
+import { handleAppEmailUnsubscribe } from './app-email-unsubscribe.mjs';
 import { sendStudioTestPush } from './studio-web-push.mjs';
 import { refreshStripeOAuth } from './stripe-oauth-refresh.mjs';
 import { stripeOAuthCallback } from './stripe-oauth-callback.mjs';
@@ -101,8 +104,13 @@ function appAuthRuntime(env){
  return {authBase:"https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth",queryDb:(q,p)=>sql(env,q,p),production:true};
 }
 
-export default {async fetch(req,env){
+export default {async scheduled(controller,env){
+ const result=await runAppEmailCron(env,(query,params)=>sql(env,query,params));
+ // Only aggregate counts; no customer addresses, unsubscribe tokens or payloads.
+ console.log("SLG app email cron",JSON.stringify(result));
+},async fetch(req,env){
  const path=new URL(req.url).pathname;
+ if(path==="/apps/email/unsubscribe")return handleAppEmailUnsubscribe(req,env,(q,p)=>sql(env,q,p));
  if(path==="/studio-auth"||path.startsWith("/studio-auth/"))return handleStudioFirstPartyAuth(req,env,{isOwnerEmail:async email=>{
   const rows=await sql(env,`SELECT 1 AS verified FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email)) AND lower(btrim(u.email))=$1`,[email]);
   return rows.length===1;
@@ -573,7 +581,7 @@ export default {async fetch(req,env){
    if(env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER!==new URL(authBase).origin)return json({error:"Access unavailable"},503);
    const id=await validateJwt(req,env,production);
    if(!id)return json({error:"Unauthorized"},401);
-   const result=await handleFreeAppPreferences(req,id,(query,params)=>queryDb(query,params));
+   const result=await handleFreeAppPreferences(req,id,(query,params)=>queryDb(query,params),{pairedCutover:production===true&&env.APP_EMAIL_LEGACY_RETIRED==="true"&&env.APP_EMAIL_NEON_UNSUBSCRIBE_VERIFIED==="true",nativeStart:production===true?nativeStart(env):null});
    return json(result.body,result.status);
   }catch{return json({error:"Preferences unavailable"},503);}
  }

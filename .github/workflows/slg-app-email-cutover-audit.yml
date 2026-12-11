@@ -1,0 +1,49 @@
+name: SLG email cutover read-only preflight
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/slg-app-email-cutover-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: slg-email-cutover-audit
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: github.repository == 'thelaunchera/Self-Love-Gym-' && (github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/slg-neon-scheduled-app-email-20261211'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Inspect active slg-api version, flags and schedules without mutation
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#')"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          test -n "$CLOUDFLARE_API_TOKEN"
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          for resource in deployments schedules; do
+            status=$(curl -sS --max-time 25 -H "$auth" -o "$work/$resource.json" -w '%{http_code}' "$base/$resource")
+            echo "$resource HTTP $status" | tee -a "$GITHUB_STEP_SUMMARY"
+            [[ "$status" == 200 ]]
+            jq -e '.success == true' "$work/$resource.json" >/dev/null
+          done
+          jq -e '(.result.deployments[0].versions|length)==1 and .result.deployments[0].versions[0].percentage==100' "$work/deployments.json" >/dev/null
+          active=$(jq -er '.result.deployments[0].versions[0].version_id' "$work/deployments.json")
+          [[ "$active" =~ ^[a-f0-9-]{36}$ ]]
+          echo "Active version: $active" | tee -a "$GITHUB_STEP_SUMMARY"
+          curl -fsS --max-time 25 -H "$auth" "$base/versions/$active" > "$work/version.json"
+          jq -e --arg active "$active" '.success and .result.id==$active and (.result.resources.bindings|type=="array")' "$work/version.json" >/dev/null
+          jq -r '(.result.resources.bindings) as $b | ["ENABLE_APP_EMAIL_CRON","APP_EMAIL_LEGACY_RETIRED","APP_EMAIL_NEON_UNSUBSCRIBE_VERIFIED","ENABLE_APP_EMAIL_UNSUBSCRIBE","RESEND_API_KEY","DATABASE_URL","STAGING_DATABASE_URL"][] as $n | ($b|map(select(.name==$n))) as $v | $n+": "+(if ($v|length)==0 then "absent" elif ($v|length)!=1 then "duplicate" elif $n=="RESEND_API_KEY" or $n=="DATABASE_URL" or $n=="STAGING_DATABASE_URL" then "present ("+$v[0].type+")" elif $v[0].type!="plain_text" then "unexpected type" elif (["true","false","audit","send"]|index($v[0].text))!=null then $v[0].text else "other" end)' "$work/version.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '(.result|type)=="array" or (.result.schedules|type)=="array"' "$work/schedules.json" >/dev/null
+          jq -r '(.result|if type=="array" then . else .schedules end) as $s | "Schedule count: "+($s|length|tostring),($s[]|"Cron: "+(.cron // "unknown"))' "$work/schedules.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Read only: no deployment, schedule mutation, email or database write." | tee -a "$GITHUB_STEP_SUMMARY"
