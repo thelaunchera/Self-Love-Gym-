@@ -5,6 +5,9 @@ on:
     paths:
       - 'qa/qa-cloudflare-worker-mocked.mjs'
       - 'cloudflare/slg-api/worker.js'
+      - 'cloudflare/slg-api/app-email-cron.mjs'
+      - 'cloudflare/slg-api/app-email-cron.test.mjs'
+      - 'neon/migrations/20261211_slg_app_email_cutover.sql'
       - 'cloudflare/slg-api/studio-first-party-auth.mjs'
       - 'cloudflare/slg-api/studio-first-party-auth.test.mjs'
       - '.github/workflows/slg-worker-mock-qa.yml'
@@ -13,6 +16,9 @@ on:
     paths:
       - 'qa/qa-cloudflare-worker-mocked.mjs'
       - 'cloudflare/slg-api/worker.js'
+      - 'cloudflare/slg-api/app-email-cron.mjs'
+      - 'cloudflare/slg-api/app-email-cron.test.mjs'
+      - 'neon/migrations/20261211_slg_app_email_cutover.sql'
       - 'cloudflare/slg-api/studio-first-party-auth.mjs'
       - 'cloudflare/slg-api/studio-first-party-auth.test.mjs'
       - '.github/workflows/slg-worker-mock-qa.yml'
@@ -31,7 +37,7 @@ jobs:
       - name: Assert simulated freebie access, consent and outbound idempotency without network
         run: |
           node qa/qa-cloudflare-worker-mocked.mjs
-          node --test cloudflare/slg-api/studio-first-party-auth.test.mjs
+          node --test cloudflare/slg-api/studio-first-party-auth.test.mjs cloudflare/slg-api/app-email-cron.test.mjs
       - name: Scope
         run: |
           echo "Mocks intercept every fetch: no live Neon write, no Resend email and no Stripe charge." >> "$GITHUB_STEP_SUMMARY"
