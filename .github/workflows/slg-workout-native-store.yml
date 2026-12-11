@@ -1,0 +1,57 @@
+name: SLG native workout dispatch no-send QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/slg-api/coach-workout-*.mjs'
+      - 'qa/qa-workout-native-store-sql.mjs'
+      - '.github/workflows/slg-workout-native-store.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test cloudflare/slg-api/coach-workout-delivery-plan.test.mjs cloudflare/slg-api/coach-workout-native-send.test.mjs
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local-synthetic-qa-only
+          POSTGRES_DB: slg_workout_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGDATABASE: slg_workout_qa
+      PGUSER: postgres
+      PGPASSWORD: local-synthetic-qa-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          psql -X -v ON_ERROR_STOP=1 -f qa/fixtures/workout-ledger-isolation-before.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/migration-history/slg_native_workout_ledger_isolation.pending.sql
+          node qa/qa-workout-native-store-sql.mjs
+      - run: echo "Local synthetic database, no external provider or production writes." >> "$GITHUB_STEP_SUMMARY"
