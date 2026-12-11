@@ -302,15 +302,17 @@ export default {async fetch(req,env){
    if(!subject)return json({error:"Unauthorized"},401);
    const admin=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[subject]);
    if(admin.length!==1)return json({error:"Forbidden"},403);
-   if(production)return json({error:"Push staging only"},503);
+   if(production&&env.ENABLE_STUDIO_CORE_PRODUCTION!=="true")return json({error:"Studio push production unavailable"},503);
    const raw=await req.text();
    if(raw.length>8192)return json({error:"Request too large"},413);
    let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid request"},400)}
    const action=body?.action;
+   // Production is diagnostic-only until registration and dispatch are separately certified.
+   if(production&&action!=="status")return json({error:"Push registration and dispatch pending production certification",code:"push_production_disabled"},503);
    if(action==="status"){
     const count=await queryDb("SELECT count(*)::int AS devices FROM public.web_push_devices WHERE user_id=$1::uuid AND app_id='slg-studio'",[admin[0].ownerId]);
     const vapid=await studioVapidStatus(env);
-    return json({ok:true,ready:vapid.configured,reason:vapid.configured?null:"vapid_invalid",vapid:{configured:vapid.configured},publicKey:vapid.configured?env.WEB_PUSH_VAPID_PUBLIC_KEY:null,registeredDevices:Number(count[0]?.devices||0)});
+    return json({ok:true,ready:!production&&vapid.configured,dispatchEnabled:!production&&vapid.configured,reason:production?"production_diagnostic_only":vapid.configured?null:"vapid_invalid",vapid:{configured:vapid.configured},publicKey:!production&&vapid.configured?env.WEB_PUSH_VAPID_PUBLIC_KEY:null,registeredDevices:Number(count[0]?.devices||0)});
    }
    if(action==="test_push"){
     const vapid=await studioVapidStatus(env);
