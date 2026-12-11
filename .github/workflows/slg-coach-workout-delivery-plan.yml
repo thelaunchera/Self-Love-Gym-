@@ -1,0 +1,27 @@
+name: SLG Coach Desk workout delivery preflight no-send QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/slg-api/coach-workout-delivery-plan*.mjs'
+      - '.github/workflows/slg-coach-workout-delivery-plan.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare/slg-api/coach-workout-delivery-plan*.mjs'
+      - '.github/workflows/slg-coach-workout-delivery-plan.yml'
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test cloudflare/slg-api/coach-workout-delivery-plan.test.mjs
+      - run: echo "Synthetic preflight only. No provider calls, production data writes or email sends." >> "$GITHUB_STEP_SUMMARY"

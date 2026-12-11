@@ -16,6 +16,35 @@ for (const [label, pattern] of [
   ["admin-only Supabase table access", /slg_product_settings/],
   ["price change scope note", /Price changes apply to new subscriptions/],
 ]) assert.match(html, pattern, label);
+
+const neonStudioAssertions=[
+ ["production default, isolated staging path", /const STUDIO_STAGING=location\.pathname\.startsWith\("\/studio-preview\/"\)/],
+ ["do not initialize Supabase in Neon staging", /const client=STUDIO_NEON_ENABLED\?null:createClient\(URL,KEY,/],
+ ["original Studio enabled after authorized Neon owner", /activeUser=\{id:String\(authorized\.ownerId\),email:session\.user\.email\|\|""\};ownerReady=true/],
+ ["original Studio navigation restored", /studioTrail=\[\];setPage\(recoverStudioPage\(\),true\);await refresh\(\);return true;/],
+ ["Neon JWT locally verified", /await checkJwtLocally\(jwt,data\.user\.id,STUDIO_NEON_AUTH\)/],
+ ["Neon server authorization", /await studioNeonCall\("\/studio\/session"\)/],
+ ["Neon session renewal", /await refreshStudioNeonSession\(\)/],
+ ["Neon session sign-out", /await neonAuthRequest\("\/sign-out",\{\}\)/],
+ ["inquiries Neon read", /studioNeonCall\("\/studio\/inquiries"\)/],
+ ["inquiries Neon update", /studioNeonCall\("\/studio\/inquiries\/update"/],
+ ["freebies Neon read", /studioNeonCall\("\/studio\/freebies"\)/],
+ ["notifications Neon read", /studioNeonCall\("\/studio\/notifications"\)/],
+ ["notifications Neon update", /studioNeonCall\("\/studio\/notifications\/read"/],
+ ["editorial Neon read", /studioNeonCall\("\/studio\/editorial"\)/],
+ ["product draft Neon save", /studioNeonCall\("\/studio\/products",\{action:"save_draft"/],
+ ["analytics staging short circuit", /if\(STUDIO_NEON_ENABLED\)\{\$\("analytics-updated"\)/],
+ ["Stripe staging guard", /if\(STUDIO_NEON_ENABLED\)throw Error\("Stripe mutations unavailable in Neon Studio."\)/],
+ ["push owner-only explicit test", /if\(STUDIO_NEON_ENABLED\)\{[\s\S]*?request=\{action:"test_push",device_id\}[\s\S]*?studioNeonCall\("\/studio\/push",request\)/],
+];
+for(const [name,pattern] of neonStudioAssertions)assert.match(html,pattern,name);
+assert.match(html,/const STUDIO_AUTH_TRANSPORT=STUDIO_STAGING\?STUDIO_NEON_AUTH:"\/studio-auth";/,"Production authentication must use same-origin transport, staging must remain isolated");
+assert.match(html,/if\(!STUDIO_STAGING\)headers\["X-SLG-Studio-Auth"\]="1";/,"First-party CSRF guard");
+assert.match(html,/fetch\(STUDIO_AUTH_TRANSPORT\+path,\{method:body\?"POST":"GET",credentials:STUDIO_STAGING\?"include":"same-origin"/,"Only the isolated staging flow uses cross-origin auth cookies");
+assert.match(html,/await checkJwtLocally\(jwt,data\.user\.id,STUDIO_NEON_AUTH\)/,"JWT issuer must remain Neon, not the transport hostname");
+assert.doesNotMatch(html,/id="neon-preview-products"/,"Temporary Studio panel must not be rendered");
+assert.doesNotMatch(html,/panel\.id="neon-preview-products"/,"Temporary Studio panel must not be generated");
+
 assert.doesNotMatch(html, /data-page="payments"/, "Private Studio navigation must not expose coach payment administration");
 assert.match(html, /<section id="page-payments" hidden inert style="display:none!important">/, "Legacy coach payment panel must remain inaccessible in private Studio");
 assert.match(studioBilling, /action==="get_coach_payments"/, "Studio billing endpoint must expose owner-only Stripe monitoring");

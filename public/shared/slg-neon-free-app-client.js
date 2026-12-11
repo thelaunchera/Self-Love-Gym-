@@ -1,0 +1,82 @@
+/* Neon Auth bridge for the existing Workout / Better Eating login interface.
+ * The bearer token is retrieved fresh from verified Neon session state and
+ * never stored in localStorage, sessionStorage, URLs, or analytics.
+ * This module is inert until a page explicitly selects data-auth-provider="neon".
+ */
+(() => {
+ "use strict";
+ const AUTH="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
+ const allowedHosts=host=>host==="gym.thelaunchera.com"||host==="slg-api.thelaunchera.workers.dev";
+ async function requestAuth(path,body){
+  const response=await fetch(AUTH+path,{method:body?"POST":"GET",credentials:"include",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(15000),headers:body?{"Content-Type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});
+  if(!response.ok && !(path==="/get-session" && body===undefined && response.status===401))throw Error("Neon authentication unavailable ("+response.status+")");
+  return response;
+ }
+ function createClient(apiBase){
+  const base=new URL(apiBase);
+  if(base.protocol!=="https:"||!allowedHosts(base.hostname)||base.username||base.password||base.search||base.hash||base.pathname!=="/")throw Error("Trusted Gym API endpoint required");
+  const listeners=new Set();
+  const notify=(event,session)=>{for(const fn of listeners)try{fn(event,session)}catch{}};
+  const auth={
+   async sendOtp(email){
+    const normalized=String(email||"").trim().toLowerCase();
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized))throw Error("Valid email required");
+    await requestAuth("/email-otp/send-verification-otp",{email:normalized,type:"sign-in"});
+   },
+   async getSession(){
+    const response=await requestAuth("/get-session");
+    if(response.status===401)return {data:{session:null},error:null};
+    const result=await response.json();
+    if(result===null || (result?.user===null && result?.session===null))return {data:{session:null},error:null};
+    if(!result?.user||!result?.session)throw Error("Invalid Neon session response");
+    if(result.user.emailVerified!==true||result.session.userId!==result.user.id||!Number.isFinite(Date.parse(result.session.expiresAt))||Date.parse(result.session.expiresAt)<=Date.now())throw Error("Verified Neon session required");
+    const token=response.headers.get("set-auth-jwt");
+    if(typeof token!=="string"||!/^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+$/.test(token))throw Error("Verified session token unavailable");
+    const session={access_token:token,user:{id:result.user.id,email:result.user.email,email_confirmed_at:result.user.emailVerified?result.user.createdAt||new Date().toISOString():null,user_metadata:{full_name:result.user.name||""}}};
+    return {data:{session},error:null};
+   },
+   async verifyOtp({email,token}){
+    if(!/^\d{6,8}$/.test(String(token||"")))throw Error("Invalid verification code");
+    await requestAuth("/sign-in/email-otp",{email:String(email).trim().toLowerCase(),otp:String(token)});
+    const result=await auth.getSession();
+    if(!result.data.session)throw Error("Sign-in session unavailable");
+    notify("SIGNED_IN",result.data.session);
+    return result;
+   },
+   async getUser(){
+    const result=await auth.getSession();
+    return {data:{user:result.data.session?.user||null},error:null};
+   },
+   async updateUser({data}){
+    const name=String(data?.full_name||"").trim().replace(/\s+/g," ");
+    if(!name||name.length>80)throw Error("Invalid name");
+    await requestAuth("/update-user",{name});
+    const result=await auth.getSession();
+    if(!result.data.session)throw Error("Session unavailable");
+    return {data:{user:result.data.session.user},error:null};
+   },
+   async signOut(){
+    await requestAuth("/sign-out",{});
+    notify("SIGNED_OUT",null);
+    return {error:null};
+   },
+   onAuthStateChange(fn){
+    listeners.add(fn);
+    return {data:{subscription:{unsubscribe(){listeners.delete(fn)}}}};
+   }
+  };
+  return {
+   auth,
+   async callWorker(path,payload){
+    if(!["/apps/access","/apps/preferences"].includes(path))throw Error("Unsupported operation");
+    const result=await auth.getSession(),token=result.data.session?.access_token;
+    if(!token)throw Error("Sign in required");
+    const response=await fetch(base.origin+path,{method:"POST",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify(payload)});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok||data.ok!==true)throw Error(data.error||"Gym account request unavailable");
+    return data;
+   }
+  };
+ }
+ Object.defineProperty(window,"SLGNeonFreeApp",{value:Object.freeze({createClient}),configurable:false});
+})();

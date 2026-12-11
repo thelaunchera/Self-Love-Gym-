@@ -1,0 +1,23 @@
+name: SLG private historical media import QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/slg-api/worker.js'
+      - 'cloudflare/slg-api/legacy-media-import-route*.mjs'
+      - '.github/workflows/slg-private-media-import-route.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check cloudflare/slg-api/worker.js
+      - run: node --test cloudflare/slg-api/legacy-media-import-route.test.mjs cloudflare/slg-api/coach-workout-route.test.mjs

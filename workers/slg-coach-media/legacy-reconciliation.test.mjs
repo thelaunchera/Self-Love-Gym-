@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {verifyLegacyMediaForMigration} from './legacy-reconciliation.ts';
+const owner='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222',id='33333333-3333-4333-8333-333333333333';
+const data=new TextEncoder().encode('synthetic PNG fixture only');
+const hash=await crypto.subtle.digest('SHA-256',data),sha=Buffer.from(hash).toString('hex');
+const row={id,coach_id:owner,action:'upload',status:'completed',storage_provider:'legacy',transfer_mode:'direct_make',drive_file_id:'synthetic-drive-id',folder_id:'synthetic-folder-id',kind:'photo',file_name:'fixture.png',mime_type:'image/png',size_bytes:data.length,sha256:sha,r2_object_key:null,storage_verified_at:null};
+const source={id:row.drive_file_id,parents:[row.folder_id],mimeType:row.mime_type,size:String(data.length),sha256Checksum:sha,trashed:false};
+function fixture(){let obj=null,puts=0;return {bucket:{head:async()=>obj,put:async(key,body,options)=>{puts++;assert.equal(options.onlyIf.get('if-none-match'),'*');const bytes=await new Response(body).arrayBuffer();const digest=await crypto.subtle.digest('SHA-256',bytes);if(Buffer.from(digest).toString('hex')!==sha)throw Error('Checksum mismatch');return obj={size:bytes.byteLength,httpMetadata:options.httpMetadata,checksums:{sha256:digest}}}},puts:()=>puts}}
+const request=(bytes=data)=>new Request('https://synthetic.invalid',{method:'PUT',headers:{'content-type':row.mime_type,'content-length':String(data.length)},body:bytes});
+test('private original ID and source reference survive verified transfer, repeated transfer does not overwrite',async()=>{const f=fixture();const a=await verifyLegacyMediaForMigration(f.bucket,owner,row,source,request());assert.equal(a.key,'coaches/'+owner+'/media/'+id+'/'+sha);assert.equal(a.sourceDriveId,row.drive_file_id);assert.equal(a.id,id);await verifyLegacyMediaForMigration(f.bucket,owner,row,source,request());assert.equal(f.puts(),1)});
+test('foreign owner, missing source parent, trash, changed hash and uncompleted record fail closed',async()=>{const f=fixture();for(const [o,r,s] of [[other,row,source],[owner,row,{...source,parents:[]}],[owner,row,{...source,trashed:true}],[owner,row,{...source,sha256Checksum:'a'.repeat(64)}],[owner,{...row,status:'processing'},source]])await assert.rejects(verifyLegacyMediaForMigration(f.bucket,o,r,s,request()));assert.equal(f.puts(),0)});
+test('wrong physical bytes fail before database conversion',async()=>{const f=fixture();const bad=data.slice();bad[0]^=1;await assert.rejects(verifyLegacyMediaForMigration(f.bucket,owner,row,source,request(bad)));});

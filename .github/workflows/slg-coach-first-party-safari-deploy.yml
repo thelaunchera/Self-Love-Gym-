@@ -1,0 +1,73 @@
+name: SLG Coach Desk Safari deployed backend certification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/slg-coach-first-party-safari-deploy.yml'
+permissions:
+  contents: read
+concurrency:
+  group: slg-cloudflare-preflight
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'thelaunchera/Self-Love-Gym-' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/slg-coach-first-party-safari-session-20261211'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Certify already deployed Worker without another release
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          active=c6fc892f-8c9b-4413-b487-33de46e4cd9f
+          reviewed=c96627e594cff1216a5ae3fbdb1b4e63ce794c35
+          git diff --exit-code "$reviewed" -- cloudflare/slg-api src
+          git diff --check "$reviewed"
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          test -n "$CLOUDFLARE_API_TOKEN"
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          modules="https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/lease.json"
+          jq -e --arg id "$active" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/lease.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/active.json"
+          jq -e '(.result.resources.bindings as $b | all(["ENABLE_COACH_FIRST_PARTY_AUTH","ENABLE_COACH_WORKOUT_NATIVE_SEND","SLG_COACH_WORKOUT_LEGACY_ISOLATED","ENABLE_SLG_LEGACY_MEDIA_IMPORT"][];. as $n|([ $b[]|select(.name==$n and .type=="plain_text" and .text=="true") ]|length)==1) and ([ $b[]|select(.name=="COACH_MEDIA" and .type=="r2_bucket" and .bucket_name=="slg-coach-media") ]|length)==1)' "$work/active.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$modules/$active?include=modules" > "$work/code.json"
+          jq -e --arg id "$active" '.success and .result.id==$id and (.result.modules|length)==1' "$work/code.json" >/dev/null
+          jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/active.mjs"
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/worker.mjs"
+          cmp -s "$work/active.mjs" "$work/worker.mjs"
+          curl -fsS --max-time 30 -H "$auth" "$base/schedules" > "$work/schedules.json"
+          jq -e '.success and ((.result|if type=="array" then . else .schedules end)|map(.cron))==["*/2 * * * *"]' "$work/schedules.json" >/dev/null
+          coach_same_origin_probe() {
+            local status
+            status=$(curl -sS --max-time 15 -o "$work/coach-session.json" -w '%{http_code}' -H 'X-SLG-Coach-Auth: 1' -H 'Sec-Fetch-Site: same-origin' https://gym.thelaunchera.com/studio-auth/coach/get-session)
+            [[ "$status" == 200 ]] && jq -e '. == null' "$work/coach-session.json" >/dev/null || { echo "::error::Coach Desk same-origin route unavailable."; return 1; }
+            status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://gym.thelaunchera.com/studio-auth/coach/get-session)
+            [[ "$status" == 403 ]] || return 1
+            status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'X-SLG-Coach-Auth: 1' -H 'Origin: https://invalid.example' -H 'Sec-Fetch-Site: cross-site' https://gym.thelaunchera.com/studio-auth/coach/get-session)
+            [[ "$status" == 403 ]] || return 1
+            status=$(curl -sS --max-time 15 -o "$work/studio-session.json" -w '%{http_code}' -H 'X-SLG-Studio-Auth: 1' -H 'Sec-Fetch-Site: same-origin' https://gym.thelaunchera.com/studio-auth/get-session)
+            [[ "$status" == 200 ]] && jq -e '. == null' "$work/studio-session.json" >/dev/null || return 1
+            echo "Coach Desk same-origin session available, untrusted requests denied, Studio unaffected."
+          }
+          coach_same_origin_probe
+          status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST https://slg-api.thelaunchera.workers.dev/coach/workout/send -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
+          [[ "$status" == 401 ]]
+          status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST https://slg-api.thelaunchera.workers.dev/coach/media/legacy-import -H 'Origin: https://gym.thelaunchera.com')
+          [[ "$status" == 401 ]]
+          echo "Certified already deployed Worker $active; no repeat deployment, no OTP, no email."

@@ -1,0 +1,33 @@
+name: SLG Coach Desk draft planner no-send QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/slg-api/coach-email-draft-plan.mjs'
+      - 'cloudflare/slg-api/coach-email-draft-plan.test.mjs'
+      - '.github/workflows/slg-coach-email-draft-plan.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare/slg-api/coach-email-draft-plan.mjs'
+      - 'cloudflare/slg-api/coach-email-draft-plan.test.mjs'
+      - '.github/workflows/slg-coach-email-draft-plan.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify candidate planner without providers or writes
+        run: |
+          node --test cloudflare/slg-api/coach-email-draft-plan.test.mjs
+          node --test cloudflare/slg-api/app-email-cron.test.mjs cloudflare/slg-api/app-email-unsubscribe.test.mjs
+      - name: Scope
+        run: echo "Synthetic inputs only. No production wiring, membership changes, approval, email delivery, or database mutations." >> "$GITHUB_STEP_SUMMARY"

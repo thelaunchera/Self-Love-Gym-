@@ -109,56 +109,102 @@ jobs:
           node qa/qa-coach-email.mjs
           node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
           node scripts/qa-slg-route-integrity.mjs
+      - name: Verify live Gym free-app and Studio authorization gates (no writes)
+        timeout-minutes: 2
+        run: |
+          set -eu
+          base='https://slg-api.thelaunchera.workers.dev'
+          origin='https://gym.thelaunchera.com'
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          for route in apps/access apps/preferences studio/session studio/overview studio/inquiries studio/inquiries/update studio/freebies studio/notifications studio/notifications/read studio/editorial studio/products studio/commercial-finance; do
+            cors=$(curl --silent --show-error --max-time 20 --retry 1 -o /dev/null -D "$tmp/headers" -w '%{http_code}' -X OPTIONS "$base/$route" -H "Origin: $origin" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type')
+            status=$(curl --silent --show-error --max-time 20 --retry 1 -o "$tmp/body" -w '%{http_code}' -X POST "$base/$route" -H "Origin: $origin" -H 'Content-Type: application/json' --data '{}')
+            denied=$(curl --silent --show-error --max-time 20 --retry 1 -o /dev/null -w '%{http_code}' -X POST "$base/$route" -H 'Origin: https://invalid.example' -H 'Content-Type: application/json' --data '{}')
+            echo "Gym /$route: preflight=$cors unsigned=$status foreign-origin=$denied"
+            test "$cors" = 204
+            grep -qi '^access-control-allow-origin: https://gym.thelaunchera.com' "$tmp/headers"
+            test "$status" = 401
+            node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(r.error!=="Unauthorized")process.exit(1)' "$tmp/body"
+            test "$denied" = 403
+          done
       - name: Verify preinstalled Chromium and WebKit
         timeout-minutes: 2
         run: |
           node --input-type=module -e 'import { chromium, webkit } from "playwright"; for (const engine of [chromium, webkit]) { const browser = await engine.launch({headless:true,timeout:30000}); await browser.close(); }'
       - name: Test Workout transfer in Chromium and WebKit
         run: node qa/qa-workout-transfer-browser.mjs
+      - name: Smoke test original Studio with Neon mock in Chromium and iPhone WebKit
+        run: node qa/qa-slg-studio-neon-browser.mjs
       - name: Run iPhone and desktop Coach Desk smoke tests
         run: node qa/calendar-smoke.mjs
-      - name: Check public Gym HTTP routes (read-only, no deploy)
-        if: always()
+      - name: Certify published Gym routes and exact Coach Desk Safari release (read-only)
+        if: github.event_name == 'pull_request' && github.head_ref == 'audit/slg-external-http-readonly-20261210'
+        timeout-minutes: 4
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, socket, ssl, urllib.error, urllib.parse, urllib.request
+          import hashlib, json, ssl, urllib.parse, urllib.request
+          from html.parser import HTMLParser
           from pathlib import Path
           host = "gym.thelaunchera.com"
-          routes = ["/self-love-gym/", "/workout/", "/eating/", "/apps/self-love-gym/", "/self-love-gym/studio/", "/email-preferences/"]
-          results = []
-          try:
-              resolved = sorted({info[4][0] for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)})
-          except Exception as exc:
-              resolved = []
-              dns_error = str(exc)
-          else:
-              dns_error = None
+          origin = "https://" + host
+          context = ssl.create_default_context()
+          class SameHost(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  target = urllib.parse.urlsplit(newurl)
+                  if target.scheme != "https" or target.hostname != host:
+                      raise RuntimeError("Unexpected redirect outside Gym")
+                  return super().redirect_request(req, fp, code, msg, headers, newurl)
+          opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), SameHost())
+          def read(path, headers=None):
+              url = urllib.parse.urljoin(origin, path)
+              target = urllib.parse.urlsplit(url)
+              assert target.scheme == "https" and target.hostname == host
+              req = urllib.request.Request(url, headers={"User-Agent": "SLG-CI-readonly-route-check/2.0", "Cache-Control": "no-cache", **(headers or {})})
+              with opener.open(req, timeout=15) as response:
+                  assert response.status == 200
+                  assert urllib.parse.urlsplit(response.url).hostname == host
+                  content = response.read(8_000_001)
+                  assert 0 < len(content) <= 8_000_000
+                  return response.url, response.headers.get_content_type(), content
+          routes = ["/self-love-gym/", "/workout/", "/eating/", "/apps/self-love-gym/", "/demos/self-love-gym-coach-desk/", "/self-love-gym/studio/", "/email-preferences/"]
+          evidence = {"release": "1c1af28923d7c350a0e854301fb95c2f8fe86674", "routes": [], "assets": []}
+          coach = None
           for route in routes:
-              url = "https://" + host + route
-              item = {"route": route, "dns_ok": bool(resolved), "dns_error": dns_error, "status": None, "final_url": None, "tls_ok": False, "error": None}
-              if resolved:
-                  try:
-                      req = urllib.request.Request(url, headers={"User-Agent": "SLG-CI-readonly-route-check/1.0"}, method="GET")
-                      with urllib.request.urlopen(req, timeout=12, context=ssl.create_default_context()) as response:
-                          item["status"] = response.status
-                          item["final_url"] = response.url
-                          item["tls_ok"] = response.url.startswith("https://")
-                          response.read(256)
-                  except urllib.error.HTTPError as exc:
-                      item["status"] = exc.code
-                      item["final_url"] = exc.url
-                      item["tls_ok"] = True
-                      item["error"] = "HTTP status " + str(exc.code)
-                  except Exception as exc:
-                      item["error"] = type(exc).__name__ + ": " + str(exc)
-              results.append(item)
-              print(json.dumps(item, sort_keys=True))
+              url, mime, data = read(route)
+              assert mime == "text/html", (route, mime)
+              evidence["routes"].append({"route": route, "status": 200, "final_url": url, "sha256": hashlib.sha256(data).hexdigest()})
+              print("PASS public route", route, len(data))
+              if route == "/apps/self-love-gym/":
+                  coach = (url, data)
+          class Assets(HTMLParser):
+              refs = []
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  if tag == "script" and attrs.get("src"): self.refs.append(attrs["src"])
+                  if tag == "link" and attrs.get("href"): self.refs.append(attrs["href"])
+          parser = Assets()
+          parser.feed(coach[1].decode("utf-8"))
+          for expected in ["coachDesk-BMi_SLAv.js", "coachDesk-CG5k9F-Q.css"]:
+              candidates = [urllib.parse.urljoin(coach[0], ref) for ref in parser.refs if urllib.parse.urlsplit(ref).path.endswith("/"+expected) or urllib.parse.urlsplit(ref).path == expected]
+              assert len(set(candidates)) == 1, ("published HTML does not reference release asset", expected)
+              url, mime, body = read(candidates[0])
+              if expected.endswith(".js"):
+                  assert mime in ("text/javascript", "application/javascript"), mime
+                  assert b"/studio-auth/coach" in body, "First-party Coach Desk endpoint absent from published JavaScript"
+                  assert b"x-slg-coach-auth" in body.lower(), "Required same-origin request marker absent"
+              else:
+                  assert mime == "text/css", mime
+              evidence["assets"].append({"file": expected, "url": url, "bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()})
+              print("PASS published asset", expected, len(body))
+          for route, header in [("/studio-auth/coach/get-session", "X-SLG-Coach-Auth"), ("/studio-auth/get-session", "X-SLG-Studio-Auth")]:
+              url, mime, body = read(route, {header: "1", "Sec-Fetch-Site": "same-origin"})
+              assert json.loads(body) is None, "Anonymous session must not return an identity"
+              print("PASS anonymous same-origin", route)
           Path("qa-screenshots").mkdir(exist_ok=True)
-          Path("qa-screenshots/slg-external-http.json").write_text(json.dumps({"host": host, "routes": results}, indent=2) + "\n", encoding="utf-8")
-          if any(not r["dns_ok"] or not r["tls_ok"] or r["status"] != 200 or urllib.parse.urlparse(r["final_url"] or "").hostname != host for r in results):
-              raise SystemExit("Gym external HTTP certification failed; no deployment triggered")
+          Path("qa-screenshots/slg-external-http.json").write_text(json.dumps(evidence, indent=2)+"\n", encoding="utf-8")
           PY
       - name: Upload responsive QA screenshots
         if: always()

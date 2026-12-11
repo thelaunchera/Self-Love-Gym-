@@ -1,3 +1,4 @@
+import {approveCoachNewClientDraft} from "./coach-draft-approval.js";
 // Staging-only data operations. No payment creation, provider calls or email delivery.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const email=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
@@ -40,7 +41,7 @@ function normalizeTemplates(raw){
  }
  return out;
 }
-export async function coachDataAction(sql,owner,action,data){
+export async function coachDataAction(sql,owner,action,data,options={}){
  switch(action){
  case 'profile-read': {
   const rows=await sql`select raw_user_meta_data->'coach_business_profile' as profile from auth.users where id=${owner}::uuid`;
@@ -90,9 +91,38 @@ export async function coachDataAction(sql,owner,action,data){
   const rows=await sql`update public.coach_email_queue set status='cancelled',approved_at=null,approved_by=null,locked_at=null,last_error=null where coach_id=${owner}::uuid and id=${data.id}::uuid and status in ('pending','needs_review','failed') returning id`;
   return rows.length===1?ok({id:rows[0].id}):fail(409,'draft_not_editable');
  }
+ case 'email-queue-approve': return approveCoachNewClientDraft(sql,owner,data,options.approval);
  case 'email-queue-list': {
   const items=await sql`select id,event_type,recipient,subject,body,locale,status,scheduled_at,created_at,approved_at,approved_by,attempt_count,last_error,locked_at from public.coach_email_queue where coach_id=${owner}::uuid and status in ('pending','needs_review','failed','sending') order by created_at desc limit 100`;
-  return ok({items});
+  // Expose only server-confirmed availability, never enable approval via the client.
+  return ok({items:items.map(item=>({...item,approval_available:options.approval?.enabled===true&&item.event_type==='new_client'&&item.status==='needs_review'&&item.attempt_count===0&&!item.approved_at&&!item.approved_by&&!item.locked_at}))});
+ }
+ case 'workout-delivery-status': {
+  // Read-only historical receipt lookup. Never prepare, claim, retry or send.
+  if(!object(data)||Object.keys(data).some(k=>k!=='workoutId')||!text(data.workoutId,128)||!data.workoutId.trim()||data.workoutId!==data.workoutId.trim())return fail(400,'invalid_workout');
+  const rows=await sql`select workspace from public.coach_workspaces where user_id=${owner}::uuid limit 2`;
+  if(rows.length>1)return fail(503,'ambiguous_workspace');
+  const workspace=rows[0]?.workspace;
+  const matches=Array.isArray(workspace?.workouts)?workspace.workouts.filter(w=>w?.id===data.workoutId):[];
+  if(matches.length!==1)return fail(matches.length?409:404,'workout_not_found_or_ambiguous');
+  const item=matches[0];
+  if(typeof item.target!=='string'||!item.target.trim()||!Array.isArray(workspace.clients))return ok({status:'unknown'});
+  const clients=workspace.clients.filter(c=>c&&(item.target==='group'||c.id===item.target));
+  if(item.target!=='group'&&clients.length!==1)return ok({status:'unknown'});
+  const ids=new Set();
+  for(const c of clients){if(typeof c.id!=='string'||!c.id.trim()||ids.has(c.id))return ok({status:'unknown'});ids.add(c.id);}
+  const recipients=[...new Set(clients.filter(c=>typeof c.status==='string'&&c.status.trim().toLowerCase()==='active').map(c=>typeof c.email==='string'?c.email.trim().toLowerCase():'').filter(e=>e.length<=254&&email.test(e)))];
+  if(!recipients.length||recipients.length>100)return ok({status:'unknown'});
+  const result=await sql`select public.slg_coach_workout_delivery_status(${owner}::uuid,${data.workoutId},array(select jsonb_array_elements_text(${JSON.stringify(recipients)}::jsonb))) as receipt`;
+  if(result.length!==1||!['sent','pending','failed','unknown'].includes(result[0]?.receipt?.status))return fail(503,'workout_receipt_unavailable');
+  return ok({status:result[0].receipt.status});
+ }
+ case 'payment-status': {
+  const rows=await sql`select stripe_account_id,livemode,connection_status,last_sync_at from public.coach_owned_stripe_connections where coach_id=${owner}::uuid limit 2`;
+  if(rows.length>1)return fail(503,'ambiguous_payment_connection');
+  const c=rows[0];
+  // Stored connection metadata is not proof of a live Stripe provider connection.
+  return ok({connected:false,configured:!!c,accountId:c?.stripe_account_id??null,livemode:c?.livemode??null,connectionStatus:c?.connection_status??'not_connected',lastSyncAt:c?.last_sync_at??null,webhookUrl:null,readOnly:true});
  }
  case 'visit-list': {
   if(data!==undefined)return fail(400,'invalid_visit_request');

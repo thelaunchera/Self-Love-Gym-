@@ -1,0 +1,55 @@
+name: SLG Better Eating production HTTP certification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/slg-better-eating-production-certification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'thelaunchera/Self-Love-Gym-' && (github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/better-eating-production-certification-20261211'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify published assets and unauthenticated Neon boundaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          site=https://gym.thelaunchera.com
+          api=https://slg-api.thelaunchera.workers.dev
+          for route in eating/ eating/account.html shared/slg-neon-free-app-client.js?v=2 shared/slg-free-app-auth.js?v=16 workout/; do
+            name=$(printf %s "$route" | tr '/?=' '___')
+            status=$(curl -sS --max-time 25 -H 'Cache-Control: no-cache' -o "$work/$name" -w '%{http_code}' "$site/$route")
+            echo "$route HTTP $status"
+            [[ "$status" == 200 ]]
+          done
+          grep -Fq 'slg-neon-free-app-client.js?v=2' "$work/eating_"
+          grep -Fq 'slg-free-app-auth.js?v=16" data-auth-provider="neon" data-api-base="https://slg-api.thelaunchera.workers.dev/" data-app-id="better-eating"' "$work/eating_"
+          grep -Fq 'const storageKey="better-eating-planner-v1";' "$work/eating_"
+          grep -Fq 'location.replace("/eating/?account=1")' "$work/eating_account.html"
+          ! grep -Eq 'supabase\.co|signInWithOtp|verifyOtp|first_login|set_email_preferences' "$work/eating_account.html"
+          cmp -s public/shared/slg-neon-free-app-client.js "$work/shared_slg-neon-free-app-client.js_v_2"
+          cmp -s public/shared/slg-free-app-auth.js "$work/shared_slg-free-app-auth.js_v_16"
+          grep -Fq 'data-auth-provider="neon"' "$work/workout_"
+          for route in apps/access apps/preferences; do
+            status=$(curl -sS --max-time 20 -X POST -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' "$api/$route" --data '{"appId":"better-eating","action":"register"}')
+            echo "$route unauthenticated HTTP $status"
+            [[ "$status" == 401 ]]
+          done
+          authbase=https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth
+          status=$(curl -sS --max-time 20 -D "$work/authheaders" -o "$work/session" -w '%{http_code}' -H 'Origin: https://gym.thelaunchera.com' "$authbase/get-session")
+          echo "Neon anonymous session HTTP $status"
+          [[ "$status" == 200 || "$status" == 401 ]]
+          grep -Eiq '^access-control-allow-origin: https://gym\.thelaunchera\.com[[:space:]]*$' "$work/authheaders"
+          grep -Eiq '^access-control-allow-credentials: true[[:space:]]*$' "$work/authheaders"
+          if [[ "$status" == 200 ]]; then
+            jq -e '.==null or (.user==null and .session==null)' "$work/session" >/dev/null
+          fi
+          echo "Published Better Eating assets and account route certified; anonymous authentication boundaries verified. No real OTP, sign-in or email performed." | tee -a "$GITHUB_STEP_SUMMARY"

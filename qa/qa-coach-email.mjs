@@ -45,3 +45,36 @@ assert(mediaTransport.includes("new URL(path, 'https://slg-coach-media.thelaunch
 assert(mediaTransport.includes("window.location.origin !== 'https://gym.thelaunchera.com'"));
 assert(mediaTransport.includes("redirect: 'error'") && mediaTransport.includes("credentials: 'omit'"));
 assert(client.includes("VITE_SLG_R2_MEDIA_ENABLED !== 'true'"));
+
+const [neonData,neonSession,coachData] = await Promise.all([
+ readFile('src/neonCoachDataClient.ts','utf8'),
+ readFile('src/neonCoachSession.ts','utf8'),
+ readFile('neon/functions/coach-auth-bridge/coach-data.js','utf8'),
+]);
+const approvalTransport=client.slice(client.indexOf('  async approve(item: Pick<CoachEmailQueueItem'),client.indexOf('  async cancel(id: string)',client.indexOf('  async approve(item: Pick<CoachEmailQueueItem')));
+assert(approvalTransport.includes('user.userId!==expectedOwnerId'));
+assert(approvalTransport.includes('createProductionCoachSession(expectedOwnerId).queue.approve(item)'));
+assert(approvalTransport.indexOf('return;')<approvalTransport.indexOf("await coachEmailRequest({ action: 'queue-approve'"));
+assert(neonData.includes("call('email-queue-approve',draft)") && neonData.includes("result.status!=='pending'"));
+assert(neonSession.includes('guard(()=>data.approveEmailDraft(value))'));
+assert(coachData.includes("approval_available:options.approval?.enabled===true"));
+assert(app.includes('item.approval_available !== true'));
+assert(app.includes('coachEmailQueue.approve({id:item.id,recipient:item.recipient,subject:item.subject,body:item.body,locale:item.locale},expectedOwnerId)'));
+assert(app.includes('Not sent yet.'));
+assert(app.includes('neonLoginEnabled ? coachEmailMailbox.status().catch'));
+console.log('Neon approval UI contract, owner binding, fail-closed availability, no legacy fallback and honest queued status passed.');
+
+const workoutTransport=await readFile('src/neonWorkoutDelivery.ts','utf8');
+assert(workoutTransport.includes('https://slg-api.thelaunchera.workers.dev/coach/workout/send'));
+assert(workoutTransport.includes('JSON.stringify({expectedOwnerId,workoutId,revision,locale,confirm:true})'));
+assert(workoutTransport.includes("credentials:'omit'")&&workoutTransport.includes("redirect:'error'"));
+assert(workoutTransport.includes("v.ownerId!==expectedOwnerId")&&workoutTransport.includes("v.sent+v.pending+v.review+v.remaining!==v.total"));
+const workoutSend=client.slice(client.indexOf('export async function sendCoachWorkout'),client.indexOf('export async function getCoachWorkoutDeliveryStatus'));
+assert(workoutSend.includes('user.userId!==expectedOwnerId')&&workoutSend.includes('sendNeonWorkout(expectedOwnerId,workoutId,revision,locale)'));
+assert(workoutSend.indexOf('return sendNeonWorkout')<workoutSend.indexOf('legacyOnly()'));
+assert(app.includes('const reviewedRevision=workspace.revision'));
+assert(app.includes('sendCoachWorkout(item.id, language, owner, reviewedRevision)'));
+assert(app.includes('Continuar envío')&&app.includes('receipt.native')&&app.includes('receipt.remaining>0'));
+assert(neonData.includes("call('workout-delivery-status',{workoutId})"));
+assert(coachData.includes("case 'workout-delivery-status'"));
+console.log('Neon workout UI transport, explicit confirmation, saved revision and partial receipt contract passed.');

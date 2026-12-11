@@ -1,0 +1,23 @@
+name: SLG authenticated workout route no-send QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/slg-api/worker.js'
+      - 'cloudflare/slg-api/coach-workout-*.mjs'
+      - '.github/workflows/slg-workout-authenticated-route.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check cloudflare/slg-api/worker.js
+      - run: node --test cloudflare/slg-api/coach-workout-delivery-plan.test.mjs cloudflare/slg-api/coach-workout-native-send.test.mjs cloudflare/slg-api/coach-workout-route.test.mjs

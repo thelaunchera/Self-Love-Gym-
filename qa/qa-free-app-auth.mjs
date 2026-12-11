@@ -12,6 +12,12 @@ const authFunction = readFileSync("supabase/functions/slg-app-auth-link/index.ts
 const supabaseConfig = readFileSync("supabase/config.toml", "utf8");
 
 new Script(auth, { filename: "slg-free-app-auth.js" });
+const neonClient=readFileSync("public/shared/slg-neon-free-app-client.js","utf8");
+new Script(neonClient,{filename:"slg-neon-free-app-client.js"});
+assert(auth.includes('script?.dataset.authProvider==="neon"') && auth.includes('state.client.auth.sendOtp(email)'),"Neon OTP must use an explicit opt-in and preserve the existing auth path");
+assert(workout.includes("../shared/slg-neon-free-app-client.js?v=2") && workout.includes('data-auth-provider="neon"') && workout.includes('data-api-base="https://slg-api.thelaunchera.workers.dev/"'),"Workout must explicitly select Neon and the existing Gym Worker");
+assert(eating.includes("../shared/slg-neon-free-app-client.js?v=2") && eating.includes('data-auth-provider="neon"') && eating.includes('data-api-base="https://slg-api.thelaunchera.workers.dev/"'),"Better Eating uses the existing Neon Auth Worker");
+assert(workoutWorker.includes("slg-neon-free-app-client.js?v=2"),"Workout PWA must cache the current Neon client");
 new Script(workoutApp, { filename: "self-love-gym-workout.js" });
 assert(auth.includes("/functions/v1/slg-app-auth-link"), "Free-app sign-in must use the dedicated auth-link Edge Function");
 assert(!auth.includes("signInWithOtp"), "Free-app sign-in must not use Supabase's built-in OTP email sender");
@@ -20,7 +26,7 @@ assert(auth.includes("COOLDOWN_KEY"), "A per-app cooldown must persist across re
 assert(auth.includes("15*60*1000"), "HTTP 429 must activate the 15-minute cooldown");
 assert(auth.includes("Date.now()+60000"), "Normal requests must activate a 60-second client cooldown");
 assert(auth.includes("state.cooldownUntil-Date.now()+100"), "Persisted cooldown must expire after reload instead of leaving the button disabled");
-assert(workout.includes("../shared/slg-free-app-auth.js?v=14"), "Workout must load the full-name enabled shared auth gate");
+assert(workout.includes("../shared/slg-free-app-auth.js?v=15"), "Workout must load the full-name enabled shared auth gate");
 assert(workout.includes('data-app-id="self-love-gym-free"'), "Workout must retain its own free-app identity");
 assert(workout.includes("../vendor/supabase.js?v=2.117.2"), "Workout must use the pinned local Supabase client");
 assert(workout.includes("./app.js?v=16") && workout.includes("./style.css?v=7") && workout.includes("./presentation.css?v=10"), "Workout must load its versioned app and visual assets");
@@ -33,7 +39,7 @@ for (const asset of ["greeting-3d.webp","icon.svg","icon-192.png","icon-512.png"
   assert(workoutWorker.includes(`'./${asset}'`), `Workout offline cache is missing: ${asset}`);
 }
 assert(existsSync("public/vendor/supabase.js"), "Pinned local Supabase client must be published with the workout app");
-assert(eating.includes("../shared/slg-free-app-auth.js?v=14"), "Better Eating must load the full-name enabled shared auth gate");
+assert(eating.includes("../shared/slg-free-app-auth.js?v=16"), "Better Eating must load the full-name enabled shared auth gate");
 assert(eating.includes('data-app-id="better-eating"'), "Better Eating must retain its own app ID");
 assert(!eating.includes("localhost:3000"), "Better Eating must not contain a localhost auth destination");
 assert(auth.includes('pattern="[0-9]{6,8}" maxlength="8" minlength="6"') && auth.includes("if(!/^\\d{6,8}$/.test(token))"), "Shared auth UI must accept Supabase six-to-eight digit codes");
@@ -61,11 +67,13 @@ assert(auth.includes("photo-1490645935967-10de6ba17061"), "Better Eating must us
 assert(auth.includes('data-app-id="self-love-gym-free"') && auth.includes('data-app-id="better-eating"'), "Both app-specific visual themes must remain isolated");
 
 const account = readFileSync("public/eating/account.html", "utf8");
-new Script(account.slice(account.indexOf("<script>(()=>") + 8, account.lastIndexOf("</script>")), { filename: "better-eating-account.js" });
-assert(account.includes("/functions/v1/slg-app-auth-link"), "Better Eating account must use the shared OTP email sender");
-assert(account.includes("verifyOtp({email:pendingEmail,token,type:verificationType})") && account.includes("slice(0,8)") && account.includes("maxlength=\"8\" pattern=\"[0-9]{6,8}\""), "Better Eating account must verify Supabase six-to-eight digit codes");
-assert(!account.includes("signInWithOtp"), "Better Eating account must not send a separate magic-link email");
-assert(account.includes("font:16px/1.5 system-ui"), "Better Eating account email input must not trigger iPhone Safari auto-zoom");
+const accountScript = new Script(account.slice(account.indexOf("<script>(()=>") + 8, account.lastIndexOf("</script>")), {filename:"better-eating-account.js"});
+let accountTarget;
+accountScript.runInNewContext({location:{replace:target=>{accountTarget=target},search:"?followups=1&token=untrusted",hash:"#access_token=untrusted"}});
+assert.equal(accountTarget,"/eating/?account=1","Legacy account route must retain the destination without forwarding token or consent");
+assert(account.includes('href="/eating/?account=1"') && account.includes('name="referrer" content="no-referrer"'),"Provide a safe fallback account link");
+assert(!/supabase\.co|signInWithOtp|verifyOtp|first_login|set_email_preferences/.test(account),"Legacy account route must not perform a second authentication or consent write");
+assert(auth.includes('USE_NEON&&APP_ID==="better-eating"&&new URLSearchParams(location.search).get("account")==="1"')&&auth.includes('url.searchParams.delete("account")'),"Only verified Better Eating sessions may open the shared account panel");
 console.log("Free-app auth QA passed: shared OTP endpoint, rate-limit cooldowns, migrated Workout PWA, Better Eating identity and account OTP flow, and JavaScript syntax.");
 
 const reminderScript=readFileSync("public/shared/slg-free-notifications.js","utf8");
@@ -77,3 +85,96 @@ for (const page of [workout,eating]) assert(page.includes('id="slg-startup"'), "
 assert(workout.includes('<img src="/self-love-gym/favicon-heart.svg?v=3"'), "Workout loader must use its own brand heart");
 assert(eating.includes('<img src="/self-love-gym/photos/eating-icon-2026.jpeg?v=2"') && eating.includes('<strong>BETTER EATING</strong>'), "Better Eating loader must use its own favicon and name");
 assert(auth.includes('id="slg-auth-overlay" hidden') && auth.includes('restoring:true') && auth.includes('function finishRestore()'), "Login must stay hidden until authentication restoration completes");
+
+ 
+// Execute the shared Neon client in fresh browser-like contexts, with a
+// simulated provider cookie. No network, real OTP, or persisted bearer token.
+{
+ const provider={signedIn:false,otpRequests:0,signouts:0,fail:false,malformed:false};
+ const user={id:"fixture-user",email:"fixture@example.invalid",emailVerified:true,name:"Fixture"};
+ const mockFetch=async(url,options)=>{
+  assert.equal(options.credentials,"include","Auth must use provider session cookies");
+  const route=new URL(url).pathname.replace("/neondb/auth","");
+  if(provider.fail)throw Error("Temporary connection failure");
+  const json=(body,headers={})=>new Response(JSON.stringify(body),{status:200,headers});
+  if(route==="/get-session")return provider.malformed?json({unexpected:true}):provider.signedIn?json({user,session:{userId:user.id,expiresAt:new Date(Date.now()+3600000).toISOString()}},{"set-auth-jwt":"fixture.jwt.token"}):new Response(JSON.stringify({error:"Unauthorized"}),{status:401});
+  if(route==="/email-otp/send-verification-otp"){provider.otpRequests++;return json({ok:true});}
+  if(route==="/sign-in/email-otp"){assert.equal(JSON.parse(options.body).otp,"123456");provider.signedIn=true;return json({ok:true});}
+  if(route==="/sign-out"){provider.signouts++;provider.signedIn=false;return json({ok:true});}
+  throw Error("Unexpected simulated auth request: "+route);
+ };
+ const freshClient=()=>{
+  const window={};
+  new Script(neonClient).runInNewContext({window,fetch:mockFetch,URL,AbortSignal,Date,Number,Set,Object});
+  return window.SLGNeonFreeApp.createClient("https://gym.thelaunchera.com/");
+ };
+ const first=freshClient();
+ assert.equal((await first.auth.getSession()).data.session,null);
+ await first.auth.sendOtp(user.email);
+ await first.auth.verifyOtp({email:user.email,token:"123456"});
+ for(const app of ["Workout","Better Eating","Workout reopened","Better Eating reopened"]){
+  const reopened=freshClient();
+  assert.equal((await reopened.auth.getSession()).data.session.user.id,user.id,app+" must restore provider session");
+  assert.equal(provider.otpRequests,1,app+" must not trigger another OTP");
+ }
+ provider.malformed=true;
+ await assert.rejects(freshClient().auth.getSession(),/Invalid Neon session response/);
+ assert.equal(provider.otpRequests,1,"Malformed response must not request OTP");
+ provider.malformed=false;
+ provider.fail=true;
+ await assert.rejects(freshClient().auth.getSession(),/Temporary connection failure/);
+ assert.equal(provider.otpRequests,1,"Temporary outage must not request OTP");
+ provider.fail=false;
+ assert.equal((await freshClient().auth.getSession()).data.session.user.id,user.id);
+ await freshClient().auth.signOut();
+ assert.equal(provider.signouts,1);
+ assert.equal((await freshClient().auth.getSession()).data.session,null,"Logout invalidates provider session");
+ assert.equal(provider.otpRequests,1);
+ assert(auth.includes("const existing=await state.client.auth.getSession()")&&auth.indexOf("const existing=await state.client.auth.getSession()")<auth.indexOf("await state.client.auth.sendOtp(email)"),"Shared gate must check existing session before sending OTP");
+ console.log("Workout / Better Eating simulated session persistence, recovery, explicit logout and OTP count QA passed.");
+}
+const coachApp=readFileSync("src/App.tsx","utf8");
+assert(coachApp.includes("if(neonLoginEnabled&&!missingSession)setNeonRestoreBlocked(true)")&&coachApp.includes("if(neonRestoreBlocked){await restore();return;}")&&coachApp.includes("const existing=await neonCoachAuth.getUser();if(existing){await restore();return;}"),"Coach Desk must retry verified session before requesting new OTP");
+console.log("Coach Desk restore-before-OTP source contract verified (runtime browser test still required).");
+
+
+ // Exercise the existing public bearer-link page without a real network or account.
+ {
+  const page=readFileSync("public/email-preferences/index.html","utf8");
+  assert(page.includes('data-email-preferences-provider="legacy"'),"Keep legacy unsubscribe active until the coordinated cutover");
+  assert(page.includes('name="referrer" content="no-referrer"'));
+  const source=page.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const token="00000000-0000-4000-8000-000000000000";
+  async function simulate(provider,search,reply,language="en"){
+   const requests=[],elements={title:{},description:{},unsubscribe:{addEventListener(_,fn){this.click=fn;}},message:{}};
+   const document={documentElement:{dataset:{emailPreferencesProvider:provider}},getElementById:id=>elements[id]};
+   new Script(source).runInNewContext({document,navigator:{language},location:{search},URLSearchParams,fetch:async(url,options)=>{requests.push({url,options});return reply();}});
+   assert.equal(requests.length,0,"Opening a link must not revoke consent");
+   if(elements.unsubscribe.click)await elements.unsubscribe.click();
+   return {requests,elements};
+  }
+  const ok=()=>({ok:true,status:200,json:async()=>({ok:true})});
+  const legacy=await simulate("legacy","?token="+token,ok);
+  assert.equal(legacy.requests.length,1);
+  assert.match(legacy.requests[0].url,/\.supabase\.co\/functions\/v1\/slg-app-email-unsubscribe$/);
+  assert.equal(legacy.elements.unsubscribe.hidden,true);
+  const neon=await simulate("neon","?token="+token+"&provider=legacy",ok,"es");
+  assert.equal(neon.requests.length,1);
+  assert.equal(neon.requests[0].url,"https://slg-api.thelaunchera.workers.dev/apps/email/unsubscribe");
+  assert.equal(neon.requests[0].options.headers.apikey,undefined);
+  assert.equal(neon.requests[0].options.referrerPolicy,"no-referrer");
+  assert.equal(neon.requests[0].options.redirect,"error");
+  assert.equal(JSON.parse(neon.requests[0].options.body).token,token);
+  assert.equal(neon.elements.unsubscribe.hidden,true);
+  for(const reply of [()=>({ok:false,status:503,json:async()=>({error:"disabled"})}),()=>({ok:true,status:200,json:async()=>({})}),()=>{throw Error("ambiguous");}]){
+   const failed=await simulate("neon","?token="+token,reply);
+   assert.equal(failed.requests.length,1,"No automatic retry against legacy");
+   assert.equal(failed.elements.unsubscribe.disabled,false);
+   assert.notEqual(failed.elements.unsubscribe.hidden,true);
+  }
+  for(const [provider,search] of [["unknown","?token="+token],["neon","?token=invalid"],["legacy",""]]){
+   const invalid=await simulate(provider,search,ok);
+   assert.equal(invalid.requests.length,0);assert.equal(invalid.elements.unsubscribe.disabled,true);
+  }
+  console.log("Email preference page provider isolation, explicit revocation and failure handling QA passed.");
+ }

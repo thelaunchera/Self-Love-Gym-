@@ -1,3 +1,5 @@
+import { coachSessionRequest } from './coachAuthTransport';
+import { sendNeonWorkout } from './neonWorkoutDelivery';
 import { neonCoachAuth } from './neonCoachAuth';
 import { createProductionCoachSession } from './neonCoachSession';
 export const neonLoginEnabled = import.meta.env.VITE_SLG_NEON_LOGIN_ENABLED === 'true';
@@ -157,6 +159,12 @@ export const api = {
 
 export const coachStripe = {
   async request(action: string, payload: Record<string, unknown> = {}) {
+    if(neonLoginEnabled){
+      if(Object.keys(payload).length!==0)throw Error('Unexpected payment request parameters.');
+      if(action==='status')return {ok:true,...await (await neonOperations()).payments.status()};
+      if(action==='list')return {ok:true,...await (await neonOperations()).payments.list()};
+      throw Error('Stripe operations are read-only during the secure migration.');
+    }
     legacyOnly();
     const { data, error } = await supabase.functions.invoke('coach-owned-stripe', { body: { action, ...payload } });
     if (error) throw error;
@@ -262,6 +270,7 @@ export type CoachAssignmentOption = { coach_id: string; email: string; provider:
 
 export type CoachEmailQueueItem = {
   id: string;
+  approval_available?: boolean;
   event_type: 'inquiry' | 'new_client' | 'session_reminder' | 'checkin_reminder';
   recipient: string;
   subject: string;
@@ -311,8 +320,14 @@ export const coachEmailQueue = {
     if(neonLoginEnabled){await (await neonOperations()).queue.edit(item);return;}
     await coachEmailRequest({ action: 'queue-update', ...item, message: item.body });
   },
-  async approve(id: string) {
-    await coachEmailRequest({ action: 'queue-approve', id });
+  async approve(item: Pick<CoachEmailQueueItem, 'id' | 'recipient' | 'subject' | 'body' | 'locale'>, expectedOwnerId: string) {
+    if(neonLoginEnabled){
+      const user=await neonCoachAuth.getUser();
+      if(!user||user.userId!==expectedOwnerId)throw Error('Coach session changed. Sign in again.');
+      await createProductionCoachSession(expectedOwnerId).queue.approve(item);
+      return;
+    }
+    await coachEmailRequest({ action: 'queue-approve', id: item.id });
   },
   async cancel(id: string) {
     if(neonLoginEnabled){await (await neonOperations()).queue.cancel(id);return;}
@@ -397,14 +412,24 @@ export async function sendCoachPaymentConfirmation(paymentId: string, locale: 'e
   return data.id;
 }
 
-export async function sendCoachWorkout(workoutId: string, locale: 'en' | 'es') {
+export async function sendCoachWorkout(workoutId: string, locale: 'en' | 'es', expectedOwnerId?: string, revision?: number) {
+  if(neonLoginEnabled){
+    const user=await neonCoachAuth.getUser();
+    if(!user||user.userId!==expectedOwnerId||revision===undefined)throw Error('Coach session changed or workout not saved.');
+    return sendNeonWorkout(expectedOwnerId,workoutId,revision,locale);
+  }
     legacyOnly();
   const { data, error } = await supabase.functions.invoke('slg-coach-email', { body: { action: 'send-workout', workoutId, locale } });
   if (error || !data?.ok) throw new Error('Workout delivery could not be confirmed.');
-  return { sent: Number(data.sent ?? 0), confirmed: data.status === 'sent', queued: Number(data.queued ?? 0) };
+  return { native:false as const, sent: Number(data.sent ?? 0), confirmed: data.status === 'sent', queued: Number(data.queued ?? 0), remaining:0, review:0, blocked:null };
 }
 
-export async function getCoachWorkoutDeliveryStatus(workoutId: string) {
+export async function getCoachWorkoutDeliveryStatus(workoutId: string, expectedOwnerId?: string) {
+  if(neonLoginEnabled){
+    const user=await neonCoachAuth.getUser();
+    if(!user||user.userId!==expectedOwnerId)throw Error('Coach session changed.');
+    return createNeonCoachDataClient(expectedOwnerId,fetch,'production').getWorkoutDeliveryStatus(workoutId);
+  }
     legacyOnly();
   const { data, error } = await supabase.functions.invoke('slg-coach-email', { body: { action: 'workout-delivery-status', workoutId } });
   if (error || !data?.ok || !['sent','pending','failed','unknown'].includes(data.status)) throw new Error('Could not read delivery status.');
@@ -451,8 +476,7 @@ async function coachR2Request(path: string, method: 'POST' | 'PUT', body: BodyIn
 async function uploadCoachMediaR2(file: File, kind: 'photo' | 'video' | 'document'): Promise<CoachMediaReceipt> {
   const owner = neonLoginEnabled ? await neonCoachAuth.getUser() : null;
   if(neonLoginEnabled && !owner)throw Error('Verified Coach Desk session required.');
-  const authUrl = configuredNeonAuth();
-  const session = await fetch(authUrl.href.replace(/\/$/, '') + '/get-session', {
+  const session = neonLoginEnabled ? await coachSessionRequest() : await fetch(configuredNeonAuth().href.replace(/\/$/, '') + '/get-session', {
     credentials: 'include', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
   });
   if (!session.ok) throw new Error('Sign in with Neon Auth to use private storage.');
@@ -497,7 +521,7 @@ async function readCoachR2(request_id: string, action: 'r2_status' | 'r2_downloa
   if (!coachR2Enabled() || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(request_id)) throw Error('Private media unavailable.');
   const owner = neonLoginEnabled ? await neonCoachAuth.getUser() : null;
   if (neonLoginEnabled && !owner) throw Error('Verified Coach Desk session required.');
-  const session = await fetch(configuredNeonAuth().href.replace(/\/$/, '') + '/get-session', {credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+  const session = neonLoginEnabled ? await coachSessionRequest() : await fetch(configuredNeonAuth().href.replace(/\/$/, '') + '/get-session', {credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
   if (!session.ok) throw Error('Private media session unavailable.');
   const token = session.headers.get('set-auth-jwt');
   const identity = await session.json();

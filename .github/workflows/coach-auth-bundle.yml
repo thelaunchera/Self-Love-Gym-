@@ -23,6 +23,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: node workspace.test.mjs
       - run: node coach-data.test.mjs
+      - run: node --test stripe-oauth-install.test.mjs
       - run: npm run bundle
       - name: Verify standalone bundle without installed dependencies
         run: |
@@ -41,3 +42,32 @@ jobs:
       - name: Export compiled public source bundle for staging deployment
         run: |
           python -c 'import base64,pathlib; p=pathlib.Path("'"$RUNNER_TEMP"'/coach-auth-bundle/coachauthbridge.zip"); s=base64.b64encode(p.read_bytes()).decode(); print("BRIDGE_ZIP_START"); [print("BRIDGE_CHUNK:"+s[i:i+2048]) for i in range(0,len(s),2048)]; print("BRIDGE_ZIP_END")'
+
+      - name: Verify existing Neon staging HTTP boundary
+        env:
+          BRIDGE_URL: https://br-young-shape-betnktlh-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech
+        run: |
+          set -euo pipefail
+          host="${BRIDGE_URL#https://}"
+          if ! getent ahosts "$host" >/dev/null; then
+            echo "::error::Neon staging DNS resolution failed"
+            exit 1
+          fi
+          echo "DNS resolution passed"
+          probe() {
+            local expected="$1" method="$2" route="$3" token="$4"
+            local code rc=0
+            code=$(curl --silent --show-error --connect-timeout 15 --max-time 30 --proto '=https' -o "$RUNNER_TEMP/slg-http.json" -w '%{http_code}' -X "$method" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' -H "Authorization: $token" --data '{"action":"payment-status"}' "$BRIDGE_URL$route") || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::HTTP transport failure (curl exit $rc) on $route"
+              return 1
+            fi
+            echo "$method $route -> HTTP $code (expected $expected)"
+            test "$code" = "$expected"
+          }
+          probe 405 GET / ''
+          probe 401 POST / ''
+          probe 401 POST /coach-data ''
+          probe 401 POST /coach-data 'Bearer invalid.jwt.token'
+          echo 'DNS, HTTPS, and unauthenticated payment-route rejection passed.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Real authenticated payment access remains a separate acceptance gate.' >> "$GITHUB_STEP_SUMMARY"
