@@ -125,6 +125,7 @@ try {
       }
       if(query.includes("SELECT id FROM neon_auth."))return Response.json({rows:identity&&params[0]===subject?[{id:subject}]:[]});
       if(query.includes("JOIN public.app_admins"))return Response.json({rows:admin&&params[0]===subject?[{ownerId:owner}]:[]});
+      if(query.includes("SELECT count(*)::int AS devices FROM public.web_push_devices")){assert.deepEqual(params,[owner]);assert.match(query,/app_id=\x27slg-studio\x27/);return Response.json({rows:[{devices:2}]});}
       throw Error("Unexpected query");
     };
     const encode=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
@@ -152,6 +153,25 @@ try {
       keyMode="active";identity=false;assert.equal((await call(good)).status,401);
       identity=true;admin=false;assert.equal((await call(good)).status,403);
       admin=true;assert.equal((await call(good)).status,200);
+      const push=(body,t=good,o=origin,e=authEnv)=>inspect(new Request("https://worker.example.invalid/studio/push",{method:"POST",headers:{Origin:o,Authorization:"Bearer "+t,"Content-Type":"application/json"},body:JSON.stringify(body)}),e);
+      const status=await push({action:"status"});
+      assert.equal(status.status,200);
+      assert.equal(status.body.registeredDevices,2);
+      assert.equal(status.body.ready,false);
+      assert.equal(status.body.dispatchEnabled,false);
+      assert.equal(status.body.publicKey,null);
+      assert.equal(status.body.reason,"production_diagnostic_only");
+      for(const action of ["subscribe","unsubscribe","test_push"]){
+        const before=sqlCalls.length;
+        const blocked=await push({action});
+        assert.equal(blocked.status,503);
+        assert.equal(blocked.body.code,"push_production_disabled");
+        assert.equal(sqlCalls.length-before,3,"Only JWT and owner reads allowed; no device mutation or dispatch");
+      }
+      admin=false;assert.equal((await push({action:"status"})).status,403);admin=true;
+      assert.equal((await push({action:"status"},good,"https://invalid.example")).status,403);
+      assert.equal((await push({action:"status"},good,origin,{...authEnv,ENABLE_STUDIO_CORE_PRODUCTION:"false"})).status,503);
+      console.log("Production push diagnostic: owner-only count, dispatch off, no registration or provider send.");
       console.log("Production Studio JWT: exact active public key, Ed25519 signature, issuer/audience/expiry, verified identity, owner denial and database outage verified without external calls.");
     }finally{globalThis.fetch=savedFetch}
   }

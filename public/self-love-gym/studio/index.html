@@ -1067,7 +1067,9 @@ async function runPushDiagnostic(btn,status){
   btn.disabled=true;
   try{
    const result=await studioNeonCall("/studio/push",{action:"status"});
-   status.textContent=(studioLang==="es"?"Dispositivos registrados: ":"Registered devices: ")+Number(result.registeredDevices||0)+" · "+(result.ready?(studioLang==="es"?"VAPID validado; envío individual disponible.":"VAPID verified; individual test enabled."):(studioLang==="es"?"VAPID no disponible.":"VAPID unavailable."));
+   const vapidLabel=result.vapid?.configured?(studioLang==="es"?"VAPID validado":"VAPID verified"):(studioLang==="es"?"VAPID no disponible":"VAPID unavailable");
+   const deliveryLabel=result.ready?(studioLang==="es"?"envío individual disponible":"individual test enabled"):(studioLang==="es"?"envío aún desactivado":"dispatch still disabled");
+   status.textContent=(studioLang==="es"?"Dispositivos registrados: ":"Registered devices: ")+Number(result.registeredDevices||0)+" · "+vapidLabel+" · "+deliveryLabel;
   }catch(e){status.textContent="Push: "+(e.message||"Unavailable")}
   finally{btn.disabled=false}
   return;
