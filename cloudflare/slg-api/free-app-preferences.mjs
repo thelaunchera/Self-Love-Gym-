@@ -1,3 +1,4 @@
+import {nativeRegisterSql} from "./native-app-email.mjs";
 // Public-app preferences for verified Neon Auth users.
 // Verified legacy identities keep the existing preferences table, so the current
 // unsubscribe and follow-up processor continues to observe their consent.
@@ -89,6 +90,13 @@ export async function handleFreeAppPreferences(req,userId,query,options={}){
   if(rows.length!==1)return {status:409,body:{error:"Preferences require reconciliation"}};
   if(action==="preferences"&&consent&&rows[0].token_matches!==true)return {status:409,body:{error:"Preferences require reconciliation"}};
   return preferenceResult(rows[0],locale);
+ }
+ // Native queue is available only after the explicitly dated production cutover.
+ if(options.nativeStart&&map.length===0&&action!=="read"){
+  const rows=await query(nativeRegisterSql,[userId,appId,consent,locale,action,options.nativeStart,VERSION]);
+  if(rows.length>1)throw Error("Ambiguous native registration");
+  if(rows.length===1)return preferenceResult(rows[0],locale);
+  // Pre-cutover or legacy-matched identities remain on the prior preference path.
  }
  // A verified email owner may revoke marketing for that address even while
  // an old Supabase-to-Neon identity mapping is still awaiting certification.
