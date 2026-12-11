@@ -55,6 +55,6 @@ export async function prepareStudioPush({endpoint,p256dh,authKey,vapidPublic,vap
 }
 export async function sendStudioTestPush(env,device,{fetchProvider=fetch}={}){
  const request=await prepareStudioPush({endpoint:device.endpoint,p256dh:device.p256dh,authKey:device.auth_key,vapidPublic:env.WEB_PUSH_VAPID_PUBLIC_KEY,vapidPrivate:env.WEB_PUSH_VAPID_PRIVATE_KEY,vapidSubject:env.WEB_PUSH_VAPID_SUBJECT,body:"Self Love Gym Studio: push test / Prueba de notificación."});
- const res=await fetchProvider(request.url,{method:"POST",headers:request.headers,body:request.payload,redirect:"error",signal:AbortSignal.timeout(8000)});
+ const res=await fetchProvider(request.url,{method:"POST",headers:request.headers,body:request.payload,redirect:"manual",signal:AbortSignal.timeout(8000)});
  return {accepted:res.status===201||res.status===202,code:res.status};
 }

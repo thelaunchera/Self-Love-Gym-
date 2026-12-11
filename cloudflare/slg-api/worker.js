@@ -307,14 +307,15 @@ export default {async fetch(req,env){
    if(raw.length>8192)return json({error:"Request too large"},413);
    let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid request"},400)}
    const action=body?.action;
-   // Production registration is opt-in; dispatch remains disabled in this release.
+   // Production registration and explicit single-device tests are independently gated.
    const registrationEnabled=!production||env.ENABLE_STUDIO_PUSH_REGISTRATION==="true";
-   if(production&&action!=="status"&&(!registrationEnabled||action==="test_push"))return json({error:"Push registration or dispatch pending production certification",code:"push_production_disabled"},503);
+   const dispatchEnabled=registrationEnabled&&(!production||env.ENABLE_STUDIO_PUSH_TEST==="true");
+   if(production&&action!=="status"&&(!registrationEnabled||(action==="test_push"&&!dispatchEnabled)))return json({error:"Push registration or dispatch pending production certification",code:"push_production_disabled"},503);
    if(production&&action==="subscribe"&&!(await studioVapidStatus(env)).configured)return json({error:"Push VAPID unavailable",code:"vapid_invalid"},503);
    if(action==="status"){
     const count=await queryDb("SELECT count(*)::int AS devices FROM public.web_push_devices WHERE user_id=$1::uuid AND app_id='slg-studio'",[admin[0].ownerId]);
     const vapid=await studioVapidStatus(env);
-    return json({ok:true,ready:!production&&vapid.configured,registrationEnabled:registrationEnabled&&vapid.configured,dispatchEnabled:!production&&vapid.configured,reason:production&&!registrationEnabled?"production_diagnostic_only":vapid.configured?null:"vapid_invalid",vapid:{configured:vapid.configured},publicKey:registrationEnabled&&vapid.configured?env.WEB_PUSH_VAPID_PUBLIC_KEY:null,registeredDevices:Number(count[0]?.devices||0)});
+    return json({ok:true,ready:dispatchEnabled&&vapid.configured,registrationEnabled:registrationEnabled&&vapid.configured,dispatchEnabled:dispatchEnabled&&vapid.configured,reason:production&&!registrationEnabled?"production_diagnostic_only":vapid.configured?null:"vapid_invalid",vapid:{configured:vapid.configured},publicKey:registrationEnabled&&vapid.configured?env.WEB_PUSH_VAPID_PUBLIC_KEY:null,registeredDevices:Number(count[0]?.devices||0)});
    }
    if(action==="test_push"){
     const vapid=await studioVapidStatus(env);
@@ -322,6 +323,8 @@ export default {async fetch(req,env){
     if(typeof body.device_id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.device_id))return json({error:"Select a registered device",code:"invalid_device"},400);
     const devices=await queryDb("SELECT id,endpoint,p256dh,auth_key FROM public.web_push_devices WHERE id=$1::uuid AND user_id=$2::uuid AND app_id='slg-studio' LIMIT 1",[body.device_id,admin[0].ownerId]);
     if(devices.length!==1)return json({error:"Device not registered",code:"device_not_found"},404);
+    // Production accepts only the subscription held by the current browser, not a stale device ID alone.
+    if(production&&(body.endpoint!==devices[0].endpoint||body.vapid_public_key!==env.WEB_PUSH_VAPID_PUBLIC_KEY))return json({error:"Current subscription does not match; enable notifications on this device again",code:"subscription_mismatch"},409);
     // Reuse the existing Neon queue: one explicit test per minute and device,
     // with a unique event key to reject concurrent double-taps across Workers.
     const minute=new Date().toISOString().slice(0,16).replace(/[-:T]/g,"");
@@ -344,7 +347,7 @@ export default {async fetch(req,env){
     if(endpoint.protocol!=="https:"||endpoint.username||endpoint.password||endpoint.port||endpoint.hash||!["web.push.apple.com","fcm.googleapis.com","updates.push.services.mozilla.com"].includes(endpoint.hostname)&&!endpoint.hostname.endsWith(".push.apple.com"))return json({error:"Invalid subscription"},400);
     const owner=admin[0].ownerId;
     const device=await queryDb(`INSERT INTO public.web_push_devices(user_id,app_id,endpoint,p256dh,auth_key) VALUES($1::uuid,'slg-studio',$2,$3,$4) ON CONFLICT(endpoint) DO UPDATE SET p256dh=EXCLUDED.p256dh,auth_key=EXCLUDED.auth_key WHERE web_push_devices.user_id=EXCLUDED.user_id AND web_push_devices.app_id=EXCLUDED.app_id RETURNING id`,[owner,sub.endpoint,sub.keys.p256dh,sub.keys.auth]);
-    return device.length===1?json({ok:true,device_id:device[0].id,delivery_enabled:!production&&(await studioVapidStatus(env)).configured}):json({error:"Endpoint already registered to a different user or app"},409);
+    return device.length===1?json({ok:true,device_id:device[0].id,delivery_enabled:dispatchEnabled&&(await studioVapidStatus(env)).configured}):json({error:"Endpoint already registered to a different user or app"},409);
    }
    if(action==="unsubscribe"){
     if(typeof body.device_id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.device_id))return json({error:"Invalid device"},400);

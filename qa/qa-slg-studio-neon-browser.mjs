@@ -105,7 +105,7 @@ async function run(engine,options,label){
   assert.equal(await page.locator('#page-integrations').count(),1,'original Integrations panel preserved');
   assert.equal(await page.locator('#push-diagnostic').isVisible(),true,'Neon push diagnostic visible after owner sign-in');
   await page.locator('#push-test').click();
-  assert.match(await page.locator('#push-diagnostic-status').textContent(),/pending production certification|pendiente de certificación/i,'Production push remains blocked before certification');
+  await page.waitForFunction(()=>/pending production certification|pendiente de certificación/i.test(document.querySelector('#push-diagnostic-status')?.textContent||''));
 
   for(const section of ['inquiries','products','freebies','notifications','editorial','analytics','integrations']){
    await page.evaluate(name=>document.querySelector('button[data-page="'+name+'"]').click(),section);

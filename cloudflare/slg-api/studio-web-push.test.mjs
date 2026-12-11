@@ -43,8 +43,10 @@ test("VAPID JWT and RFC8291 encryption roundtrip without provider network",async
  assert.equal(plaintext.at(-1),2);
  assert.deepEqual(JSON.parse(dec.decode(plaintext.slice(0,-1))),{body:"Push test",tag:"slg-studio-test"});
  let calls=0;
- const accepted=await sendStudioTestPush({WEB_PUSH_VAPID_PUBLIC_KEY:cfg.vapidPublic,WEB_PUSH_VAPID_PRIVATE_KEY:cfg.vapidPrivate,WEB_PUSH_VAPID_SUBJECT:cfg.vapidSubject},{endpoint:cfg.endpoint,p256dh:cfg.p256dh,auth_key:cfg.authKey},{fetchProvider:async(url,options)=>{calls++;assert.equal(url,cfg.endpoint);assert.equal(options.redirect,"error");assert(options.body instanceof Uint8Array);return {status:201}}});
+ const accepted=await sendStudioTestPush({WEB_PUSH_VAPID_PUBLIC_KEY:cfg.vapidPublic,WEB_PUSH_VAPID_PRIVATE_KEY:cfg.vapidPrivate,WEB_PUSH_VAPID_SUBJECT:cfg.vapidSubject},{endpoint:cfg.endpoint,p256dh:cfg.p256dh,auth_key:cfg.authKey},{fetchProvider:async(url,options)=>{calls++;assert.equal(url,cfg.endpoint);assert.equal(options.redirect,"manual");assert(options.body instanceof Uint8Array);return {status:201}}});
  assert.deepEqual(accepted,{accepted:true,code:201});
  assert.equal(calls,1);
+ const redirected=await sendStudioTestPush({WEB_PUSH_VAPID_PUBLIC_KEY:cfg.vapidPublic,WEB_PUSH_VAPID_PRIVATE_KEY:cfg.vapidPrivate,WEB_PUSH_VAPID_SUBJECT:cfg.vapidSubject},{endpoint:cfg.endpoint,p256dh:cfg.p256dh,auth_key:cfg.authKey},{fetchProvider:async(url,options)=>{assert.equal(url,cfg.endpoint);assert.equal(options.redirect,"manual");return {status:302}}});
+ assert.deepEqual(redirected,{accepted:false,code:302});
  await assert.rejects(prepareStudioPush({...cfg,endpoint:"https://evil.example/" }),/not permitted/);
 });
