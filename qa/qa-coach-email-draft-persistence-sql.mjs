@@ -38,6 +38,9 @@ const query=async(q,args)=>{
  return [{inserted:Number(run(bind(q,args)+";"))}];
 };
 const opts={ownerId:owner,start};
+run("UPDATE public.coach_workspaces SET workspace=jsonb_set(workspace,'{clients,0,status}','\"Paused\"'::jsonb);");
+assert.deepEqual(await prepareCoachNewClientDrafts(query,{...opts,mode:"drafts"}),{planned:0,inserted:0});
+run("UPDATE public.coach_workspaces SET workspace=jsonb_set(workspace,'{clients,0,status}','\"Active\"'::jsonb);");
 assert.deepEqual(await prepareCoachNewClientDrafts(query,opts),{planned:1,inserted:0});
 assert.equal(run("SELECT count(*) FROM public.coach_email_queue;"),"0");
 const revoke=async(q,args)=>{if(q===coachDraftPersistSql)run("UPDATE public.coach_email_preferences SET new_client_followups=false;");return query(q,args)};
