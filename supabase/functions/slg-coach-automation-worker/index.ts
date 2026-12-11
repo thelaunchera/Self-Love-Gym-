@@ -124,16 +124,8 @@ async function logsFor(coachId:string,email:string,from:string) {
 async function generateJobs(account:Account,prefs:any,workspace:any,coachUserEmail:string) {
  const now=new Date(),tz=String(prefs.timezone||"America/New_York"),clients=Array.isArray(workspace?.clients)?workspace.clients:[],sessions=Array.isArray(workspace?.sessions)?workspace.sessions:[],checkins=Array.isArray(workspace?.checkins)?workspace.checkins:[];
  const byId=new Map(clients.map((c:any)=>[String(c.id),c]));let created=0;
- if(prefs.new_client_followups)for(const c of clients) {
-  if(c.status==="paused"||!c.email||!c.created_at)continue;
-  const createdAt=new Date(c.created_at);if(isNaN(createdAt.getTime())||createdAt.getTime()+86400000>now.getTime())continue;
-  const email=String(c.email).trim().toLowerCase();if(email===account.email.toLowerCase()||email===coachUserEmail)continue;
-  const prior=await logsFor(account.coach_id,email,c.created_at);if(prior.some((l:any)=>!String(l.event_key??"").startsWith("new_client:"+c.id)))continue;
-  const locale=c.locale==="es"?"es":"en",tpl=renderTemplate(template(workspace,"new_client",locale),{client_name:c.name,coach_name:workspace.coachBrand});
-  const plannerUrl="https://thelaunchera.com/pop-and-peel/planners/mini/";
-  const welcomeBody=tpl.body.includes(plannerUrl)?tpl.body:tpl.body+"\n\n"+(locale==="es"?"Un regalo gratuito de Pop & Peel Studio para organizar tu día y tus hábitos:":"A free gift from Pop & Peel Studio to organize your day and build little habits:")+"\n"+plannerUrl;
-  if(await enqueue(account.coach_id,"new_client:"+c.id,"new_client",email,tpl.subject,welcomeBody,locale,createdAt))created++;
- }
+ // New-client draft generation is migrated to the independently gated Neon Worker.
+ // Historical queued events and every other automation remain unchanged.
  const sessionKeys=new Set<string>();
  if(prefs.session_reminders){
   const candidates=sessions.filter((s:any)=>{

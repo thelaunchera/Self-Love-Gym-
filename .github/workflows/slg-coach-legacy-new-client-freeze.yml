@@ -1,0 +1,44 @@
+name: SLG legacy Coach Desk new-client producer freeze QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/functions/slg-coach-automation-worker/index.ts'
+      - '.github/workflows/slg-coach-legacy-new-client-freeze.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Certify exact scoped removal against reviewed production source
+        run: |
+          git diff --check 67e19e047e1842fc43708730084b2237deb74189
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import {execFileSync} from "node:child_process";
+          import {readFileSync} from "node:fs";
+          const path="supabase/functions/slg-coach-automation-worker/index.ts";
+          const old=execFileSync("git",["show","67e19e047e1842fc43708730084b2237deb74189:"+path],{encoding:"utf8"});
+          const a=old.indexOf(" if(prefs.new_client_followups)for(const c of clients) {");
+          const b=old.indexOf(" const sessionKeys=new Set<string>();",a);
+          assert.ok(a>=0&&b>a);
+          assert.ok(old.slice(a,b).includes('enqueue(account.coach_id,"new_client:"+c.id,"new_client"'));
+          const expected=old.slice(0,a)+" // New-client draft generation is migrated to the independently gated Neon Worker.\n // Historical queued events and every other automation remain unchanged.\n"+old.slice(b);
+          const actual=readFileSync(path,"utf8");
+          assert.equal(actual,expected);
+          for(const s of ["generateInquiryJobs","session_reminders","checkin_reminders","slg_claim_coach_email_queue","stillEligible","verifyToken"])assert.ok(actual.includes(s));
+          assert.ok(!actual.includes('enqueue(account.coach_id,"new_client:"+c.id,"new_client"'));
+          console.log("Only the legacy new-client producer was removed; all other code byte-identical.");
+          JS
+          node --test cloudflare/slg-api/coach-email-draft-plan.test.mjs cloudflare/slg-api/coach-email-draft-persistence.test.mjs cloudflare/slg-api/coach-email-draft-cron.test.mjs
+      - name: Scope
+        run: echo "Source-only verification. No deployment, writes, or real emails." >> "$GITHUB_STEP_SUMMARY"
