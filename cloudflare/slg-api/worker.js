@@ -1,3 +1,4 @@
+import {nativeStart} from "./native-app-email.mjs";
 import { runAppEmailCron } from './app-email-cron.mjs';
 import { handleAppEmailUnsubscribe } from './app-email-unsubscribe.mjs';
 import { sendStudioTestPush } from './studio-web-push.mjs';
@@ -580,7 +581,7 @@ export default {async scheduled(controller,env){
    if(env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER!==new URL(authBase).origin)return json({error:"Access unavailable"},503);
    const id=await validateJwt(req,env,production);
    if(!id)return json({error:"Unauthorized"},401);
-   const result=await handleFreeAppPreferences(req,id,(query,params)=>queryDb(query,params),{pairedCutover:production===true&&env.APP_EMAIL_LEGACY_RETIRED==="true"&&env.APP_EMAIL_NEON_UNSUBSCRIBE_VERIFIED==="true"});
+   const result=await handleFreeAppPreferences(req,id,(query,params)=>queryDb(query,params),{pairedCutover:production===true&&env.APP_EMAIL_LEGACY_RETIRED==="true"&&env.APP_EMAIL_NEON_UNSUBSCRIBE_VERIFIED==="true",nativeStart:production===true?nativeStart(env):null});
    return json(result.body,result.status);
   }catch{return json({error:"Preferences unavailable"},503);}
  }
