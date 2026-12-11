@@ -145,10 +145,10 @@ console.log("Coach Desk restore-before-OTP source contract verified (runtime bro
   assert(page.includes('name="referrer" content="no-referrer"'));
   const source=page.match(/<script>([\s\S]*?)<\/script>/)[1];
   const token="00000000-0000-4000-8000-000000000000";
-  async function simulate(provider,search,reply,language="en"){
+  async function simulate(provider,search,reply,language="en",scriptSource=source){
    const requests=[],elements={title:{},description:{},unsubscribe:{addEventListener(_,fn){this.click=fn;}},message:{}};
    const document={documentElement:{dataset:{emailPreferencesProvider:provider}},getElementById:id=>elements[id]};
-   new Script(source).runInNewContext({document,navigator:{language},location:{search},URLSearchParams,fetch:async(url,options)=>{requests.push({url,options});return reply();}});
+   new Script(scriptSource).runInNewContext({document,navigator:{language},location:{search},URLSearchParams,fetch:async(url,options)=>{requests.push({url,options});return reply();}});
    assert.equal(requests.length,0,"Opening a link must not revoke consent");
    if(elements.unsubscribe.click)await elements.unsubscribe.click();
    return {requests,elements};
@@ -176,5 +176,17 @@ console.log("Coach Desk restore-before-OTP source contract verified (runtime bro
    const invalid=await simulate(provider,search,ok);
    assert.equal(invalid.requests.length,0);assert.equal(invalid.elements.unsubscribe.disabled,true);
   }
+  const nativePage=readFileSync("public/email-preferences/neon/index.html","utf8");
+  assert(nativePage.includes('data-email-preferences-provider="native"'));
+  assert(!nativePage.includes("supabase.co"));
+  const nativeSource=nativePage.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const native=await simulate("native","?token="+token+"&provider=legacy",ok,"es",nativeSource);
+  assert.equal(native.requests.length,1);
+  assert.equal(native.requests[0].url,"https://slg-api.thelaunchera.workers.dev/apps/email/native-unsubscribe");
+  assert.equal(native.requests[0].options.headers.apikey,undefined);
+  assert.equal(native.elements.unsubscribe.hidden,true);
+  const nativeFailure=await simulate("native","?token="+token,()=>({ok:false,status:503,json:async()=>({})}),"en",nativeSource);
+  assert.equal(nativeFailure.requests.length,1);
+  assert.notEqual(nativeFailure.elements.unsubscribe.hidden,true);
   console.log("Email preference page provider isolation, explicit revocation and failure handling QA passed.");
  }
