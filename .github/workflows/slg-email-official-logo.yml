@@ -87,9 +87,29 @@ jobs:
           candidate=$(jq -er 'select(.success==true)|.result.id' "$work/upload.json")
           [[ "$candidate" =~ ^[a-f0-9-]{36}$ ]]
           echo "Candidate version: $candidate"
-          curl -fsS --max-time 30 -H "$auth" "$base/versions/$candidate" > "$work/candidate.json"
+          # A newly uploaded version may not yet be visible on all read endpoints.
+          # Retry transient not-found/rate-limit/server responses; never skip verification.
+          read_candidate() {
+            local label="$1" url="$2" output="$3" status attempt
+            for attempt in 1 2 3 4 5 6 7 8; do
+              status=$(curl -sS --max-time 30 -H "$auth" -o "$output" -w '%{http_code}' "$url") || status=000
+              echo "$label read attempt $attempt/8: HTTP $status"
+              if [[ "$status" == 200 ]]; then
+                jq -e --arg id "$candidate" '.success == true and .result.id == $id' "$output" >/dev/null || { echo "::error::$label returned unexpected version."; return 1; }
+                return 0
+              fi
+              case "$status" in
+                000|404|429|500|502|503|504) ;;
+                *) echo "::error::$label read rejected; no deployment."; return 1 ;;
+              esac
+              if [[ "$attempt" != 8 ]]; then sleep 5; fi
+            done
+            echo "::error::$label not available after bounded retries; no deployment."
+            return 1
+          }
+          read_candidate "candidate bindings" "$base/versions/$candidate" "$work/candidate.json"
           jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/candidate.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); (($a[0].result.resources.bindings)|safe)==($b[0].result.resources.bindings|safe)' >/dev/null
-          curl -fsS --max-time 30 -H "$auth" "$modules/$candidate?include=modules" > "$work/candidate-code.json"
+          read_candidate "candidate modules" "$modules/$candidate?include=modules" "$work/candidate-code.json"
           jq -er '.result.modules[0].content_base64' "$work/candidate-code.json" | base64 -d > "$work/candidate.mjs"
           cmp -s "$work/worker.mjs" "$work/candidate.mjs"
           probe() {
