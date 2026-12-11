@@ -2,7 +2,9 @@
 export function nativeStart(env){
  const v=env.APP_EMAIL_NATIVE_START_AT;
  if(typeof v!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(v)||!Number.isFinite(Date.parse(v))||Date.parse(v)>Date.now())return null;
- return env.APP_EMAIL_LEGACY_RETIRED==="true"&&env.APP_EMAIL_NEON_UNSUBSCRIBE_VERIFIED==="true"&&env.ENABLE_APP_EMAIL_UNSUBSCRIBE==="true"&&!env.STAGING_DATABASE_URL&&(!env.SLG_APP_AUTH_RUNTIME||env.SLG_APP_AUTH_RUNTIME==="production")?v:null;
+ const fullCutover=env.APP_EMAIL_LEGACY_RETIRED==="true"&&env.APP_EMAIL_NEON_UNSUBSCRIBE_VERIFIED==="true"&&env.ENABLE_APP_EMAIL_UNSUBSCRIBE==="true";
+ const nativeCutover=env.APP_EMAIL_NATIVE_COEXISTENCE_VERIFIED==="true"&&env.APP_EMAIL_NATIVE_UNSUBSCRIBE_VERIFIED==="true"&&env.ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE==="true";
+ return (fullCutover||nativeCutover)&&!env.STAGING_DATABASE_URL&&(!env.SLG_APP_AUTH_RUNTIME||env.SLG_APP_AUTH_RUNTIME==="production")?v:null;
 }
 const newIdentity = `u."emailVerified"=true AND u."createdAt">=$6::timestamptz
  AND COALESCE(u.banned,false)=false AND length(btrim(u.email)) BETWEEN 3 AND 180

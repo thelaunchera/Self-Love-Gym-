@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {nativeRegisterSql,nativeAuditSql,nativeClaimSql,nativeReadSql,nativeFinishSql} from "../cloudflare/slg-api/native-app-email.mjs";
-import {unsubscribeSql} from "../cloudflare/slg-api/app-email-unsubscribe.mjs";
+import {unsubscribeSql,nativeUnsubscribeSql} from "../cloudflare/slg-api/app-email-unsubscribe.mjs";
 
 // This test deliberately cannot connect to a deployed database. It uses a
 // disposable local PostgreSQL service and synthetic .invalid addresses only.
@@ -42,7 +42,7 @@ INSERT INTO auth.users VALUES ('${legacy}','slg-local-qa-legacy@example.invalid'
 INSERT INTO public.slg_app_email_preferences(user_id,app_id,unsubscribe_token,marketing_consent,followups_enabled) VALUES ('${legacy}','better-eating','${token}',true,true);
 INSERT INTO public.slg_app_email_events(user_id,app_id,event_type,status) VALUES ('${legacy}','better-eating','followup_day_7','queued');
 `;
-const revocation=unsubscribeSql.replaceAll("$1",`(SELECT unsubscribe_token FROM public.slg_neon_app_email_preferences WHERE neon_user_id='${a}'::uuid AND app_id='better-eating')`) + ";";
+const revocation=nativeUnsubscribeSql.replaceAll("$1",`(SELECT unsubscribe_token FROM public.slg_neon_app_email_preferences WHERE neon_user_id='${a}'::uuid AND app_id='better-eating')`) + ";";
 const statements=[
  setup,migration,
  reg(a,"better-eating",true),

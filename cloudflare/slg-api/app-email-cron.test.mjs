@@ -114,3 +114,25 @@ test("native audit is read only",async()=>{
  },never);
  assert.equal(x.nativeEligible,2);assert.equal(x.sent,0);
 });
+
+
+const coexist={ENABLE_APP_EMAIL_CRON:"native-send",APP_EMAIL_NATIVE_START_AT:start,APP_EMAIL_NATIVE_COEXISTENCE_VERIFIED:"true",APP_EMAIL_NATIVE_UNSUBSCRIBE_VERIFIED:"true",ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE:"true",RESEND_API_KEY:"synthetic-only"};
+test("native-only coexistence never claims historical records and emits independent unsubscribe links",async()=>{
+ assert.equal(nativeStart(coexist),start);
+ for(const key of ["APP_EMAIL_NATIVE_COEXISTENCE_VERIFIED","APP_EMAIL_NATIVE_UNSUBSCRIBE_VERIFIED","ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE","APP_EMAIL_NATIVE_START_AT","RESEND_API_KEY"]){
+  const r=await runAppEmailCron({...coexist,[key]:""},never,never);assert.equal(r.mode,"blocked");
+ }
+ const row={...candidate,id:nativeId,event_type:"welcome",idempotency_key:"native-coexist-test"};
+ const f=nativeFixture(row);let sent=0;
+ const query=async(q,p)=>{assert.ok([nativeClaimSql,nativeReadSql,nativeFinishSql].includes(q),"Native-only mode must not query historical delivery");return f.query(q,p)};
+ const send=async(url,opt)=>{
+  sent++;const body=JSON.parse(opt.body);
+  assert.match(body.html,/email-preferences\/neon\/\?token=/);
+  assert.match(body.headers["List-Unsubscribe"],/email-preferences\/neon\/\?token=/);
+  return f.send(url,opt);
+ };
+ const result=await runAppEmailCron(coexist,query,send);
+ assert.equal(result.mode,"native-send");assert.equal(result.native.accepted,1);assert.equal(sent,1);
+ assert.equal((await runAppEmailCron(coexist,query,send)).native.claimed,0);
+ await assert.rejects(runAppEmailCron({...coexist,STAGING_DATABASE_URL:"mock"},never,never),/isolation/);
+});
