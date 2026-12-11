@@ -1,3 +1,4 @@
+import {approveCoachNewClientDraft} from "./coach-draft-approval.js";
 // Staging-only data operations. No payment creation, provider calls or email delivery.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const email=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
@@ -40,7 +41,7 @@ function normalizeTemplates(raw){
  }
  return out;
 }
-export async function coachDataAction(sql,owner,action,data){
+export async function coachDataAction(sql,owner,action,data,options={}){
  switch(action){
  case 'profile-read': {
   const rows=await sql`select raw_user_meta_data->'coach_business_profile' as profile from auth.users where id=${owner}::uuid`;
@@ -90,6 +91,7 @@ export async function coachDataAction(sql,owner,action,data){
   const rows=await sql`update public.coach_email_queue set status='cancelled',approved_at=null,approved_by=null,locked_at=null,last_error=null where coach_id=${owner}::uuid and id=${data.id}::uuid and status in ('pending','needs_review','failed') returning id`;
   return rows.length===1?ok({id:rows[0].id}):fail(409,'draft_not_editable');
  }
+ case 'email-queue-approve': return approveCoachNewClientDraft(sql,owner,data,options.approval);
  case 'email-queue-list': {
   const items=await sql`select id,event_type,recipient,subject,body,locale,status,scheduled_at,created_at,approved_at,approved_by,attempt_count,last_error,locked_at from public.coach_email_queue where coach_id=${owner}::uuid and status in ('pending','needs_review','failed','sending') order by created_at desc limit 100`;
   return ok({items});

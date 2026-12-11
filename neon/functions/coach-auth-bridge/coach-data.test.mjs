@@ -68,3 +68,21 @@ for(const owner of [A,B]){
 }
 assert.equal((await coachDataAction(async()=>[{},{}],A,'payment-status'))[0],503);
 console.log('Stripe connection metadata owner-scope fixtures passed');
+
+const approvedDraft={id:B,recipient:'client@example.invalid',subject:'QA',body:'QA only',locale:'en'};
+calls.length=0;
+assert.equal((await coachDataAction(sql,A,'email-queue-approve',approvedDraft))[0],503);
+assert.equal(calls.length,0);
+const enabled={approval:{enabled:true}};
+for(const patch of [{coach_id:B},{recipient:'Bad'},{recipient:'Client@example.invalid'},{subject:'bad\nheader'},{locale:'fr'},{id:'bad'}]){
+ assert.equal((await coachDataAction(sql,A,'email-queue-approve',{...approvedDraft,...patch},enabled))[0],400);
+}
+assert.equal(calls.length,0);
+assert.equal((await coachDataAction(sql,A,'email-queue-approve',approvedDraft,enabled))[0],409);
+assert.equal(calls.length,1);
+assert.deepEqual(calls[0].args,[A,B,approvedDraft.recipient,approvedDraft.subject,approvedDraft.body,approvedDraft.locale]);
+for(const fragment of ["q.coach_id=?::uuid","q.id=?::uuid","q.status='needs_review'","q.event_type='new_client'","q.approved_at IS NULL","q.attempt_count=0","q.provider_message_id IS NULL","q.recipient=? AND q.subject=? AND q.body=? AND q.locale=?","p.new_client_followups=true","s.checkout_verified=true","q.approved_by IS NULL","approved_by=q.coach_id","slg_private.coach_email_deliveries"])assert.ok(calls[0].query.includes(fragment),fragment);
+const [code,approvedResult]=await coachDataAction(async()=>[{id:B,status:'pending',approved_at:'2026-12-11T18:00:00Z'}],A,'email-queue-approve',approvedDraft,enabled);
+assert.equal(code,200);assert.equal(approvedResult.status,'pending');assert.equal(approvedResult.id,B);
+assert.equal((await coachDataAction(async()=>[{id:A,status:'pending',approved_at:'2026-12-11T18:00:00Z'}],A,'email-queue-approve',approvedDraft,enabled))[0],409);
+console.log('Review-only approval gate, exact reviewed payload, owner scope and no implicit delivery passed');
