@@ -268,6 +268,7 @@ export type CoachAssignmentOption = { coach_id: string; email: string; provider:
 
 export type CoachEmailQueueItem = {
   id: string;
+  approval_available?: boolean;
   event_type: 'inquiry' | 'new_client' | 'session_reminder' | 'checkin_reminder';
   recipient: string;
   subject: string;
