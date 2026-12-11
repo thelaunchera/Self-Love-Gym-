@@ -39,6 +39,11 @@ export function createNeonCoachDataClient(expectedLegacyId:string,transport:type
   },
   cancelEmailDraft:async(id:string)=>call('email-queue-cancel',{id}),
   listEmailQueue:async()=>(await call('email-queue-list')).items,
+  getWorkoutDeliveryStatus:async(workoutId:string):Promise<'sent'|'pending'|'failed'|'unknown'>=>{
+   const result=await call('workout-delivery-status',{workoutId});
+   if(!['sent','pending','failed','unknown'].includes(result.status))throw Error('Invalid workout status');
+   return result.status;
+  },
   listVisits:async()=>(await call('visit-list')).items,
   markVisit:async(sessionId:string,status:'Scheduled'|'Attended'|'NoShow')=>call('visit-mark',{sessionId,status}),
   getPaymentStatus:async()=>{const {ownerId,ok,...status}=await call('payment-status');return status;},
