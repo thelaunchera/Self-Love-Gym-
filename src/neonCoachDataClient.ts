@@ -32,6 +32,11 @@ export function createNeonCoachDataClient(expectedLegacyId:string,transport:type
   getEmailPreferences:async()=>(await call('email-preferences-read')).preferences,
   saveEmailPreferences:async(update:Record<string,boolean|string>)=>(await call('email-preferences-write',update)).preferences,
   editEmailDraft:async(draft:{id:string;recipient:string;subject:string;body:string;locale:'en'|'es'})=>call('email-queue-edit',draft),
+  approveEmailDraft:async(draft:{id:string;recipient:string;subject:string;body:string;locale:'en'|'es'})=>{
+   const result=await call('email-queue-approve',draft);
+   if(result.id!==draft.id||result.status!=='pending'||typeof result.approved_at!=='string'||!result.approved_at)throw Error('Approval could not be confirmed');
+   return result;
+  },
   cancelEmailDraft:async(id:string)=>call('email-queue-cancel',{id}),
   listEmailQueue:async()=>(await call('email-queue-list')).items,
   listVisits:async()=>(await call('visit-list')).items,

@@ -86,3 +86,10 @@ const [code,approvedResult]=await coachDataAction(async()=>[{id:B,status:'pendin
 assert.equal(code,200);assert.equal(approvedResult.status,'pending');assert.equal(approvedResult.id,B);
 assert.equal((await coachDataAction(async()=>[{id:A,status:'pending',approved_at:'2026-12-11T18:00:00Z'}],A,'email-queue-approve',approvedDraft,enabled))[0],409);
 console.log('Review-only approval gate, exact reviewed payload, owner scope and no implicit delivery passed');
+
+const listFixture={id:B,event_type:'new_client',status:'needs_review',attempt_count:0,approved_at:null,approved_by:null,locked_at:null};
+for(const [fixture,options,expected] of [[listFixture,{},false],[listFixture,enabled,true],[{...listFixture,status:'failed'},enabled,false],[{...listFixture,event_type:'session_reminder'},enabled,false],[{...listFixture,attempt_count:1},enabled,false],[{...listFixture,locked_at:'locked'},enabled,false],[{...listFixture,approved_at:'approved'},enabled,false]]){
+ const [status,result]=await coachDataAction(async()=>[fixture],A,'email-queue-list',undefined,options);
+ assert.equal(status,200);assert.equal(result.items[0].approval_available,expected);
+}
+console.log('Server-only per-draft approval availability passed');

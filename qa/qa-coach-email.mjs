@@ -45,3 +45,21 @@ assert(mediaTransport.includes("new URL(path, 'https://slg-coach-media.thelaunch
 assert(mediaTransport.includes("window.location.origin !== 'https://gym.thelaunchera.com'"));
 assert(mediaTransport.includes("redirect: 'error'") && mediaTransport.includes("credentials: 'omit'"));
 assert(client.includes("VITE_SLG_R2_MEDIA_ENABLED !== 'true'"));
+
+const [neonData,neonSession,coachData] = await Promise.all([
+ readFile('src/neonCoachDataClient.ts','utf8'),
+ readFile('src/neonCoachSession.ts','utf8'),
+ readFile('neon/functions/coach-auth-bridge/coach-data.js','utf8'),
+]);
+const approvalTransport=client.slice(client.indexOf('  async approve(item: Pick<CoachEmailQueueItem'),client.indexOf('  async cancel(id: string)',client.indexOf('  async approve(item: Pick<CoachEmailQueueItem')));
+assert(approvalTransport.includes('user.userId!==expectedOwnerId'));
+assert(approvalTransport.includes('createProductionCoachSession(expectedOwnerId).queue.approve(item)'));
+assert(approvalTransport.indexOf('return;')<approvalTransport.indexOf("await coachEmailRequest({ action: 'queue-approve'"));
+assert(neonData.includes("call('email-queue-approve',draft)") && neonData.includes("result.status!=='pending'"));
+assert(neonSession.includes('guard(()=>data.approveEmailDraft(value))'));
+assert(coachData.includes("approval_available:options.approval?.enabled===true"));
+assert(app.includes('item.approval_available !== true'));
+assert(app.includes('coachEmailQueue.approve({id:item.id,recipient:item.recipient,subject:item.subject,body:item.body,locale:item.locale},expectedOwnerId)'));
+assert(app.includes('Not sent yet.'));
+assert(app.includes('neonLoginEnabled ? coachEmailMailbox.status().catch'));
+console.log('Neon approval UI contract, owner binding, fail-closed availability, no legacy fallback and honest queued status passed.');
