@@ -53,9 +53,13 @@ export const unsubscribeSql = `WITH legacy_match AS MATERIALIZED (
  AND e.event_type IN ('followup_day_2','followup_day_7')
  AND e.status IN ('queued','failed') AND e.sent_at IS NULL AND e.provider_message_id IS NULL
  RETURNING e.id
+), cancelled_native AS (
+ UPDATE slg_private.neon_app_email_events e SET status='cancelled',finished_at=now()
+ FROM revoked_neon p WHERE e.neon_user_id=p.neon_user_id AND e.app_id=p.app_id
+ AND e.event_type IN ('followup_day_2','followup_day_7') AND e.status='queued' RETURNING e.id
 )
 SELECT EXISTS(SELECT 1 FROM revoked_legacy UNION ALL SELECT 1 FROM revoked_neon) AS revoked,
- (SELECT count(*)::int FROM cancelled) AS cancelled`;
+ ((SELECT count(*) FROM cancelled)+(SELECT count(*) FROM cancelled_native))::int AS cancelled`;
 
 export async function handleAppEmailUnsubscribe(req,env,query){
  const origin=req.headers.get("Origin");
