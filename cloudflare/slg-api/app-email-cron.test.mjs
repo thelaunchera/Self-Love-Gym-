@@ -114,3 +114,16 @@ test("native audit is read only",async()=>{
  },never);
  assert.equal(x.nativeEligible,2);assert.equal(x.sent,0);
 });
+
+
+const isolatedEnv={ENABLE_APP_EMAIL_CRON:"native-send",APP_EMAIL_NATIVE_ISOLATION_VERIFIED:"true",APP_EMAIL_NATIVE_UNSUBSCRIBE_VERIFIED:"true",ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE:"true",APP_EMAIL_NATIVE_START_AT:start,RESEND_API_KEY:"synthetic-only"};
+test("native-only send requires independent certification and never touches historical queue",async()=>{
+ for(const key of Object.keys(isolatedEnv).filter(k=>k!=="ENABLE_APP_EMAIL_CRON"))assert.equal((await runAppEmailCron({...isolatedEnv,[key]:""},never,never)).mode,"blocked");
+ assert.equal(nativeStart(isolatedEnv),start);
+ const f=nativeFixture({...candidate,id:nativeId,idempotency_key:"native-isolated-test",event_type:"welcome"});
+ const query=async(q,p)=>{assert.ok([nativeClaimSql,nativeReadSql,nativeFinishSql].includes(q),"Historical queue must not be queried");return f.query(q,p)};
+ const send=async(url,options)=>{const body=JSON.parse(options.body);assert.match(body.html,/email-preferences\/native\/\?token=/);assert.match(body.headers["List-Unsubscribe"],/email-preferences\/native\/\?token=/);return f.send(url,options)};
+ const result=await runAppEmailCron(isolatedEnv,query,send);
+ assert.equal(result.mode,"native-send");assert.equal(result.native.accepted,1);
+ assert.equal((await runAppEmailCron(isolatedEnv,query,send)).native.claimed,0);
+});
