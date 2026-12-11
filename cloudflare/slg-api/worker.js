@@ -1,3 +1,4 @@
+import {runCoachDelivery} from "./coach-delivery-cron.mjs";
 import {runCoachDraftAudit} from "./coach-email-draft-cron.mjs";
 import {nativeStart} from "./native-app-email.mjs";
 import { runAppEmailCron } from './app-email-cron.mjs';
@@ -114,6 +115,11 @@ export default {async scheduled(controller,env){
   const coachAudit=await runCoachDraftAudit(env,(query,params)=>sql(env,query,params));
   if(coachAudit.mode!=="disabled")console.log("SLG coach draft audit",JSON.stringify(coachAudit));
  }catch{console.log("SLG coach draft audit",JSON.stringify({mode:"error",code:"audit_query_failed"}));}
+ // Independently gated delivery; failure cannot interrupt free-app email.
+ try{
+  const delivery=await runCoachDelivery(env,(query,params)=>sql(env,query,params));
+  if(delivery.mode!=="disabled")console.log("SLG coach delivery",JSON.stringify(delivery));
+ }catch{console.log("SLG coach delivery",JSON.stringify({mode:"error",code:"delivery_outcome_requires_review"}));}
 },async fetch(req,env){
  const path=new URL(req.url).pathname;
  if(path==="/apps/email/unsubscribe")return handleAppEmailUnsubscribe(req,env,(q,p)=>sql(env,q,p));
