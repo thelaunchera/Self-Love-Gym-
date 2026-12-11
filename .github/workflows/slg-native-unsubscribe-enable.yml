@@ -91,41 +91,7 @@ jobs:
             status=$(curl -sS --max-time 15 -o "$work/unsubscribe.json" -w '%{http_code}' -X POST "$target/apps/email/unsubscribe" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
             [[ "$status" == 503 ]] && jq -e '.code=="unsubscribe_disabled"' "$work/unsubscribe.json" >/dev/null || return 1
             status=$(curl -sS --max-time 15 -D "$work/cors.txt" -o /dev/null -w '%{http_code}' -X OPTIONS "$target/apps/email/unsubscribe-native" -H 'Origin: https://gym.thelaunchera.com' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type')
-            [[ "$status" == 204 ]] && grep -Eiq '^access-control-allow-origin: https://gym\.thelaunchera\.com[[:space:]]*
-          }
-          preview="https://$(printf %s "$candidate" | cut -c1-8)-slg-api.thelaunchera.workers.dev"
-          for attempt in 1 2 3; do
-            if probe "$preview"; then break; fi
-            [[ "$attempt" != 3 ]] || exit 1
-            sleep 3
-          done
-          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/before.json"
-          jq -n -e --slurpfile a "$work/lease.json" --slurpfile b "$work/before.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
-          rollback() {
-            result=$?
-            trap - EXIT
-            if [[ "$result" != 0 ]]; then
-              if curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/current.json" && jq -e --arg id "$candidate" '.result.deployments[0].versions|length==1 and .[0].version_id==$id and .[0].percentage==100' "$work/current.json" >/dev/null; then
-                jq -n --arg id "$active" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/rollback.json"
-                curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/rollback.json" "$base/deployments" > "$work/restored.json"
-                jq -e '.success==true' "$work/restored.json" >/dev/null
-                echo "Previous Worker restored."
-              else echo "::error::Deployment lease changed; do not overwrite."; fi
-            fi
-            rm -rf "$work"
-            exit "$result"
-          }
-          trap rollback EXIT
-          jq -n --arg id "$candidate" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deploy.json"
-          curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deploy.json" "$base/deployments" > "$work/deployed.json"
-          jq -e '.success==true' "$work/deployed.json" >/dev/null
-          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
-          jq -e --arg id "$candidate" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/after.json" >/dev/null
-          probe "https://slg-api.thelaunchera.workers.dev"
-          curl -fsS --max-time 30 -H "$auth" "$base/schedules" > "$work/schedules-after.json"
-          jq -n -e --slurpfile a "$work/schedules.json" --slurpfile b "$work/schedules-after.json" '$a[0].result==$b[0].result' >/dev/null
-          echo "Production Worker deployed: $candidate. Only native unsubscribe enabled; Cron audit and schedule unchanged; no valid tokens used or emails sent." | tee -a "$GITHUB_STEP_SUMMARY"
- "$work/cors.txt" || return 1
+            [[ "$status" == 204 ]] && grep -Eiq '^access-control-allow-origin: https://gym\.thelaunchera\.com[[:space:]]*$' "$work/cors.txt" || return 1
             status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/apps/email/unsubscribe-native" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
             [[ "$status" == 422 ]] || return 1
             status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/apps/email/unsubscribe-native" -H 'Origin: https://invalid.example' -H 'Content-Type: application/json' --data '{}')
@@ -163,4 +129,4 @@ jobs:
           probe "https://slg-api.thelaunchera.workers.dev"
           curl -fsS --max-time 30 -H "$auth" "$base/schedules" > "$work/schedules-after.json"
           jq -n -e --slurpfile a "$work/schedules.json" --slurpfile b "$work/schedules-after.json" '$a[0].result==$b[0].result' >/dev/null
-          echo "Production Worker deployed: $candidate. Audit-only flag and schedules unchanged, all bindings inherited, no real email sent." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Production Worker deployed: $candidate. Only native unsubscribe enabled; Cron audit and schedule unchanged; no valid tokens used or emails sent." | tee -a "$GITHUB_STEP_SUMMARY"
