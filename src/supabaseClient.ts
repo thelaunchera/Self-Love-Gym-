@@ -317,8 +317,14 @@ export const coachEmailQueue = {
     if(neonLoginEnabled){await (await neonOperations()).queue.edit(item);return;}
     await coachEmailRequest({ action: 'queue-update', ...item, message: item.body });
   },
-  async approve(id: string) {
-    await coachEmailRequest({ action: 'queue-approve', id });
+  async approve(item: Pick<CoachEmailQueueItem, 'id' | 'recipient' | 'subject' | 'body' | 'locale'>, expectedOwnerId: string) {
+    if(neonLoginEnabled){
+      const user=await neonCoachAuth.getUser();
+      if(!user||user.userId!==expectedOwnerId)throw Error('Coach session changed. Sign in again.');
+      await createProductionCoachSession(expectedOwnerId).queue.approve(item);
+      return;
+    }
+    await coachEmailRequest({ action: 'queue-approve', id: item.id });
   },
   async cancel(id: string) {
     if(neonLoginEnabled){await (await neonOperations()).queue.cancel(id);return;}
