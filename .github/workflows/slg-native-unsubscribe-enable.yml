@@ -91,18 +91,11 @@ jobs:
             status=$(curl -sS --max-time 15 -o "$work/unsubscribe.json" -w '%{http_code}' -X POST "$target/apps/email/unsubscribe" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
             [[ "$status" == 503 ]] && jq -e '.code=="unsubscribe_disabled"' "$work/unsubscribe.json" >/dev/null || { echo "Historical endpoint expected disabled 503, got $status"; return 1; }
             status=$(curl -sS --max-time 15 -D "$work/cors.txt" -o /dev/null -w '%{http_code}' -X OPTIONS "$target/apps/email/unsubscribe-native" -H 'Origin: https://gym.thelaunchera.com' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type')
-            [[ "$status" == 204 ]] && grep -Eiq '^access-control-allow-origin: https://gym\.thelaunchera\.com[[:space:]]*
+            [[ "$status" == 204 ]] && grep -Eiq '^access-control-allow-origin: https://gym\.thelaunchera\.com[[:space:]]*$' "$work/cors.txt" || { echo "Native CORS expected 204 and exact allowed origin, got $status"; return 1; }
             status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/apps/email/unsubscribe-native" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
             [[ "$status" == 422 ]] || { echo "Native invalid payload expected 422, got $status"; return 1; }
             status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/apps/email/unsubscribe-native" -H 'Origin: https://invalid.example' -H 'Content-Type: application/json' --data '{}')
             [[ "$status" == 403 ]] || { echo "Native untrusted origin expected 403, got $status"; return 1; }
-            echo "Native unsubscribe: CORS 204, invalid payload 422, untrusted origin 403; historical endpoint disabled."
-          }
- "$work/cors.txt" || { echo "Native CORS expected 204 and exact allowed origin, got $status"; return 1; }
-            status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/apps/email/unsubscribe-native" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
-            [[ "$status" == 422 ]] || return 1
-            status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/apps/email/unsubscribe-native" -H 'Origin: https://invalid.example' -H 'Content-Type: application/json' --data '{}')
-            [[ "$status" == 403 ]] || return 1
             echo "Native unsubscribe: CORS 204, invalid payload 422, untrusted origin 403; historical endpoint disabled."
           }
           preview="https://$(printf %s "$candidate" | cut -c1-8)-slg-api.thelaunchera.workers.dev"
