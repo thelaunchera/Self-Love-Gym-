@@ -100,6 +100,21 @@ Deno.serve(async(req:Request)=>{
   if(req.method!=="POST")return json(req,{error:"Method not allowed"},405);
   try {
     const body=await req.json().catch(()=>({})),action=String(body.action??"");
+    // Prevent the older onboarding endpoint from sending through Make after the
+    // canonical free apps migrated. Preserve payment, catalog and access actions.
+    if(["self-love-gym-free","better-eating"].includes(String(body.appId??""))&&["first_login","set_email_preferences"].includes(action)){
+      const user=await userFrom(req),id=String(body.appId);
+      if(action==="set_email_preferences"&&body.marketingConsent===false){
+        const rows=await db("slg_app_email_preferences?select=unsubscribed_at&user_id=eq."+encodeURIComponent(user.id)+"&app_id=eq."+encodeURIComponent(id)+"&limit=1");
+        if(rows?.length===1){
+          const now=new Date().toISOString();
+          await db("slg_app_email_preferences?user_id=eq."+encodeURIComponent(user.id)+"&app_id=eq."+encodeURIComponent(id),{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({marketing_consent:false,followups_enabled:false,unsubscribed_at:rows[0].unsubscribed_at??now,updated_at:now})});
+          await db("slg_app_email_events?user_id=eq."+encodeURIComponent(user.id)+"&app_id=eq."+encodeURIComponent(id)+"&event_type=in.(followup_day_2,followup_day_7)&status=in.(queued,failed)&sent_at=is.null&provider_message_id=is.null",{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({status:"cancelled",last_error:"User disabled follow-up emails.",locked_at:null})});
+        }
+        return json(req,{ok:true,marketingConsent:false,followupsEnabled:false});
+      }
+      return json(req,{error:"Please reopen the current app to manage your account.",code:"free_app_email_migrated",appUrl:id==="better-eating"?"https://gym.thelaunchera.com/eating/":"https://gym.thelaunchera.com/workout/"},409);
+    }
     if(action==="configure_product"){const owner=await requireOwner(req);return json(req,await configProduct(body,owner));}
     if(action==="checkout")return json(req,await checkout(req,body));
     if(action==="access")return json(req,await access(req,body));
