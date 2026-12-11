@@ -24,7 +24,7 @@ export function createCoachInboundVerifier({query,resolveGrant,request=fetch,now
   try{
    const rows=await query(coachInboundAccountSql,[coachId]);
    const a=rows[0];
-   if(rows.length!==1||a.coach_id!==coachId||!email(a.email)||recipient===a.email||!["google","microsoft"].includes(a.provider)||a.grant_status!=="connected"||!Number.isFinite(timestamp(a.updated_at)))return incomplete();
+   if(rows.length!==1||a.coach_id!==coachId||!email(a.email)||recipient===a.email||!["google","microsoft"].includes(a.provider)||a.grant_status!=="valid"||!Number.isFinite(timestamp(a.updated_at)))return incomplete();
    // Resolver is supplied only by the private backend. It must verify delegated
    // authorization and never return an application-wide token or another owner.
    const grant=await resolveGrant({coachId,email:a.email,provider:a.provider,updatedAt:a.updated_at});
