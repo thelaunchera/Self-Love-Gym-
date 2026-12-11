@@ -32,7 +32,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import { neonCoachAuth } from './neonCoachAuth';
+import { neonCoachAuth, CoachAuthRequestError } from './neonCoachAuth';
 import { neonLoginEnabled } from './supabaseClient';
 import CoachCalendar, { formatStart } from './CoachCalendar';
 import CoachPayments from './CoachPayments';
@@ -377,6 +377,9 @@ function LegacyCoachApp() {
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [otpSent,setOtpSent]=useState(false);
+  const [neonAuthBusy,setNeonAuthBusy]=useState(false);
+  const neonAuthInFlight=useRef(false);
+  const [otpGeneration,setOtpGeneration]=useState(0);
   const [creatingAccount, setCreatingAccount] = useState(false);
   const [recoveringPassword, setRecoveringPassword] = useState(() => {
     const query = new URLSearchParams(window.location.search);
@@ -1237,10 +1240,42 @@ function LegacyCoachApp() {
     await save({ ...workspace, reminders: workspace.reminders.map(row => row.id === item.id ? { ...row, status: 'Done' as const } : row) });
   }
 
+  function coachAuthMessage(error:unknown,verifying:boolean) {
+    const status=error instanceof CoachAuthRequestError?error.status:0;
+    if(verifying&&status===400)return language==='es'?'El código no es válido o ha caducado. Escribe el código del correo más reciente o solicita uno nuevo.':'This code is invalid or expired. Enter the code from your latest email or request a new one.';
+    if(status===429)return language==='es'?'Has realizado varios intentos. Inténtalo más tarde.':'Too many attempts. Please try again later.';
+    if(status===401||status===403)return language==='es'?'No pudimos comprobar tu acceso. Revisa tu correo e inténtalo otra vez.':'We could not verify your access. Check your email and try again.';
+    return language==='es'?'No pudimos completar la solicitud. Inténtalo de nuevo.':'We could not complete your request. Please try again.';
+  }
+  async function requestNeonCode(resend=false) {
+    if(neonAuthInFlight.current)return;
+    neonAuthInFlight.current=true;setNeonAuthBusy(true);
+    setErrorMessage('');setAuthNotice('');setLoginPassword('');
+    try {
+      if(!resend){const existing=await neonCoachAuth.getUser();if(existing){await restore();return;}}
+      await neonCoachAuth.sendCode(loginEmail);
+      setOtpSent(true);setOtpGeneration(n=>n+1);
+      setAuthNotice(language==='es'?'Revisa tu correo y utiliza únicamente el código más reciente.':'Check your email and use only the most recent code.');
+    } catch(e){setErrorMessage(coachAuthMessage(e,false));}
+    finally{neonAuthInFlight.current=false;setNeonAuthBusy(false);}
+  }
   async function signIn() {
     setErrorMessage('');
     setAuthNotice('');
-    if(neonLoginEnabled){if(neonRestoreBlocked){await restore();return;}try{if(!otpSent){const existing=await neonCoachAuth.getUser();if(existing){await restore();return;}await neonCoachAuth.sendCode(loginEmail);setOtpSent(true);setAuthNotice('Check your email for your one-time code.');}else{await neonCoachAuth.verifyCode(loginEmail,loginPassword);setLoginPassword('');setOtpSent(false);await restore();}}catch(e){setErrorMessage(e instanceof Error?e.message:'Sign in failed');}return;}
+    if(neonLoginEnabled){
+      if(neonAuthInFlight.current)return;
+      if(neonRestoreBlocked){await restore();return;}
+      if(!otpSent){await requestNeonCode();return;}
+      neonAuthInFlight.current=true;setNeonAuthBusy(true);
+      try {
+        await neonCoachAuth.verifyCode(loginEmail,loginPassword);
+        setLoginPassword('');setOtpSent(false);await restore();
+      }catch(e){
+        setErrorMessage(coachAuthMessage(e,true));
+        if(e instanceof CoachAuthRequestError&&e.status===400){setLoginPassword('');setOtpGeneration(n=>n+1);}
+      }finally{neonAuthInFlight.current=false;setNeonAuthBusy(false);}
+      return;
+    }
     if (!loginEmail.trim() || loginPassword.length < 6) {
       setErrorMessage(language === 'es' ? 'Ingresa tu correo y una contraseña de al menos 6 caracteres.' : 'Enter your email and a password of at least 6 characters.');
       return;
@@ -1480,17 +1515,21 @@ function LegacyCoachApp() {
           </div>
           <p style={{ fontWeight: 700, marginBottom: 8 }}>{creatingAccount ? (language === 'es' ? 'CREAR TU CUENTA' : 'CREATE YOUR ACCOUNT') : (language === 'es' ? 'ENTRAR A TU CUENTA' : 'SIGN IN')}</p>
           <form onSubmit={event => { event.preventDefault(); void signIn(); }} style={{ display: 'grid', gap: 12, textAlign: 'left' }}>
-            <label>{language === 'es' ? 'Correo electrónico' : 'Email'}<input type="email" autoComplete="email" required value={loginEmail} disabled={neonLoginEnabled && otpSent} onChange={event => setLoginEmail(event.target.value)} style={{ width: '100%', padding: 12 }} /></label>
-            {neonLoginEnabled ? (otpSent && <label>{language==='es'?'Código de verificación':'Verification code'}<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,8}" required value={loginPassword} onChange={event=>setLoginPassword(event.target.value)}/></label>) : <label>{language === 'es' ? 'Contraseña' : 'Password'}<input type="password" autoComplete={creatingAccount ? 'new-password' : 'current-password'} minLength={6} required value={loginPassword} onChange={event => setLoginPassword(event.target.value)} style={{ width: '100%', padding: 12 }} /></label>}
-          <button type="submit" className="primary-button" disabled={!ready} style={{ width: '100%', justifyContent: 'center', padding: 15 }}>
+            <label>{language === 'es' ? 'Correo electrónico' : 'Email'}<input type="email" autoComplete="email" required value={loginEmail} disabled={neonLoginEnabled && (otpSent||neonAuthBusy)} onChange={event => setLoginEmail(event.target.value)} style={{ width: '100%', padding: 12 }} /></label>
+            {neonLoginEnabled ? (otpSent && <label>{language==='es'?'Código de verificación':'Verification code'}<input key={otpGeneration} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,8}" maxLength={8} disabled={neonAuthBusy} required value={loginPassword} onChange={event=>setLoginPassword(event.target.value.replace(/\D/g,'').slice(0,8))} style={{width:'100%',padding:12}}/></label>) : <label>{language === 'es' ? 'Contraseña' : 'Password'}<input type="password" autoComplete={creatingAccount ? 'new-password' : 'current-password'} minLength={6} required value={loginPassword} onChange={event => setLoginPassword(event.target.value)} style={{ width: '100%', padding: 12 }} /></label>}
+          <button type="submit" className="primary-button" disabled={!ready||neonAuthBusy} style={{ width: '100%', justifyContent: 'center', padding: 15 }}>
             <LogIn size={18} /> {neonLoginEnabled ? (otpSent ? (language==='es'?'Verificar código':'Verify code') : (language==='es'?'Enviar código':'Send one-time code')) : ready ? (creatingAccount ? (language === 'es' ? 'Crear cuenta' : 'Create account') : (language === 'es' ? 'Iniciar sesión' : 'Sign in')) : (language === 'es' ? 'Cargando…' : 'Loading…')}
           </button>
+          {neonLoginEnabled&&otpSent&&<div style={{display:'grid',gap:8,textAlign:'center'}}>
+            <button type="button" className="secondary-button" disabled={neonAuthBusy} onClick={()=>void requestNeonCode(true)} style={{width:'100%',justifyContent:'center',padding:12}}>{language==='es'?'Solicitar un código nuevo':'Request a new code'}</button>
+            <button type="button" className="text-action" disabled={neonAuthBusy} onClick={()=>{setOtpSent(false);setLoginPassword('');setErrorMessage('');setAuthNotice('');}}>{language==='es'?'Cambiar correo electrónico':'Change email address'}</button>
+          </div>}
           </form>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, margin: '16px 0 24px' }}>
-            <button type="button" className="primary-button" onClick={() => { setCreatingAccount(true); setOtpSent(false); setLoginPassword(''); setErrorMessage(''); setAuthNotice(''); }} style={{ width: '100%', justifyContent: 'center', padding: 14, background: creatingAccount ? undefined : '#f1ddf4', color: creatingAccount ? undefined : '#24172c' }}>{language === 'es' ? 'Crear una cuenta nueva' : 'Create account'}</button>
-            <button type="button" className="text-action" onClick={() => { setCreatingAccount(false); setOtpSent(false); setLoginPassword(''); setErrorMessage(''); setAuthNotice(''); }} style={{ width: '100%', padding: 12 }}>{language === 'es' ? 'Ya tengo una cuenta · Iniciar sesión' : 'I already have an account · Sign in'}</button>
+            <button type="button" className="primary-button" disabled={neonAuthBusy} onClick={() => { setCreatingAccount(true); setOtpSent(false); setLoginPassword(''); setErrorMessage(''); setAuthNotice(''); }} style={{ width: '100%', justifyContent: 'center', padding: 14, background: creatingAccount ? undefined : '#f1ddf4', color: creatingAccount ? undefined : '#24172c' }}>{language === 'es' ? 'Crear una cuenta nueva' : 'Create account'}</button>
+            <button type="button" className="text-action" disabled={neonAuthBusy} onClick={() => { setCreatingAccount(false); setOtpSent(false); setLoginPassword(''); setErrorMessage(''); setAuthNotice(''); }} style={{ width: '100%', padding: 12 }}>{language === 'es' ? 'Ya tengo una cuenta · Iniciar sesión' : 'I already have an account · Sign in'}</button>
           </div>
-          {!creatingAccount && <button type="button" className="text-action" onClick={async () => {
+          {!creatingAccount && !neonLoginEnabled && <button type="button" className="text-action" onClick={async () => {
             setErrorMessage('');
             if (!loginEmail.trim()) { setErrorMessage(language === 'es' ? 'Escribe primero tu correo electrónico.' : 'Enter your email address first.'); return; }
             try {
