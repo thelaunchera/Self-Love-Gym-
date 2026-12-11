@@ -1,0 +1,46 @@
+name: SLG email cutover isolated SQL integration
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'qa/qa-slg-email-cutover-sql.mjs'
+      - '.github/workflows/slg-email-cutover-sql-integration.yml'
+      - 'cloudflare/slg-api/native-app-email.mjs'
+      - 'cloudflare/slg-api/app-email-unsubscribe.mjs'
+      - 'neon/migrations/20261211_slg_neon_native_app_email_events.sql'
+permissions:
+  contents: read
+jobs:
+  sql-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: slg_email_qa
+          POSTGRES_PASSWORD: disposable-local-qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d slg_email_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGDATABASE: slg_email_qa
+      PGUSER: postgres
+      PGPASSWORD: disposable-local-qa
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify disposable database client
+        run: psql --version
+      - name: Execute reviewed production SQL against synthetic fixtures only
+        run: node qa/qa-slg-email-cutover-sql.mjs
