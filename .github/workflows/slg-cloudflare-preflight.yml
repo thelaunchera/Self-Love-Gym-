@@ -222,6 +222,139 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Repair only production VAPID subject after runtime certification
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-vapid-runtime-diagnostic-20261211' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          modules="https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          active="2fa40a57-ae73-453d-bc46-d58fde5d3a99"
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/lease.json"
+          jq -e --arg id "$active" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/lease.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/active.json"
+          curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$work/settings.json"
+          jq -e '.result.resources.bindings as $b | all(["WEB_PUSH_VAPID_PUBLIC_KEY","WEB_PUSH_VAPID_PRIVATE_KEY","WEB_PUSH_VAPID_SUBJECT"][]; . as $n | any($b[];.name==$n and .type=="secret_text")) and all(["ENABLE_STUDIO_PUSH_REGISTRATION","ENABLE_STUDIO_PUSH_TEST"][];. as $n | any($b[];.name==$n and .type=="plain_text" and .text=="true"))' "$work/active.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$modules/$active?include=modules" > "$work/code.json"
+          jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/active.mjs"
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/baseline.mjs"
+          cmp -s "$work/baseline.mjs" "$work/active.mjs" || { echo "::error::Active code differs from baseline"; exit 1; }
+          echo "Active code matches baseline; binding inheritance pinned to exact active version."
+          # A separate preview executes only this diagnostic. No database, Auth or provider access.
+          key="$(openssl rand -hex 32)"
+          echo "::add-mask::$key"
+          expiry="$(($(date +%s)+600))"
+          cat > "$work/worker.mjs" <<'JS'
+          const dec=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
+          const enc=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+          const bytes=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16));
+          const join=(...parts)=>{const a=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let i=0;for(const p of parts){a.set(p,i);i+=p.length;}return a;};
+          export default {async fetch(req,env){
+            if(req.method!=="POST"||new URL(req.url).pathname!=="/vapid-diagnostic"||!env.DIAG_KEY||req.headers.get("X-Diagnostic-Key")!==env.DIAG_KEY||Date.now()/1000>Number(env.DIAG_EXPIRY))return new Response(null,{status:404});
+            const p=env.WEB_PUSH_VAPID_PUBLIC_KEY||"",d=env.WEB_PUSH_VAPID_PRIVATE_KEY||"",s=env.WEB_PUSH_VAPID_SUBJECT||"";
+            const result={publicPresent:!!p,privatePresent:!!d,subjectPresent:!!s,registration:env.ENABLE_STUDIO_PUSH_REGISTRATION==="true",test:env.ENABLE_STUDIO_PUSH_TEST==="true",format:false,subjectValid:false,rawImport:false,spkiImport:false,jwkImport:false,pkcs8Import:false,jwkSignature:false,pkcs8Signature:false};
+            let raw,priv;
+            try{raw=dec(p);priv=dec(d);result.format=/^[A-Za-z0-9_-]+$/.test(p)&&/^[A-Za-z0-9_-]+$/.test(d)&&raw.length===65&&raw[0]===4&&priv.length===32&&priv.some(Boolean);}catch{}
+            try{const u=new URL(s);result.subjectValid=(u.protocol==="mailto:"&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.pathname)&&!u.search&&!u.hash)||(u.protocol==="https:"&&!!u.hostname&&!u.username&&!u.password);}catch{}
+            if(result.format){
+              let publicKey,jwkKey,derKey;
+              try{publicKey=await crypto.subtle.importKey("raw",raw,{name:"ECDSA",namedCurve:"P-256"},false,["verify"]);result.rawImport=true;}catch{}
+              try{const k=await crypto.subtle.importKey("spki",join(bytes("3059301306072a8648ce3d020106082a8648ce3d030107034200"),raw),{name:"ECDSA",namedCurve:"P-256"},false,["verify"]);result.spkiImport=true;if(!publicKey)publicKey=k;}catch{}
+              try{jwkKey=await crypto.subtle.importKey("jwk",{kty:"EC",crv:"P-256",x:enc(raw.slice(1,33)),y:enc(raw.slice(33)),d:enc(priv),ext:false},{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);result.jwkImport=true;}catch{}
+              try{derKey=await crypto.subtle.importKey("pkcs8",join(bytes("308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b0201010420"),priv,bytes("a144034200"),raw),{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);result.pkcs8Import=true;}catch{}
+              const challenge=crypto.getRandomValues(new Uint8Array(32));
+              for(const [name,k] of [["jwkSignature",jwkKey],["pkcs8Signature",derKey]])if(k&&publicKey)try{const sig=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},k,challenge);result[name]=await crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},publicKey,sig,challenge);}catch{}
+            }
+            return Response.json(result,{headers:{"Cache-Control":"no-store"}});
+          }};
+          JS
+          export DIAG_KEY="$key" DIAG_EXPIRY="$expiry"
+          # The previous isolated preview may be the latest uploaded version. Never inherit from latest.
+          # Pin the two VAPID keys to the deployed version; replace only the non-key contact URI.
+          jq -n --arg active "$active" --slurpfile a "$work/active.json" --slurpfile s "$work/settings.json" --rawfile code "$work/worker.mjs" '{main_module:"worker.mjs",modules:[{name:"worker.mjs",content_type:"application/javascript+module",content_base64:($code|@base64)}],bindings:(($a[0].result.resources.bindings|map(select(.name=="WEB_PUSH_VAPID_PUBLIC_KEY" or .name=="WEB_PUSH_VAPID_PRIVATE_KEY" or .name=="ENABLE_STUDIO_PUSH_REGISTRATION" or .name=="ENABLE_STUDIO_PUSH_TEST")|{name,type:"inherit",version_id:$active}))+[{name:"WEB_PUSH_VAPID_SUBJECT",type:"secret_text",text:"https://gym.thelaunchera.com/"},{name:"DIAG_KEY",type:"secret_text",text:env.DIAG_KEY},{name:"DIAG_EXPIRY",type:"plain_text",text:env.DIAG_EXPIRY}])} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/metadata.json"
+          upload_status=$(curl -sS --max-time 60 -o "$work/upload.json" -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/metadata.json" "$modules")
+          echo "Pinned diagnostic version upload HTTP $upload_status"
+          [[ "$upload_status" == 200 || "$upload_status" == 201 ]] || { jq -r '.errors[]?.code' "$work/upload.json"; exit 1; }
+          candidate=$(jq -er 'select(.success==true)|.result.id' "$work/upload.json")
+          preview="https://$(printf %s "$candidate" | cut -c1-8)-slg-api.thelaunchera.workers.dev/vapid-diagnostic"
+          status=000
+          for attempt in 1 2 3 4 5; do
+            status=$(curl -sS --max-time 20 -o "$work/diagnosis.json" -w '%{http_code}' -X POST "$preview" -H "X-Diagnostic-Key: $key") || status=000
+            [[ "$status" == 200 ]] && break
+            sleep 3
+          done
+          echo "Protected diagnostic HTTP $status"
+          [[ "$status" == 200 ]]
+          jq -e 'type=="object" and length==13 and all(.[];type=="boolean") and .subjectValid and .format and .jwkSignature and .registration and .test' "$work/diagnosis.json" >/dev/null
+          jq -c . "$work/diagnosis.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$preview")
+          [[ "$status" == 404 ]]
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
+          jq -n -e --slurpfile a "$work/lease.json" --slurpfile b "$work/after.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+          echo "Corrected HTTPS VAPID subject and existing key pair verified in runtime."
+          # Reuse the exact production bytes, all original bindings pinned to active, except subject.
+          jq -n --arg active "$active" --slurpfile a "$work/active.json" --slurpfile s "$work/settings.json" --rawfile code "$work/active.mjs" '{main_module:"worker.mjs",modules:[{name:"worker.mjs",content_type:"application/javascript+module",content_base64:($code|@base64)}],bindings:(($a[0].result.resources.bindings|map(select(.name!="WEB_PUSH_VAPID_SUBJECT")|{name,type:"inherit",version_id:$active}))+[{name:"WEB_PUSH_VAPID_SUBJECT",type:"secret_text",text:"https://gym.thelaunchera.com/"}])} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/fix.json"
+          upload_status=$(curl -sS --max-time 60 -o "$work/fixed-upload.json" -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/fix.json" "$modules")
+          echo "Pinned production version upload HTTP $upload_status"
+          [[ "$upload_status" == 200 || "$upload_status" == 201 ]] || { jq -r '.errors[]?.code' "$work/fixed-upload.json"; exit 1; }
+          candidate=$(jq -er 'select(.success==true)|.result.id' "$work/fixed-upload.json")
+          [[ "$candidate" =~ ^[a-f0-9-]{36}$ ]]
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$candidate" > "$work/candidate.json"
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/candidate.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe)==($b[0].result.resources.bindings|safe)' >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$modules/$candidate?include=modules" > "$work/candidate-code.json"
+          jq -er '.result.modules[0].content_base64' "$work/candidate-code.json" | base64 -d > "$work/candidate.mjs"
+          cmp -s "$work/active.mjs" "$work/candidate.mjs"
+          target="https://$(printf %s "$candidate" | cut -c1-8)-slg-api.thelaunchera.workers.dev"
+          probe() {
+            local url="$1" route status
+            for route in studio/session studio/push studio/overview studio/notifications apps/access apps/preferences; do
+              status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$url/$route" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{"action":"status"}')
+              [[ "$status" == 401 ]] || return 1
+              status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$url/$route" -H 'Origin: https://invalid.example')
+              [[ "$status" == 403 ]] || return 1
+            done
+          }
+          for attempt in 1 2 3 4 5; do
+            if probe "$target"; then break; fi
+            [[ "$attempt" != 5 ]] || exit 1
+            sleep 3
+          done
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/before.json"
+          jq -n -e --slurpfile a "$work/lease.json" --slurpfile b "$work/before.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+          rollback() {
+            result=$?
+            trap - EXIT
+            if [[ "$result" != 0 ]]; then
+              if curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/current.json" && jq -e --arg id "$candidate" '.result.deployments[0].versions|length==1 and .[0].version_id==$id and .[0].percentage==100' "$work/current.json" >/dev/null; then
+                jq -n --arg id "$active" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/rollback.json"
+                curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/rollback.json" "$base/deployments" > "$work/restored.json"
+                jq -e '.success==true' "$work/restored.json" >/dev/null
+                echo "Previous production version restored."
+              fi
+            fi
+            rm -rf "$work"
+            exit "$result"
+          }
+          trap rollback EXIT
+          jq -n --arg id "$candidate" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deploy.json"
+          curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deploy.json" "$base/deployments" > "$work/deployed.json"
+          jq -e '.success==true' "$work/deployed.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/final.json"
+          jq -e --arg id "$candidate" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/final.json" >/dev/null
+          probe "https://slg-api.thelaunchera.workers.dev"
+          endpoint="https://gym.thelaunchera.com/studio-auth/get-session"
+          status=$(curl -sS --max-time 20 -D "$work/headers" -o "$work/session.json" -w '%{http_code}' "$endpoint" -H 'X-SLG-Studio-Auth: 1' -H 'Sec-Fetch-Site: same-origin')
+          [[ "$status" == 200 ]]
+          jq -e '.==null' "$work/session.json" >/dev/null
+          grep -qi '^cache-control:.*no-store' "$work/headers"
+          echo "VAPID subject-only correction deployed: $candidate. Existing keys, Worker bytes, other bindings and owner authentication preserved; no real push." | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Deploy explicit single-device Studio Test Push with preserved VAPID and Auth
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-production-push-test-20261211' && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash
