@@ -1,7 +1,7 @@
 // Isolated direct delivery transport. No scheduling or database mutations here.
-// A future private dispatcher must atomically claim and revalidate the exact
-// approved draft and provide an authoritative inbound-reply lookup. No default
-// lookup: missing coverage must never be interpreted as absence of replies.
+// The private dispatcher atomically claims and revalidates the exact approved
+// draft. Automatic mode requires authoritative inbound lookup; independently
+// released manual mode requires explicit owner approval, not a mailbox.
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const email=v=>typeof v==="string"&&v.length<=254&&v===v.trim().toLowerCase()&&/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(v);
 const time=v=>typeof v==="string"?Date.parse(v):NaN;
@@ -17,7 +17,7 @@ const hold=reason=>({state:"needs_review",reason});
 export async function deliverCoachClaim(env,row,{verifyInbound,revalidate,send=fetch,now=Date.now}={}){
  const manual=env.ENABLE_COACH_EMAIL_DELIVERY==="manual-send";
  if(manual&&(env.COACH_EMAIL_MANUAL_DELIVERY_VERIFIED!=="true"||env.COACH_EMAIL_LEGACY_CLAIM_ISOLATED!=="true"||env.SLG_APP_AUTH_RUNTIME!=="production"))return {state:"blocked"};
- if(!manual&&env.ENABLE_COACH_EMAIL_DELIVERY!=="native-send"||env.COACH_EMAIL_DELIVERY_VERIFIED!=="true"||env.COACH_EMAIL_LEGACY_NEW_CLIENT_FROZEN!=="true"||env.STAGING_DATABASE_URL||env.SLG_APP_AUTH_RUNTIME&&env.SLG_APP_AUTH_RUNTIME!=="production")return {state:"blocked"};
+ if((!manual&&env.ENABLE_COACH_EMAIL_DELIVERY!=="native-send")||env.COACH_EMAIL_DELIVERY_VERIFIED!=="true"||env.COACH_EMAIL_LEGACY_NEW_CLIENT_FROZEN!=="true"||env.STAGING_DATABASE_URL||env.SLG_APP_AUTH_RUNTIME&&env.SLG_APP_AUTH_RUNTIME!=="production")return {state:"blocked"};
  if(typeof env.RESEND_API_KEY!=="string"||!env.RESEND_API_KEY||!validClaim(row)||(!manual&&typeof verifyInbound!=="function")||typeof revalidate!=="function")return hold("delivery_preflight_unavailable");
  const start=time(env.COACH_EMAIL_DELIVERY_START_AT),at=now();
  if(!Number.isFinite(start)||!Number.isFinite(at)||start>at||time(row.client_created_at)<start||time(row.locked_at)>at||at-time(row.locked_at)>120000)return hold("claim_outside_delivery_boundary");
