@@ -1,0 +1,24 @@
+name: SLG legacy email producer isolation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/functions/slg-app-email/**'
+      - 'supabase/functions/slg-app-billing/**'
+      - 'qa/qa-slg-legacy-email-producer-freeze.mjs'
+      - '.github/workflows/slg-legacy-email-producer-isolation.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run actual Edge Function handlers with synthetic sessions and blocked external network
+        run: node qa/qa-slg-legacy-email-producer-freeze.mjs
