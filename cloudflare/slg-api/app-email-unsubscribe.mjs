@@ -61,13 +61,34 @@ export const unsubscribeSql = `WITH legacy_match AS MATERIALIZED (
 SELECT EXISTS(SELECT 1 FROM revoked_legacy UNION ALL SELECT 1 FROM revoked_neon) AS revoked,
  ((SELECT count(*) FROM cancelled)+(SELECT count(*) FROM cancelled_native))::int AS cancelled`;
 
-export async function handleAppEmailUnsubscribe(req,env,query){
+// A new-cohort bearer link cannot mutate the historical preference store.
+// Keep revocation available independently of generation and sending flags.
+export const nativeUnsubscribeSql = `WITH matched AS MATERIALIZED (
+ SELECT neon_user_id,app_id FROM public.slg_neon_app_email_preferences WHERE unsubscribe_token=$1::uuid
+), target AS (
+ SELECT m.* FROM matched m WHERE (SELECT count(*) FROM matched)=1
+ AND m.app_id IN ('better-eating','self-love-gym-free')
+ AND NOT EXISTS(SELECT 1 FROM public.slg_app_email_preferences WHERE unsubscribe_token=$1::uuid)
+ AND EXISTS(SELECT 1 FROM slg_private.neon_app_email_events e WHERE e.neon_user_id=m.neon_user_id AND e.app_id=m.app_id)
+), revoked AS (
+ UPDATE public.slg_neon_app_email_preferences p SET marketing_consent=false,followups_enabled=false,
+ unsubscribed_at=COALESCE(p.unsubscribed_at,now()),updated_at=now()
+ FROM target t WHERE p.neon_user_id=t.neon_user_id AND p.app_id=t.app_id
+ RETURNING p.neon_user_id,p.app_id
+), cancelled AS (
+ UPDATE slg_private.neon_app_email_events e SET status='cancelled',finished_at=now()
+ FROM revoked p WHERE e.neon_user_id=p.neon_user_id AND e.app_id=p.app_id
+ AND e.event_type IN ('followup_day_2','followup_day_7') AND e.status='queued' RETURNING e.id
+)
+SELECT EXISTS(SELECT 1 FROM revoked) AS revoked,(SELECT count(*)::int FROM cancelled) AS cancelled`;
+
+export async function handleAppEmailUnsubscribe(req,env,query,nativeOnly=false){
  const origin=req.headers.get("Origin");
  const headers={"Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","Vary":"Origin","Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"content-type"};
  if(origin&&origins.has(origin))headers["Access-Control-Allow-Origin"]=origin;
  const reply=(body,status)=>Response.json(body,{status,headers});
  // Never redirect or silently cut over while the old sender can still run.
- if(env.ENABLE_APP_EMAIL_UNSUBSCRIBE!=="true"||env.APP_EMAIL_LEGACY_RETIRED!=="true"||env.STAGING_DATABASE_URL||env.SLG_APP_AUTH_RUNTIME==="staging")return reply({error:"Preferences migration not active",code:"unsubscribe_disabled"},503);
+ if((nativeOnly?env.ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE!=="true":env.ENABLE_APP_EMAIL_UNSUBSCRIBE!=="true"||env.APP_EMAIL_LEGACY_RETIRED!=="true")||env.STAGING_DATABASE_URL||env.SLG_APP_AUTH_RUNTIME==="staging")return reply({error:"Preferences migration not active",code:"unsubscribe_disabled"},503);
  if(origin&&!origins.has(origin))return reply({error:"Origin not allowed"},403);
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
  if(req.method!=="POST")return reply({error:"Method not allowed"},405);
@@ -79,7 +100,7 @@ export async function handleAppEmailUnsubscribe(req,env,query){
   if(raw.length>1024)return reply({error:"Invalid request"},413);
   let data;try{data=JSON.parse(raw)}catch{return reply({error:"Invalid request"},400)}
   if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).length!==1||typeof data.token!=="string"||!tokenPattern.test(data.token))return reply({error:"Invalid preference link."},422);
-  const rows=await query(unsubscribeSql,[data.token.toLowerCase()]);
+  const rows=await query(nativeOnly?nativeUnsubscribeSql:unsubscribeSql,[data.token.toLowerCase()]);
   if(!Array.isArray(rows)||rows.length!==1||typeof rows[0].revoked!=="boolean")return reply({error:"Could not update preferences. Please try again."},503);
   if(!rows[0].revoked)return reply({error:"This preference link is invalid or has expired."},404);
   return reply({ok:true,message:"You are unsubscribed from follow-up emails for this app."},200);
