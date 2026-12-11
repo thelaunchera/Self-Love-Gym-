@@ -1,0 +1,55 @@
+name: SLG Coach Desk manual delivery audit runtime certification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/slg-coach-manual-audit-certification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: slg-cloudflare-preflight
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: github.repository == 'thelaunchera/Self-Love-Gym-' && (github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/slg-coach-manual-audit-certification-20261211'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Read active schedule and actual scheduled invocation history
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          test -n "$CLOUDFLARE_API_TOKEN"
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsS --max-time 25 -H "$auth" "$base/deployments" > "$work/deployments.json"
+          active=$(jq -er 'select(.success and (.result.deployments[0].versions|length)==1 and .result.deployments[0].versions[0].percentage==100)|.result.deployments[0].versions[0].version_id' "$work/deployments.json")
+          [[ "$active" == 8fb94d54-a25f-4b55-8471-1bc24175c301 ]]
+          curl -fsS --max-time 25 -H "$auth" "$base/versions/$active" > "$work/version.json"
+          jq -e '.success and (.result.resources.bindings as $b | all([["ENABLE_APP_EMAIL_CRON","native-send"],["ENABLE_COACH_EMAIL_DELIVERY","audit"],["COACH_EMAIL_DELIVERY_START_AT","2026-12-11T17:54:45Z"],["ENABLE_COACH_EMAIL_DRAFT_CRON","drafts"],["COACH_EMAIL_LEGACY_NEW_CLIENT_FROZEN","true"],["COACH_EMAIL_DRAFT_RUNTIME_VERIFIED","true"],["COACH_EMAIL_DRAFT_WRITE_START_AT","2026-12-11T17:54:45Z"],["COACH_EMAIL_DRAFT_START_AT","2026-12-11T17:28:14Z"],["ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE","true"],["APP_EMAIL_NATIVE_ISOLATION_VERIFIED","true"],["APP_EMAIL_NATIVE_UNSUBSCRIBE_VERIFIED","true"],["APP_EMAIL_NATIVE_START_AT","2026-12-11T16:25:04Z"]][]; . as $p | ([ $b[]|select(.name==$p[0] and .type=="plain_text" and .text==$p[1]) ]|length)==1) and all($b[];.name!="STAGING_DATABASE_URL" and .name!="APP_EMAIL_LEGACY_RETIRED" and .name!="ENABLE_APP_EMAIL_UNSUBSCRIBE" and .name!="COACH_EMAIL_MANUAL_DELIVERY_VERIFIED" and .name!="COACH_EMAIL_DELIVERY_VERIFIED" and .name!="ENABLE_COACH_MAILBOX_REFRESH" and .name!="COACH_EMAIL_APPROVAL_ENABLED"))' "$work/version.json" >/dev/null
+          curl -fsS --max-time 25 -H "$auth" "$base/schedules" > "$work/schedules.json"
+          jq -e '.success and ((.result|if type=="array" then . else .schedules end)|map(.cron))==["*/2 * * * *"]' "$work/schedules.json" >/dev/null
+          echo "Production schedule, free-app native-send, review-only drafts and manual delivery audit flags reverified." | tee -a "$GITHUB_STEP_SUMMARY"
+          since="2026-12-11T19:06:00Z"
+          until=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          jq -n --arg a "$account" --arg s "$since" --arg e "$until" '{query:"query { viewer { accounts(filter: {accountTag: "+($a|@json)+"}) { workersInvocationsScheduled(limit: 100, filter: {scriptName: \"slg-api\", datetime_geq: "+($s|@json)+", datetime_leq: "+($e|@json)+"}, orderBy: [datetime_DESC]) { cron status scheduledDatetime datetime } } } }"}' > "$work/query.json"
+          status=$(curl -sS --max-time 30 -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/query.json" -o "$work/analytics.json" -w '%{http_code}' https://api.cloudflare.com/client/v4/graphql)
+          echo "Cron analytics HTTP $status"
+          [[ "$status" == 200 ]]
+          if ! jq -e '(.errors==null or .errors==[]) and (.data.viewer.accounts[0].workersInvocationsScheduled|type=="array")' "$work/analytics.json" >/dev/null; then
+            echo "::error::Scheduled invocation analytics unavailable; no runtime certification."
+            jq -r '.errors[]?.message' "$work/analytics.json" | sed -E 's/[a-f0-9]{32}/[redacted]/g' | head -5
+            exit 1
+          fi
+          jq -c '[.data.viewer.accounts[0].workersInvocationsScheduled[]|select(.cron=="*/2 * * * *")|{status,scheduledDatetime,datetime}]' "$work/analytics.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e 'any(.data.viewer.accounts[0].workersInvocationsScheduled[]; .cron=="*/2 * * * *" and (.status=="ok" or .status=="success" or .status=="succeeded"))' "$work/analytics.json" >/dev/null || { echo "::error::No successful scheduled invocation yet visible."; exit 1; }
+          echo "Successful scheduled invocation after manual delivery audit deployment confirmed; invocation status alone does not certify per-owner results or real delivery. No writes or sends triggered by this check." | tee -a "$GITHUB_STEP_SUMMARY"
