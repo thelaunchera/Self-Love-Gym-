@@ -355,6 +355,103 @@ jobs:
           grep -qi '^cache-control:.*no-store' "$work/headers"
           echo "VAPID subject-only correction deployed: $candidate. Existing keys, Worker bytes, other bindings and owner authentication preserved; no real push." | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Deploy owner-only Studio email via existing Resend with exact active bindings
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-production-resend-replies-20261211' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          modules="https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          active="db640cf2-14c0-4993-bf74-9fe499853236"
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/lease.json"
+          jq -e --arg id "$active" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/lease.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/active.json"
+          jq -e '.success and (.result.resources.bindings as $b | all(["ENABLE_STUDIO_AUTH","ENABLE_STUDIO_CORE_PRODUCTION","ENABLE_PUBLIC_APP_AUTH","ENABLE_STUDIO_FIRST_PARTY_AUTH"][];. as $n | any($b[];.name==$n and .type=="plain_text" and .text=="true")) and all($b[];.name!="STAGING_DATABASE_URL" and .name!="STUDIO_DIAGNOSTIC_KEY" and (.name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or .text=="false")))' "$work/active.json" >/dev/null
+          jq -e '.result.resources.bindings as $b | all(["WEB_PUSH_VAPID_PUBLIC_KEY","WEB_PUSH_VAPID_PRIVATE_KEY","WEB_PUSH_VAPID_SUBJECT","RESEND_API_KEY","DATABASE_URL"][]; . as $n | any($b[];.name==$n and .type=="secret_text")) and all(["ENABLE_STUDIO_PUSH_REGISTRATION","ENABLE_STUDIO_PUSH_TEST"][]; . as $n | any($b[];.name==$n and .type=="plain_text" and .text=="true")) and all($b[];.name!="ENABLE_STUDIO_EMAIL_PRODUCTION")' "$work/active.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$work/settings.json"
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe)==($b[0].result.bindings|safe)' >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$modules/$active?include=modules" > "$work/code.json"
+          jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/active.mjs"
+          git diff --exit-code 77705b2e334eb3bb65f8824de888ad074e4d5dcc -- cloudflare/slg-api qa/qa-cloudflare-worker-mocked.mjs qa/qa-slg-studio-neon-browser.mjs scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html neon/migrations/20261211_slg_studio_email_attempts.sql
+          node qa/qa-cloudflare-worker-mocked.mjs
+          node --test cloudflare/slg-api/studio-first-party-auth.test.mjs cloudflare/slg-api/studio-web-push.test.mjs
+          node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
+          git diff --exit-code fbf702f9544be0576350715ddbfdb0be3f0f4692 -- cloudflare/slg-api ':!cloudflare/slg-api/worker.js'
+          cp cloudflare/slg-api/worker.js "$work/reviewed.js"
+          git show fbf702f9544be0576350715ddbfdb0be3f0f4692:cloudflare/slg-api/worker.js > cloudflare/slg-api/worker.js
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/baseline.mjs"
+          cp "$work/reviewed.js" cloudflare/slg-api/worker.js
+          cmp -s "$work/baseline.mjs" "$work/active.mjs" || { echo "::error::Active Worker differs from certified baseline; no deployment."; exit 1; }
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/worker.mjs"
+          # Pin inheritance to the deployed version, not the latest uploaded preview.
+          jq -n --arg active "$active" --slurpfile a "$work/active.json" --slurpfile s "$work/settings.json" --rawfile code "$work/worker.mjs" '{main_module:"worker.mjs",modules:[{name:"worker.mjs",content_type:"application/javascript+module",content_base64:($code|@base64)}],bindings:(($a[0].result.resources.bindings|map({name,type:"inherit",version_id:$active}))+[{name:"ENABLE_STUDIO_EMAIL_PRODUCTION",type:"plain_text",text:"true"}])} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/metadata.json"
+          upload_status=$(curl -sS --max-time 60 -o "$work/upload.json" -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/metadata.json" "$modules")
+          echo "Pinned email candidate upload HTTP $upload_status"
+          [[ "$upload_status" == 200 || "$upload_status" == 201 ]] || { jq -r '.errors[]?.code' "$work/upload.json"; exit 1; }
+          candidate=$(jq -er 'select(.success==true)|.result.id' "$work/upload.json")
+          [[ "$candidate" =~ ^[a-f0-9-]{36}$ ]]
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$candidate" > "$work/candidate.json"
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/candidate.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); (($a[0].result.resources.bindings+[{name:"ENABLE_STUDIO_EMAIL_PRODUCTION",type:"plain_text",text:"true"}])|safe)==($b[0].result.resources.bindings|safe)' >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$modules/$candidate?include=modules" > "$work/candidate-code.json"
+          jq -er '.result.modules[0].content_base64' "$work/candidate-code.json" | base64 -d > "$work/candidate.mjs"
+          cmp -s "$work/worker.mjs" "$work/candidate.mjs"
+          preview="https://$(printf %s "$candidate" | cut -c1-8)-slg-api.thelaunchera.workers.dev"
+          probe() {
+            local target="$1"
+            for route in studio/session studio/push studio/email studio/overview studio/notifications apps/access apps/preferences; do
+              local status
+              status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/$route" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{"action":"status"}')
+              [[ "$status" == 401 ]] || { echo "::error::$route expected 401, got $status"; return 1; }
+              status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$target/$route" -H 'Origin: https://invalid.example')
+              [[ "$status" == 403 ]] || return 1
+            done
+          }
+          for attempt in 1 2 3 4 5; do
+            if probe "$preview"; then break; fi
+            [[ "$attempt" != 5 ]] || exit 1
+            sleep 3
+          done
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/before.json"
+          jq -n -e --slurpfile a "$work/lease.json" --slurpfile b "$work/before.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
+          rollback() {
+            result=$?
+            trap - EXIT
+            if [[ "$result" != 0 ]]; then
+              if curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/current.json" && jq -e --arg id "$candidate" '.result.deployments[0].versions|length==1 and .[0].version_id==$id and .[0].percentage==100' "$work/current.json" >/dev/null; then
+                jq -n --arg id "$active" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/rollback.json"
+                curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/rollback.json" "$base/deployments" > "$work/restored.json"
+                jq -e '.success==true' "$work/restored.json" >/dev/null
+                echo "Previous Worker restored."
+              else echo "::error::Deployment lease changed; do not overwrite."; fi
+            fi
+            rm -rf "$work"
+            exit "$result"
+          }
+          trap rollback EXIT
+          jq -n --arg id "$candidate" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deploy.json"
+          curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deploy.json" "$base/deployments" > "$work/deployed.json"
+          jq -e '.success==true' "$work/deployed.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
+          jq -e --arg id "$candidate" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/after.json" >/dev/null
+          probe "https://slg-api.thelaunchera.workers.dev"
+          endpoint="https://gym.thelaunchera.com/studio-auth/get-session"
+          status=$(curl -sS --max-time 20 -D "$work/headers" -o "$work/session.json" -w '%{http_code}' "$endpoint" -H 'X-SLG-Studio-Auth: 1' -H 'Sec-Fetch-Site: same-origin')
+          [[ "$status" == 200 ]]
+          jq -e '.==null' "$work/session.json" >/dev/null
+          grep -qi '^cache-control:.*no-store' "$work/headers"
+          status=$(curl -sS --max-time 20 -o "$work/session.json" -w '%{http_code}' "$endpoint" -H 'X-SLG-Studio-Auth: 1' -H 'Sec-Fetch-Site: same-origin' -H 'Cookie: __Secure-slg-studio-session=synthetic-invalid-session-only')
+          [[ "$status" == 200 || "$status" == 401 ]]
+          jq -e '.==null' "$work/session.json" >/dev/null
+          curl -fsS --max-time 25 -o "$work/gym.html" 'https://gym.thelaunchera.com/self-love-gym/studio/'
+          grep -q 'STUDIO_NEON_ENABLED' "$work/gym.html"
+          echo "Studio production email Worker deployed: $candidate. Exact active VAPID, Resend and Neon bindings inherited; no real email or push sent." | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Deploy explicit single-device Studio Test Push with preserved VAPID and Auth
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-production-push-test-20261211' && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash
