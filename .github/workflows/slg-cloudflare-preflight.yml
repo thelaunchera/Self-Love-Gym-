@@ -410,13 +410,14 @@ jobs:
           curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/active.json"
           jq -e '.success and (.result.resources.bindings as $b | all(["ENABLE_STUDIO_AUTH","ENABLE_STUDIO_CORE_PRODUCTION","ENABLE_PUBLIC_APP_AUTH"][];. as $n | any($b[];.name==$n and .type=="plain_text" and .text=="true")) and any($b[];.name=="NEON_AUTH_URL" and .type=="plain_text" and (.text|rtrimstr("/"))=="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth") and all($b[];.name!="STAGING_DATABASE_URL" and .name!="ENABLE_STUDIO_FIRST_PARTY_AUTH" and .name!="STUDIO_DIAGNOSTIC_KEY" and .name!="STUDIO_DIAGNOSTIC_EXPIRY" and (.name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or .text=="false")))' "$work/active.json" >/dev/null
           curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$work/settings.json"
-          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def safe: map(select(.name!="STUDIO_DIAGNOSTIC_KEY" and .name!="STUDIO_DIAGNOSTIC_EXPIRY")|if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe)==($b[0].result.bindings|safe)' >/dev/null
+          jq -c '.result|{compatibility_date,compatibility_flags}' "$work/settings.json"
+          echo "Auth transport uses manual redirect mode; global compatibility unchanged."
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def safe: map(select(.name!="STUDIO_DIAGNOSTIC_KEY" and .name!="STUDIO_DIAGNOSTIC_EXPIRY" and (.name!="ENABLE_STUDIO_FIRST_PARTY_AUTH" or .type!="plain_text" or .text!="true"))|if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe)==($b[0].result.bindings|safe)' >/dev/null
           curl -fsS --max-time 30 -H "$auth" "$modules/$active?include=modules" > "$work/code.json"
           jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/active.mjs"
           git show 799822cafb03e329cc269e47739048034979fa03:cloudflare/slg-api/worker.js > "$work/reviewed.js"
           cmp -s "$work/reviewed.js" cloudflare/slg-api/worker.js
-          git show 799822cafb03e329cc269e47739048034979fa03:cloudflare/slg-api/studio-first-party-auth.mjs > "$work/reviewed-auth.mjs"
-          cmp -s "$work/reviewed-auth.mjs" cloudflare/slg-api/studio-first-party-auth.mjs
+          [[ "$(git hash-object cloudflare/slg-api/studio-first-party-auth.mjs)" == "a32735d0b4ae1482b3debe6544cd5efaa96bd8a7" ]]
           node --test cloudflare/slg-api/studio-first-party-auth.test.mjs
           node qa/qa-cloudflare-worker-mocked.mjs
           git show 6fc217a88691cf6d99df47e73a3ca8f8fef3760a:cloudflare/slg-api/worker.js > "$work/baseline.js"

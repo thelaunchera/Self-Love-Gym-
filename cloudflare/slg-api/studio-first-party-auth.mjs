@@ -69,7 +69,10 @@ export async function handleStudioFirstPartyAuth(req,env,{isOwnerEmail,fetcher=f
   const headers=new Headers({Origin:GYM,Accept:"application/json"});
   if(body!==undefined)headers.set("Content-Type","application/json");
   if(cookie)headers.set("Cookie",UPSTREAM+"="+cookie);
-  const upstream=await fetcher(AUTH+path,{method:req.method,headers,body,redirect:"error",signal:AbortSignal.timeout(15000)});
+  // Older Workers compatibility dates reject redirect:"error" before network I/O.
+  // Manual mode never follows a redirect; reject all 3xx before reading headers/body.
+  const upstream=await fetcher(AUTH+path,{method:req.method,headers,body,redirect:"manual",signal:AbortSignal.timeout(15000)});
+  if(upstream.status>=300&&upstream.status<400)return reply({error:"Authentication unavailable"},503);
   const out=new Headers(baseHeaders);
   if(!upstream.ok){
    if(upstream.status===401&&path==="/get-session"){out.append("Set-Cookie",LOCAL+"=; Path=/studio-auth/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");return reply(null,401,out);}

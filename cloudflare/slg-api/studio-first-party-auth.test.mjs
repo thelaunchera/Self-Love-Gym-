@@ -11,7 +11,7 @@ function request(path,{method="GET",origin=gym,site="same-origin",header="1",coo
 test("same-domain OTP, safe cookie transport, session restoration and logout without real network",async()=>{
  const calls=[];
  const io={isOwnerEmail:async e=>e===email,fetcher:async(url,opts)=>{
-  calls.push({url,opts});assert(url.startsWith(auth+"/"));assert.equal(opts.headers.get("Origin"),gym);
+  calls.push({url,opts});assert(url.startsWith(auth+"/"));assert.equal(opts.headers.get("Origin"),gym);assert.equal(opts.redirect,"manual");
   if(url.endsWith("/email-otp/send-verification-otp"))return Response.json({success:true});
   if(url.endsWith("/sign-in/email-otp"))return Response.json({token:"must-not-leak"},{headers:{"Set-Cookie":up+"="+token+"; Domain=neon.tech; Path=/; Secure; HttpOnly; SameSite=None; Partitioned; Max-Age=604800"}});
   assert.equal(opts.headers.get("Cookie"),up+"="+token);
@@ -39,4 +39,14 @@ test("same-domain OTP, safe cookie transport, session restoration and logout wit
  const logout=await call(request("/sign-out",{method:"POST",body:{},cookie:local+"="+token}));
  assert.equal(logout.status,200);assert.match(logout.headers.get("Set-Cookie"),/Max-Age=0/);
  assert.equal(calls.length,4);
+});
+
+test("never follow upstream redirects or forward cookies to another origin",async()=>{
+ const req=request("/get-session",{cookie:local+"="+token});
+ let calls=0;
+ const result=await handleStudioFirstPartyAuth(req,env,{isOwnerEmail:async()=>false,fetcher:async(url,opts)=>{
+  calls++;assert.equal(url,auth+"/get-session");assert.equal(opts.redirect,"manual");
+  return new Response(null,{status:302,headers:{Location:"https://invalid.example/","Set-Cookie":up+"=must-not-leak"}});
+ }});
+ assert.equal(calls,1);assert.equal(result.status,503);assert.equal(result.headers.get("Set-Cookie"),null);assert.equal(result.headers.get("Location"),null);
 });
