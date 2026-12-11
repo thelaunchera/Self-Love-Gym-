@@ -44,63 +44,84 @@ try {
     console.log('PASS: '+route+' reminder alert, matching brand color, completion and persistence');
   }
 
-  // Serve a separately compiled Neon-enabled Coach Desk on localhost only.
+  // Serve a separately compiled Neon-enabled Coach Desk over real local HTTPS.
   // All external requests are intercepted; no real credentials or emails.
   const {webkit,devices}=await import('playwright');
   const {execFileSync}=await import('node:child_process');
   const {mkdtempSync,rmSync}=await import('node:fs');
   const {tmpdir}=await import('node:os');
   const {join}=await import('node:path');
-  const {createServer}=await import('node:http');
+  const {createServer}=await import('node:https');
+  const {handleCoachFirstPartyAuth}=await import('../cloudflare/slg-api/studio-first-party-auth.mjs');
   const {readFile}=await import('node:fs/promises');
   const {resolve,sep}=await import('node:path');
   const testDir=mkdtempSync(join(tmpdir(),'slg-neon-browser-'));
-  let testServer;
+  let testServer,fixtureAuth,origin;
   try{
     execFileSync('./node_modules/.bin/vite',['build','--outDir',testDir,'--emptyOutDir'],{env:{...process.env,VITE_SLG_NEON_LOGIN_ENABLED:'true'},stdio:'inherit'});
-    testServer=createServer(async(req,res)=>{
+    // Real browser cookie jar: WebKit interception responses are not a reliable
+    // substitute for a network Set-Cookie. Generate an ephemeral loopback TLS cert.
+    const key=join(testDir,'qa-tls.key'),cert=join(testDir,'qa-tls.crt');
+    execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost,IP:127.0.0.1'],{stdio:'ignore'});
+    testServer=createServer({key:await readFile(key),cert:await readFile(cert)},async(req,res)=>{
       try{
-        const pathname=new URL(req.url,'http://localhost').pathname;
+        const pathname=new URL(req.url,'https://localhost').pathname;
+        if(pathname.startsWith('/studio-auth/coach/')){
+          if(!fixtureAuth)throw Error('Fixture not ready');
+          const headers=new Headers();
+          for(const [k,v] of Object.entries(req.headers))if(typeof v==='string')headers.set(k,v);
+          // Map only the known local test origin to the fixed production origin.
+          if(headers.get('origin')===origin)headers.set('origin','https://gym.thelaunchera.com');
+          const chunks=[];for await(const chunk of req)chunks.push(chunk);
+          const request=new Request('https://gym.thelaunchera.com'+req.url,{method:req.method,headers,...(req.method==='POST'?{body:Buffer.concat(chunks)}:{})});
+          const result=await fixtureAuth(request);
+          for(const [k,v] of result.headers)if(k!=='set-cookie')res.setHeader(k,v);
+          const cookies=result.headers.getSetCookie();
+          if(cookies.length)res.setHeader('Set-Cookie',cookies);
+          res.writeHead(result.status);res.end(Buffer.from(await result.arrayBuffer()));return;
+        }
+        if(!/^(\/coach-desk\.html|\/assets\/[^/]+|\/self-love-gym\/.*)$/.test(pathname)){res.writeHead(404);res.end();return;}
         const file=resolve(testDir,pathname==='/'?'coach-desk.html':pathname.slice(1));
         if(!file.startsWith(testDir+sep))throw Error('Invalid path');
-        const bytes=await readFile(file);
+        let bytes=await readFile(file);
+        // Rewrite only the fixed first-party auth endpoint in the test build.
+        // No production bundle is modified or deployed by this fixture.
+        if(file.endsWith('.js'))bytes=Buffer.from(bytes.toString('utf8').replaceAll('https://gym.thelaunchera.com/studio-auth/coach',origin+'/studio-auth/coach'));
         res.writeHead(200,{'Content-Type':file.endsWith('.html')?'text/html':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'application/octet-stream'});
         res.end(bytes);
       }catch{res.writeHead(404);res.end();}
     });
     await new Promise(done=>testServer.listen(0,'127.0.0.1',done));
-    const origin='http://127.0.0.1:'+testServer.address().port;
+    origin='https://127.0.0.1:'+testServer.address().port;
     for(const [engine,options,label] of [[chromium,{viewport:{width:1360,height:900}},'desktop'],[webkit,devices['iPhone 13'],'iPhone WebKit']]){
       const instance=await engine.launch({headless:true});
       try{
-        const ctx=await instance.newContext(options);
-        const gymOrigin='https://gym.thelaunchera.com';
-        const coachCookie='__Secure-slg-coach-session=synthetic-browser-session';
+        const ctx=await instance.newContext({...options,ignoreHTTPSErrors:true});
+        const gymOrigin=origin;
+        const upstreamCookie='__Secure-neon-auth.session_token=synthetic-browser-session';
         let signedIn=false,otpRequests=0,workspaceUnavailable=false,adminAllowed=true,malformedSession=false;
         const authTrace=[],pageErrors=[];
         const owner='11111111-1111-4111-8111-111111111111',subject='22222222-2222-4222-8222-222222222222';
         const workspace={revision:0,clients:[],sessions:[],payments:[],checkins:[],memberships:[],reminders:[],workouts:[],videoInvites:[]};
+        // Exercise the real production handler with a mocked Neon upstream.
+        fixtureAuth=request=>handleCoachFirstPartyAuth(request,{ENABLE_COACH_FIRST_PARTY_AUTH:'true',SLG_APP_AUTH_RUNTIME:'production',NEON_AUTH_URL:'https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth'},{
+          isCoachEmail:async email=>email==='coach@example.invalid',
+          fetcher:async (url,opts)=>{
+            const action=new URL(url).pathname.split('/').pop();authTrace.push('auth:'+action);
+            const hasSession=opts.headers.get('cookie')===upstreamCookie;
+            if(action==='get-session')return malformedSession?Response.json({unexpected:true}):signedIn&&hasSession?Response.json({user:{id:subject,email:'coach@example.invalid',name:'Fixture Coach',emailVerified:true},session:{userId:subject,expiresAt:'2099-01-01T00:00:00Z'}},{headers:{'set-auth-jwt':'fixture.jwt.token'}}):Response.json(null);
+            if(action==='send-verification-otp'){otpRequests++;return Response.json({ok:true});}
+            if(action==='email-otp'){assert.equal(JSON.parse(opts.body).otp,'123456');signedIn=true;return Response.json({ok:true},{headers:{'Set-Cookie':upstreamCookie+'; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=604800'}});}
+            if(action==='sign-out'){assert.equal(hasSession,true);signedIn=false;return Response.json({ok:true},{headers:{'Set-Cookie':'__Secure-neon-auth.session_token=; Path=/; Secure; HttpOnly; Max-Age=0'}});}
+            throw Error('Unexpected synthetic upstream route');
+          }
+        });
         await ctx.route('**/*',async route=>{
           const url=new URL(route.request().url());
           if(url.origin===origin)return route.continue();
           const headers={'Access-Control-Allow-Origin':gymOrigin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'content-type,authorization,x-slg-coach-auth','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Expose-Headers':'set-auth-jwt','set-auth-jwt':'fixture.jwt.token'};
           const reply=(body,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(body)});
           if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
-          if(url.origin===gymOrigin && url.pathname.startsWith('/studio-auth/coach/')){
-            assert.equal(route.request().headers()['x-slg-coach-auth'],'1','Coach requests require same-origin header');
-            const hasSession=(await route.request().allHeaders()).cookie?.split(';').map(v=>v.trim()).includes(coachCookie)===true;
-            const action=url.pathname.split('/').pop();authTrace.push('auth:'+action);
-            if(action==='get-session')return malformedSession?reply({unexpected:true}):signedIn&&hasSession?reply({user:{id:subject,email:'coach@example.invalid',name:'Fixture Coach',emailVerified:true},session:{userId:subject,expiresAt:'2099-01-01T00:00:00Z'}}):reply({error:'Unauthorized'},401);
-            if(action==='send-verification-otp'){otpRequests++;return reply({ok:true});}
-            if(action==='email-otp'){assert.equal(route.request().postDataJSON().otp,'123456');signedIn=true;return route.fulfill({status:200,contentType:'application/json',headers:{...headers,'Set-Cookie':coachCookie+'; Path=/studio-auth/coach/; Secure; HttpOnly; SameSite=Lax; Max-Age=604800'},body:'{"ok":true}'});}
-            if(action==='sign-out'){assert.equal(hasSession,true);signedIn=false;return route.fulfill({status:200,contentType:'application/json',headers:{...headers,'Set-Cookie':'__Secure-slg-coach-session=; Path=/studio-auth/coach/; Secure; HttpOnly; SameSite=Lax; Max-Age=0'},body:'{"ok":true}'});}
-          }
-          // Serve only locally compiled static bytes under a synthetic Gym origin.
-          // No production HTTP request is permitted by this fixture.
-          if(url.origin===gymOrigin && (url.pathname==='/coach-desk.html'||url.pathname.startsWith('/assets/')||url.pathname.startsWith('/self-love-gym/'))){
-            const local=await route.fetch({url:origin+url.pathname+url.search,maxRedirects:0});
-            return route.fulfill({response:local});
-          }
           if(url.hostname==='ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech')throw Error('Unexpected cross-site production auth');
           if(url.hostname==='br-round-fog-beqd3h4i-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech'){
             assert.equal(route.request().headers().authorization,'Bearer fixture.jwt.token');
