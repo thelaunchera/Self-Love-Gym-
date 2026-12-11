@@ -46,3 +46,64 @@ test("unknown or ambiguous token and database failure never report success",asyn
  assert.equal((await handleAppEmailUnsubscribe(req(),env,never)).status,503);
  assert.equal((await handleAppEmailUnsubscribe(req(),env,async()=>[])).status,503);
 });
+
+
+import {handleFreeAppPreferences,pairedReadSql,pairedWriteSql} from "./free-app-preferences.mjs";
+const pairedId="22222222-2222-4222-8222-222222222222";
+const legacyId="33333333-3333-4333-8333-333333333333";
+const paired={pairedCutover:true};
+const optout={marketing_consent:false,followups_enabled:false,locale:"en",consent_at:null,unsubscribed_at:"2026-12-11T00:00:00Z"};
+function pairedQuery(expected,rows,mapped=true){
+ const calls=[];
+ const query=async(q,p)=>{
+  calls.push({q,p});
+  if(q.startsWith("SELECT id FROM public.slg_product_settings"))return [{id:"better-eating"}];
+  if(q.startsWith("SELECT m.legacy_user_id"))return mapped?[{legacy_user_id:legacyId}]:[];
+  assert.equal(q,expected);return rows;
+ };
+ return {query,calls};
+}
+function pref(action,consent){return req({appId:"better-eating",action,marketingConsent:consent,locale:"es"});}
+test("mapped registration restoration is read-only even with stale affirmative checkbox",async()=>{
+ for(const action of ["register","read"]){
+  const m=pairedQuery(pairedReadSql,[optout]);
+  const r=await handleFreeAppPreferences(pref(action,true),pairedId,m.query,paired);
+  assert.equal(r.status,200);assert.equal(r.body.marketingConsent,false);assert.equal(r.body.locale,"en");assert.equal(r.body.unsubscribed,true);
+  assert.deepEqual(m.calls.at(-1).p,[pairedId,"better-eating"]);
+ }
+ assert.match(pairedReadSql,/l.unsubscribe_token=n.unsubscribe_token/);
+ assert.match(pairedReadSql,/l.updated_at>n.updated_at/);
+});
+test("explicit preferences save both stores and cancel unsent followups on opt-out",async()=>{
+ for(const consent of [true,false]){
+  const m=pairedQuery(pairedWriteSql,[{...optout,marketing_consent:consent,followups_enabled:consent,token_matches:true}]);
+  const r=await handleFreeAppPreferences(pref("preferences",consent),pairedId,m.query,paired);
+  assert.equal(r.status,200);assert.equal(r.body.marketingConsent,consent);
+  assert.deepEqual(m.calls.at(-1).p,[pairedId,"better-eating",consent,"es","2026-12-09"]);
+ }
+ assert.match(pairedWriteSql,/INSERT INTO public.slg_app_email_preferences/);
+ assert.match(pairedWriteSql,/INSERT INTO public.slg_neon_app_email_preferences/);
+ assert.match(pairedWriteSql,/e.provider_message_id IS NULL/);
+ assert.match(pairedWriteSql,/NOT \$3::boolean/);
+ assert.doesNotMatch(pairedWriteSql,/INSERT INTO public.slg_app_email_events/);
+ assert.doesNotMatch(pairedWriteSql,/INSERT INTO slg_private.app_email_release/);
+});
+test("ambiguous or conflicting paired consent never reports successful opt-in",async()=>{
+ for(const rows of [[],[{...optout,marketing_consent:true,token_matches:false}]]){
+  const m=pairedQuery(pairedWriteSql,rows);
+  assert.equal((await handleFreeAppPreferences(pref("preferences",true),pairedId,m.query,paired)).status,409);
+ }
+});
+test("disabled cutover preserves legacy read and unmapped read stays Neon-only",async()=>{
+ for(const [mapped,options,table] of [[true,{},"public.slg_app_email_preferences"],[false,paired,"public.slg_neon_app_email_preferences"]]){
+  const calls=[];
+  const query=async(q,p)=>{
+   calls.push(q);
+   if(q.startsWith("SELECT id FROM public.slg_product_settings"))return [{}];
+   if(q.startsWith("SELECT m.legacy_user_id"))return mapped?[{legacy_user_id:legacyId}]:[];
+   assert.ok(q.includes(table));return [optout];
+  };
+  assert.equal((await handleFreeAppPreferences(pref("read",false),pairedId,query,options)).status,200);
+  assert.equal(calls.length,3);
+ }
+});
