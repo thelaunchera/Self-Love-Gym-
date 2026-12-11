@@ -76,13 +76,26 @@ jobs:
           [[ "$(od -An -tx1 -N8 "$work/logo.png" | tr -d '[:space:]')" == 89504e470d0a1a0a ]]
           cmp -s "$logo" "$work/logo.png" || { echo "::error::Public logo differs from official repository asset."; exit 1; }
           echo "Official logo PNG is public, valid and byte-identical to the website asset."
-          # Public HTML and its exact referenced JS bundle must contain the new transport.
-          curl -fsS --max-time 30 -H 'Cache-Control: no-cache' https://gym.thelaunchera.com/apps/self-love-gym/ > "$work/coach-page.html"
-          asset=$(grep -oE '/apps/self-love-gym/assets/[^"[:space:]]+\.js' "$work/coach-page.html" | head -n1)
-          [[ "$asset" =~ ^/apps/self-love-gym/assets/[A-Za-z0-9._-]+\.js$ ]]
+          # Resolve the actual module script relative to its page (Vite base './').
+          # Pin to the artifact name logged by reviewed Pages build 48873292409.
+          expected_asset=/apps/self-love-gym/assets/coachDesk-Cxfb47fH.js
+          page=https://gym.thelaunchera.com/apps/self-love-gym/
+          curl -fsS --max-time 30 -H 'Cache-Control: no-cache' "$page?qa=48873292409" > "$work/coach-page.html"
+          asset=$(node --input-type=module - "$work/coach-page.html" "$page" <<'JS'
+          import fs from 'node:fs';
+          const html=fs.readFileSync(process.argv[2],'utf8');
+          const page=new URL(process.argv[3]);
+          const urls=[...html.matchAll(/<script\b[^>]*>/gi)].map(m=>m[0]).filter(tag=>/\btype\s*=\s*["']module["']/i.test(tag)).map(tag=>tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1]).filter(Boolean).map(src=>new URL(src,page));
+          const matches=urls.filter(u=>u.origin===page.origin&&/^\/apps\/self-love-gym\/assets\/coachDesk-[A-Za-z0-9_-]+\.js$/.test(u.pathname)&&!u.search&&!u.hash);
+          if(matches.length!==1)throw Error('Published Coach Desk module not uniquely resolved');
+          console.log(matches[0].pathname);
+          JS
+          ) || { echo "::error::Published Coach Desk module not resolved; no activation."; exit 1; }
+          echo "Published Coach Desk module: $asset"
+          [[ "$asset" == "$expected_asset" ]] || { echo "::error::Published JS differs from reviewed Pages build; no activation."; exit 1; }
           curl -fsS --max-time 30 -H 'Cache-Control: no-cache' "https://gym.thelaunchera.com$asset" > "$work/coach-app.js"
-          grep -Fq 'https://slg-api.thelaunchera.workers.dev/coach/workout/send' "$work/coach-app.js"
-          grep -Fq 'Continuar envío' "$work/coach-app.js"
+          grep -Fq 'https://slg-api.thelaunchera.workers.dev/coach/workout/send' "$work/coach-app.js" || { echo "::error::Published JS missing native transport."; exit 1; }
+          grep -Fq 'Continuar envío' "$work/coach-app.js" || { echo "::error::Published JS missing continuation label."; exit 1; }
           echo "Published Coach Desk JS contains native workout transport and continuation UI."
           bridge="https://br-round-fog-beqd3h4i-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech/coach-data"
           status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$bridge" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{"action":"workout-delivery-status","data":{"workoutId":"qa-no-send"}}')
