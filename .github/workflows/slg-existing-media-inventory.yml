@@ -1,0 +1,80 @@
+name: SLG existing private R2 inventory (read only)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/slg-existing-media-inventory.yml'
+permissions:
+  contents: read
+concurrency:
+  group: slg-coach-media-deploy
+  cancel-in-progress: false
+jobs:
+  inventory:
+    if: github.repository == 'thelaunchera/Self-Love-Gym-' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/slg-private-media-import-route-20261211'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_R2_READ_TOKEN: ${{ secrets.SLG_R2_READ_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Count physical private objects without emitting keys
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          test -n "$CLOUDFLARE_R2_READ_TOKEN"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          export CF_ACCOUNT="$account"
+          echo "::add-mask::$account"
+          python3 - <<'PY'
+          import os,json,re,urllib.request,urllib.parse,urllib.error
+          base='https://api.cloudflare.com/client/v4/accounts/'+os.environ['CF_ACCOUNT']
+          def get(path,token,params=None):
+              url=base+path+('?' + urllib.parse.urlencode(params) if params else '')
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ[token]}),timeout=25) as response:
+                      data=json.load(response)
+              except urllib.error.HTTPError as exc:
+                  raise SystemExit('Read-only API rejected request: HTTP '+str(exc.code))
+              if not data.get('success'): raise SystemExit('Read-only API returned an unsuccessful response')
+              return data
+          settings=get('/workers/scripts/slg-coach-media/settings','CLOUDFLARE_API_TOKEN')['result']
+          bindings=settings.get('bindings',[])
+          assert any(b.get('name')=='COACH_MEDIA' and b.get('bucket_name')=='slg-coach-media' for b in bindings)
+          flags=[b.get('text') for b in bindings if b.get('name')=='SLG_MEDIA_ENABLED' and b.get('type')=='plain_text']
+          print('Existing private media Worker binding confirmed.')
+          print('Existing media upload gate: '+('enabled' if flags==['true'] else 'disabled' if flags==['false'] else 'not confirmed'))
+          bucket='/r2/buckets/slg-coach-media'
+          get(bucket,'CLOUDFLARE_R2_READ_TOKEN')
+          cursor=None; seen=set(); keys=set(); total=canonical=0
+          pattern=re.compile(r'^coaches/[a-f0-9-]{36}/media/[a-f0-9-]{36}/[a-f0-9]{64}$')
+          for page in range(100):
+              params={'limit':1000}
+              if cursor: params['cursor']=cursor
+              d=get(bucket+'/objects','CLOUDFLARE_R2_READ_TOKEN',params)
+              result=d.get('result')
+              if isinstance(result,list): objects=result; info=d.get('result_info') or {}
+              elif isinstance(result,dict): objects=result.get('objects'); info={**(d.get('result_info') or {}),**result}
+              else: raise SystemExit('Unexpected object inventory response')
+              if not isinstance(objects,list): raise SystemExit('Object array unavailable')
+              for obj in objects:
+                  key=obj.get('key')
+                  if not isinstance(key,str): raise SystemExit('Object identity unavailable')
+                  if key not in keys:
+                      keys.add(key); total+=1; canonical+=bool(pattern.fullmatch(key))
+              nxt=info.get('cursor') or info.get('next_cursor')
+              if info.get('is_truncated') is True or info.get('truncated') is True:
+                  if not nxt: raise SystemExit('Truncated inventory without continuation')
+              if not nxt: break
+              if nxt in seen: raise SystemExit('Repeated cursor')
+              seen.add(nxt); cursor=nxt
+          else: raise SystemExit('Inventory exceeded bounded page count')
+          print('Physical object count: '+str(total))
+          print('Canonical Coach Desk media keys: '+str(canonical))
+          print('Other object keys: '+str(total-canonical))
+          print('Read-only inventory completed; no keys, file names, or customer bytes logged.')
+          PY

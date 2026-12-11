@@ -1,3 +1,4 @@
+import { handleLegacyMediaImport } from "./legacy-media-import-route.mjs";
 import { handleCoachWorkoutRoute } from "./coach-workout-route.mjs";
 import {runCoachDelivery} from "./coach-delivery-cron.mjs";
 import {runCoachDraftAudit} from "./coach-email-draft-cron.mjs";
@@ -225,6 +226,14 @@ export default {async scheduled(controller,env){
    return json(result,result.status==="refreshed"?200:result.status==="not_claimed"?409:result.status==="reauthorize"?409:503);
   }catch{return json({error:"Connection unavailable"},503);}
  }
+ if(path==="/coach/media/legacy-import"||path.startsWith("/coach/media/legacy-import/"))return handleLegacyMediaImport(req,env,{
+  authenticate:async request=>{
+   const {authBase,production}=appAuthRuntime(env);
+   if(!production||env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER!==new URL(authBase).origin)return null;
+   return validateJwt(request,env,true);
+  },
+  query:(q,p)=>sql(env,q,p)
+ });
  if(path==="/coach/workout/send")return handleCoachWorkoutRoute(req,env,{
   authenticate:async request=>{
    const {authBase,production}=appAuthRuntime(env);
