@@ -1,4 +1,4 @@
-name: SLG Coach Desk manual-approved delivery production
+name: SLG Coach Desk production audit runtime repair
 on:
   pull_request:
     branches: [main]
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Activate certified manually approved delivery without mailbox access
+      - name: Repair missing explicit production runtime in audit-only mode
         shell: bash
         run: |
           set -euo pipefail
@@ -51,7 +51,12 @@ jobs:
           jq -e '.success and ((.result|if type=="array" then . else .schedules end)|map(.cron))==["*/2 * * * *"]' "$work/schedules.json" >/dev/null || { echo "::error::Unexpected Cron schedule; no deployment."; exit 1; }
           echo "Active version binding guard:"
           jq '{success,required_secret_count:([.result.resources.bindings[]|select((.name=="RESEND_API_KEY" or .name=="DATABASE_URL") and .type=="secret_text")]|length),native_send:([.result.resources.bindings[]|select(.name=="ENABLE_APP_EMAIL_CRON" and .type=="plain_text" and .text=="native-send")]|length==1),unexpected_email_flags:[.result.resources.bindings[]|select(.name|test("^(APP_EMAIL_|ENABLE_APP_EMAIL_)"))|select(.name!="ENABLE_APP_EMAIL_CRON")|.name]}' "$work/active.json"
-          jq -e '.success and (.result.resources.bindings as $b | all(["RESEND_API_KEY","DATABASE_URL"][];. as $n | any($b[];.name==$n and .type=="secret_text")) and all([["ENABLE_APP_EMAIL_CRON","native-send"],["ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE","true"],["APP_EMAIL_NATIVE_ISOLATION_VERIFIED","true"],["APP_EMAIL_NATIVE_UNSUBSCRIBE_VERIFIED","true"],["APP_EMAIL_NATIVE_START_AT","2026-12-11T16:25:04Z"],["ENABLE_COACH_EMAIL_DELIVERY","audit"],["COACH_EMAIL_DELIVERY_START_AT","2026-12-11T17:54:45Z"],["SLG_APP_AUTH_RUNTIME","production"],["ENABLE_COACH_EMAIL_DRAFT_CRON","drafts"],["COACH_EMAIL_DRAFT_START_AT","2026-12-11T17:28:14Z"],["COACH_EMAIL_DRAFT_WRITE_START_AT","2026-12-11T17:54:45Z"],["COACH_EMAIL_LEGACY_NEW_CLIENT_FROZEN","true"],["COACH_EMAIL_DRAFT_RUNTIME_VERIFIED","true"]][]; . as $p | ([ $b[]|select(.name==$p[0] and .type=="plain_text" and .text==$p[1]) ]|length)==1) and all($b[];.name!="STAGING_DATABASE_URL" and .name!="APP_EMAIL_LEGACY_RETIRED" and .name!="APP_EMAIL_NEON_UNSUBSCRIBE_VERIFIED" and .name!="ENABLE_APP_EMAIL_UNSUBSCRIBE" and .name!="COACH_EMAIL_LEGACY_CLAIM_ISOLATED" and .name!="COACH_MAILBOX_LIVE_LOOKUP_VERIFIED" and .name!="COACH_MAILBOX_WRITERS_ISOLATED" and .name!="COACH_EMAIL_DELIVERY_VERIFIED" and .name!="COACH_EMAIL_MANUAL_DELIVERY_VERIFIED" and .name!="COACH_EMAIL_APPROVAL_ENABLED" and .name!="COACH_EMAIL_APPROVAL_MODE" and .name!="ENABLE_COACH_MAILBOX_REFRESH"))' "$work/active.json" >/dev/null || { echo "::error::Unexpected active bindings or email flags; no deployment."; exit 1; }
+          jq -e '.success and (.result.resources.bindings as $b | all(["RESEND_API_KEY","DATABASE_URL"][];. as $n | any($b[];.name==$n and .type=="secret_text")) and all([["ENABLE_APP_EMAIL_CRON","native-send"],["ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE","true"],["APP_EMAIL_NATIVE_ISOLATION_VERIFIED","true"],["APP_EMAIL_NATIVE_UNSUBSCRIBE_VERIFIED","true"],["APP_EMAIL_NATIVE_START_AT","2026-12-11T16:25:04Z"],["ENABLE_COACH_EMAIL_DELIVERY","audit"],["COACH_EMAIL_DELIVERY_START_AT","2026-12-11T17:54:45Z"],["ENABLE_COACH_EMAIL_DRAFT_CRON","drafts"],["COACH_EMAIL_DRAFT_START_AT","2026-12-11T17:28:14Z"],["COACH_EMAIL_DRAFT_WRITE_START_AT","2026-12-11T17:54:45Z"],["COACH_EMAIL_LEGACY_NEW_CLIENT_FROZEN","true"],["COACH_EMAIL_DRAFT_RUNTIME_VERIFIED","true"]][]; . as $p | ([ $b[]|select(.name==$p[0] and .type=="plain_text" and .text==$p[1]) ]|length)==1) and all($b[];.name!="STAGING_DATABASE_URL" and .name!="APP_EMAIL_LEGACY_RETIRED" and .name!="APP_EMAIL_NEON_UNSUBSCRIBE_VERIFIED" and .name!="ENABLE_APP_EMAIL_UNSUBSCRIBE" and .name!="COACH_EMAIL_LEGACY_CLAIM_ISOLATED" and .name!="COACH_MAILBOX_LIVE_LOOKUP_VERIFIED" and .name!="COACH_MAILBOX_WRITERS_ISOLATED" and .name!="COACH_EMAIL_DELIVERY_VERIFIED" and .name!="COACH_EMAIL_MANUAL_DELIVERY_VERIFIED" and .name!="COACH_EMAIL_APPROVAL_ENABLED" and .name!="COACH_EMAIL_APPROVAL_MODE" and .name!="ENABLE_COACH_MAILBOX_REFRESH"))' "$work/active.json" >/dev/null || { echo "::error::Unexpected active bindings or email flags; no deployment."; exit 1; }
+          # Previous audit invocation success does not prove the dispatcher ran:
+          # unlike earlier app modules, it requires the explicit production flag.
+          jq -c '{runtime:[.result.resources.bindings[]|select(.name=="SLG_APP_AUTH_RUNTIME")|{type,classification:(if .type=="plain_text" and .text=="production" then "production" elif .type=="plain_text" and .text=="staging" then "staging" else "unexpected" end)}]}' "$work/active.json"
+          jq -e '([.result.resources.bindings[]|select(.name=="SLG_APP_AUTH_RUNTIME")]|length)==0' "$work/active.json" >/dev/null || { echo "::error::Runtime is not absent; inspect other discrepancies before making any change."; exit 1; }
+          echo "Explicit production runtime missing; repair audit mode only before activation."
           jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe)==($b[0].result.bindings|safe)' >/dev/null || { echo "::error::Unexpected settings drift; no deployment."; exit 1; }
           curl -fsS --max-time 30 -H "$auth" "$modules/$active?include=modules" > "$work/code.json"
           jq -e --arg id "$active" '.success and .result.id==$id and (.result.modules|length)==1' "$work/code.json" >/dev/null
@@ -81,8 +86,8 @@ jobs:
           node --test cloudflare/slg-api/coach-email-draft-plan.test.mjs cloudflare/slg-api/coach-email-draft-persistence.test.mjs cloudflare/slg-api/coach-email-draft-cron.test.mjs
           node --test cloudflare/slg-api/coach-delivery-cron.test.mjs cloudflare/slg-api/coach-resend-delivery.test.mjs cloudflare/slg-api/coach-inbound-reply.test.mjs cloudflare/slg-api/coach-mailbox-grant.test.mjs
           npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/worker.mjs"
-          jq -n --arg active "$active" --slurpfile a "$work/active.json" --slurpfile s "$work/settings.json" --rawfile code "$work/worker.mjs" '{main_module:"worker.mjs",modules:[{name:"worker.mjs",content_type:"application/javascript+module",content_base64:($code|@base64)}],bindings:(($a[0].result.resources.bindings|map(select(.name!="ENABLE_COACH_EMAIL_DELIVERY")|{name,type:"inherit",version_id:$active}))+[{name:"ENABLE_COACH_EMAIL_DELIVERY",type:"plain_text",text:"manual-send"},{name:"COACH_EMAIL_DELIVERY_VERIFIED",type:"plain_text",text:"true"},{name:"COACH_EMAIL_MANUAL_DELIVERY_VERIFIED",type:"plain_text",text:"true"},{name:"COACH_EMAIL_LEGACY_CLAIM_ISOLATED",type:"plain_text",text:"true"}])} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/metadata.json"
-          cmp -s "$work/active.mjs" "$work/worker.mjs" || { echo "::error::Manual activation must not change certified code bytes."; exit 1; }
+          jq -n --arg active "$active" --slurpfile a "$work/active.json" --slurpfile s "$work/settings.json" --rawfile code "$work/worker.mjs" '{main_module:"worker.mjs",modules:[{name:"worker.mjs",content_type:"application/javascript+module",content_base64:($code|@base64)}],bindings:(($a[0].result.resources.bindings|map({name,type:"inherit",version_id:$active}))+[{name:"SLG_APP_AUTH_RUNTIME",type:"plain_text",text:"production"}])} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/metadata.json"
+          cmp -s "$work/active.mjs" "$work/worker.mjs" || { echo "::error::Runtime configuration repair must not change certified code bytes."; exit 1; }
           upload_status=$(curl -sS --max-time 60 -o "$work/upload.json" -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/metadata.json" "$modules")
           echo "Candidate upload HTTP $upload_status"
           [[ "$upload_status" == 200 || "$upload_status" == 201 ]] || { jq -r '.errors[]?.code' "$work/upload.json"; exit 1; }
@@ -110,7 +115,7 @@ jobs:
             return 1
           }
           read_candidate "candidate bindings" "$base/versions/$candidate" "$work/candidate.json"
-          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/candidate.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ((($a[0].result.resources.bindings|map(select(.name!="ENABLE_COACH_EMAIL_DELIVERY")))+[{name:"ENABLE_COACH_EMAIL_DELIVERY",type:"plain_text",text:"manual-send"},{name:"COACH_EMAIL_DELIVERY_VERIFIED",type:"plain_text",text:"true"},{name:"COACH_EMAIL_MANUAL_DELIVERY_VERIFIED",type:"plain_text",text:"true"},{name:"COACH_EMAIL_LEGACY_CLAIM_ISOLATED",type:"plain_text",text:"true"}])|safe)==($b[0].result.resources.bindings|safe)' >/dev/null
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/candidate.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ((($a[0].result.resources.bindings|map(.))+[{name:"SLG_APP_AUTH_RUNTIME",type:"plain_text",text:"production"}])|safe)==($b[0].result.resources.bindings|safe)' >/dev/null
           read_candidate "candidate modules" "$modules/$candidate?include=modules" "$work/candidate-code.json"
           jq -er '.result.modules[0].content_base64' "$work/candidate-code.json" | base64 -d > "$work/candidate.mjs"
           cmp -s "$work/worker.mjs" "$work/candidate.mjs"
@@ -186,4 +191,4 @@ jobs:
           curl -fsS --max-time 30 -H "$auth" "$base/schedules" > "$work/schedules-after.json"
           jq -n -e --slurpfile a "$work/schedules.json" --slurpfile b "$work/schedules-after.json" '$a[0].result==$b[0].result' >/dev/null || { echo "::error::Cron schedule changed."; exit 1; }
           echo "Production endpoint and unchanged Cron verified."
-          echo "Production Worker deployed: $candidate. Coach Desk manually approved delivery configured; free-app delivery and existing Cron preserved. Approval bridge not enabled here; no test email, mailbox access or autonomous release triggered." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Production Worker deployed: $candidate. Explicit production runtime repaired; Coach Desk remains audit-only. Free-app delivery and existing Cron preserved. No approval or sending activated." | tee -a "$GITHUB_STEP_SUMMARY"
