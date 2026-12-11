@@ -1015,6 +1015,7 @@ async function studioPush(action,status){
      // Re-key only the device being explicitly enabled; old VAPID signatures cannot deliver.
      const existing=sub.options?.applicationServerKey?new Uint8Array(sub.options.applicationServerKey):null;
      if(!existing||existing.length!==raw.length||existing.some((value,index)=>value!==raw[index])){
+      if(!STUDIO_STAGING&&!confirm(studioLang==="es"?"Este dispositivo tiene una suscripción anterior. ¿Quieres sustituirla por el nuevo registro de Neon?":"This device has an older subscription. Replace it with the new Neon registration?")){status.textContent=studioLang==="es"?"Suscripción anterior conservada.":"Previous subscription preserved.";return;}
       await sub.unsubscribe();
       sub=null;
      }
