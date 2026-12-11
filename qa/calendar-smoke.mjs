@@ -56,7 +56,8 @@ try {
   const {readFile}=await import('node:fs/promises');
   const {resolve,sep}=await import('node:path');
   const testDir=mkdtempSync(join(tmpdir(),'slg-neon-browser-'));
-  let testServer,fixtureAuth,origin;
+  let testServer,fixtureAuth,origin,logoutStatus;
+  const fixtureSockets=new Set();
   try{
     execFileSync('./node_modules/.bin/vite',['build','--outDir',testDir,'--emptyOutDir'],{env:{...process.env,VITE_SLG_NEON_LOGIN_ENABLED:'true'},stdio:'inherit'});
     // Real browser cookie jar: WebKit interception responses are not a reliable
@@ -75,6 +76,7 @@ try {
           const chunks=[];for await(const chunk of req)chunks.push(chunk);
           const request=new Request('https://gym.thelaunchera.com'+req.url,{method:req.method,headers,...(req.method==='POST'?{body:Buffer.concat(chunks)}:{})});
           const result=await fixtureAuth(request);
+          if(pathname==='/studio-auth/coach/sign-out')logoutStatus=result.status;
           for(const [k,v] of result.headers)if(k!=='set-cookie')res.setHeader(k,v);
           const cookies=result.headers.getSetCookie();
           if(cookies.length)res.setHeader('Set-Cookie',cookies);
@@ -91,12 +93,20 @@ try {
         res.end(bytes);
       }catch{res.writeHead(404);res.end();}
     });
+    testServer.on('connection',socket=>{fixtureSockets.add(socket);socket.once('close',()=>fixtureSockets.delete(socket));});
+    testServer.requestTimeout=15000;
+    testServer.headersTimeout=15000;
     await new Promise(done=>testServer.listen(0,'127.0.0.1',done));
     origin='https://127.0.0.1:'+testServer.address().port;
     for(const [engine,options,label] of [[chromium,{viewport:{width:1360,height:900}},'desktop'],[webkit,devices['iPhone 13'],'iPhone WebKit']]){
-      const instance=await engine.launch({headless:true});
+      console.log('START: Coach Desk HTTPS browser '+label);
+      const watchdog=setTimeout(()=>{console.error('FAIL: Coach Desk browser '+label+' exceeded bounded QA deadline');process.exit(1);},120000);
+      const instance=await engine.launch({headless:true,timeout:30000});
       try{
         const ctx=await instance.newContext({...options,ignoreHTTPSErrors:true});
+        ctx.setDefaultTimeout(15000);
+        ctx.setDefaultNavigationTimeout(15000);
+        logoutStatus=undefined;
         const gymOrigin=origin;
         const upstreamCookie='__Secure-neon-auth.session_token=synthetic-browser-session';
         let signedIn=false,otpRequests=0,workspaceUnavailable=false,adminAllowed=true,malformedSession=false;
@@ -146,6 +156,7 @@ try {
           catch(e){throw Error('Coach Desk authenticated workspace absent; '+JSON.stringify({signedIn,otpRequests,authTrace:authTrace.slice(-35),alerts:await p.locator('[role=alert]').allTextContents(),pageErrors,headings:await p.locator('h1').allTextContents()}),{cause:e});}
         };
         await open();await enter();await ready();assert.equal(otpRequests,1);
+        console.log('PASS: '+label+' first-party sign-in');
         const cookie=(await ctx.cookies(gymOrigin+'/studio-auth/coach/get-session')).find(c=>c.name==='__Secure-slg-coach-session');assert(cookie?.httpOnly&&cookie.secure&&cookie.sameSite==='Lax'&&cookie.path==='/studio-auth/coach/','Persistent scoped HttpOnly cookie required');
         malformedSession=true;await p.reload();await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).waitFor();assert.equal(otpRequests,1);assert.equal(await p.locator('input[autocomplete=one-time-code]').count(),0);
         malformedSession=false;await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).click();await ready();
@@ -158,26 +169,26 @@ try {
         assert.equal(await p.locator('.sidebar:visible,.bottom-nav:visible,.topbar-private-label:visible').count(),0);
         assert.equal(await p.getByRole('heading',{name:/Today's overview|Resumen de hoy/i,exact:true}).count(),0,'Denied users must not render private overview');
         assert.equal(otpRequests,1);
-        // Clicking an async React handler does not wait for its network response.
-        // Observe the real logout response, then the returned login UI and cookie jar.
-        const logoutResponse=p.waitForResponse(r=>r.url()===gymOrigin+'/studio-auth/coach/sign-out'&&r.request().method()==='POST');
+        // The server records the actual HTTP response status; wait for the
+        // application's signed-out state, not Playwright's response.finished()
+        // event (which can stall when intercepted requests remain in flight).
+        console.log('PASS: '+label+' reload/reopen, retry and denial; checking logout');
         await p.getByRole('button',{name:/^Change account · Log back in$|^Cambiar cuenta · Volver a entrar$/i}).click();
-        const logout=await logoutResponse;
-        assert.equal(logout.status(),200,'Sign out request must succeed');
-        await logout.finished();
         await visible();
+        assert.equal(logoutStatus,200,'Sign out request must succeed');
         assert.equal(signedIn,false,'Upstream session must be revoked');
         assert.equal((await ctx.cookies(gymOrigin+'/studio-auth/coach/get-session')).some(c=>c.name==='__Secure-slg-coach-session'),false,'Sign out clears Coach cookie');
-        const afterLogout=await p.evaluate(async()=>{const r=await fetch('/studio-auth/coach/get-session',{credentials:'include',cache:'no-store',headers:{'X-SLG-Coach-Auth':'1'}});return {status:r.status,body:await r.json()};});
+        const afterLogout=await p.evaluate(async()=>{const r=await fetch('/studio-auth/coach/get-session',{credentials:'include',cache:'no-store',headers:{'X-SLG-Coach-Auth':'1'},signal:AbortSignal.timeout(10000)});return {status:r.status,body:await r.json()};});
         assert.deepEqual(afterLogout,{status:200,body:null},'A revoked session must not restore');
         await p.reload();await visible();
         assert.equal(otpRequests,1,'Logout must not send another OTP automatically');
+        console.log('PASS: '+label+' logout, cookie removal and no automatic OTP');
         adminAllowed=true;await enter();await ready();assert.equal(otpRequests,2);
         await ctx.close();
         console.log('PASS: Coach Desk Neon browser '+label+' restore, reopen, outage retry, authorization denial and logout OTP count (mocked provider).');
-      }finally{await instance.close();}
+      }finally{try{await instance.close();}finally{clearTimeout(watchdog);}}
     }
-  }finally{if(testServer)await new Promise(done=>testServer.close(done));rmSync(testDir,{recursive:true,force:true});}
+  }finally{if(testServer)await new Promise(done=>{testServer.close(done);for(const socket of fixtureSockets)socket.destroy();});rmSync(testDir,{recursive:true,force:true});}
 
   const loginPage = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const loginErrors = [];
