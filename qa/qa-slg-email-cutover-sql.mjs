@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {nativeRegisterSql,nativeAuditSql,nativeClaimSql,nativeReadSql,nativeFinishSql} from "../cloudflare/slg-api/native-app-email.mjs";
-import {unsubscribeSql} from "../cloudflare/slg-api/app-email-unsubscribe.mjs";
+import {unsubscribeSql,nativeUnsubscribeSql} from "../cloudflare/slg-api/app-email-unsubscribe.mjs";
 
 // This test deliberately cannot connect to a deployed database. It uses a
 // disposable local PostgreSQL service and synthetic .invalid addresses only.
@@ -42,7 +42,7 @@ INSERT INTO auth.users VALUES ('${legacy}','slg-local-qa-legacy@example.invalid'
 INSERT INTO public.slg_app_email_preferences(user_id,app_id,unsubscribe_token,marketing_consent,followups_enabled) VALUES ('${legacy}','better-eating','${token}',true,true);
 INSERT INTO public.slg_app_email_events(user_id,app_id,event_type,status) VALUES ('${legacy}','better-eating','followup_day_7','queued');
 `;
-const revocation=unsubscribeSql.replaceAll("$1",`(SELECT unsubscribe_token FROM public.slg_neon_app_email_preferences WHERE neon_user_id='${a}'::uuid AND app_id='better-eating')`) + ";";
+const revocation=nativeUnsubscribeSql.replaceAll("$1",`(SELECT unsubscribe_token FROM public.slg_neon_app_email_preferences WHERE neon_user_id='${a}'::uuid AND app_id='better-eating')`) + ";";
 const statements=[
  setup,migration,
  reg(a,"better-eating",true),
@@ -58,6 +58,8 @@ const statements=[
  check(`(SELECT count(*) FROM slg_private.neon_app_email_events WHERE neon_user_id='${a}' AND status='cancelled')=2 AND EXISTS(SELECT 1 FROM public.slg_neon_app_email_preferences WHERE neon_user_id='${a}' AND NOT marketing_consent)`,"restore does not reactivate consent"),
  reg(a,"better-eating",true,"preferences"),
  check(`(SELECT count(*) FROM slg_private.neon_app_email_events WHERE neon_user_id='${a}' AND status='cancelled')=2 AND EXISTS(SELECT 1 FROM public.slg_neon_app_email_preferences WHERE neon_user_id='${a}' AND marketing_consent AND unsubscribed_at IS NULL)`,"explicit opt-in does not replay cancelled events"),
+ bind(nativeUnsubscribeSql,[token])+";",
+ check(`EXISTS(SELECT 1 FROM public.slg_app_email_preferences WHERE user_id='${legacy}' AND marketing_consent AND followups_enabled) AND EXISTS(SELECT 1 FROM public.slg_app_email_events WHERE user_id='${legacy}' AND status='queued')`,"native endpoint must preserve legacy token and pending event"),
  bind(unsubscribeSql,[token])+";",
  check(`EXISTS(SELECT 1 FROM public.slg_app_email_preferences WHERE user_id='${legacy}' AND NOT marketing_consent AND unsubscribed_at IS NOT NULL) AND EXISTS(SELECT 1 FROM public.slg_app_email_events WHERE user_id='${legacy}' AND status='cancelled')`,"historical unmapped unsubscribe preserved"),
  check(`NOT EXISTS(SELECT 1 FROM public.slg_neon_app_email_preferences WHERE neon_user_id='${b}' AND marketing_consent)`,"other app and identity unchanged"),
