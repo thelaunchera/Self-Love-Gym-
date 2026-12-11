@@ -120,16 +120,16 @@ export async function handleFreeAppPreferences(req,userId,query,options={}){
  }
  const rows=await query(`INSERT INTO ${table} AS p
  (${idColumn},app_id,marketing_consent,followups_enabled,locale,consent_at,consent_source,consent_version,unsubscribed_at)
- VALUES ($1::uuid,$2,$3,$3,$4,CASE WHEN $3 THEN now() ELSE NULL END,CASE WHEN $3 THEN 'free_app_signup' ELSE NULL END,CASE WHEN $3 THEN $6 ELSE NULL END,NULL)
+ VALUES ($1::uuid,$2,$3,$3,$4,CASE WHEN $3 THEN now() ELSE NULL END,CASE WHEN $3 THEN CASE WHEN $5='preferences' THEN 'account_preferences' ELSE 'free_app_signup' END ELSE NULL END,CASE WHEN $3 THEN $6 ELSE NULL END,CASE WHEN $5='preferences' AND NOT $3 THEN now() ELSE NULL END)
  ON CONFLICT (${idColumn},app_id) DO UPDATE SET
-  marketing_consent=CASE WHEN $5='preferences' OR $3 THEN $3 ELSE p.marketing_consent END,
-  followups_enabled=CASE WHEN $5='preferences' OR $3 THEN $3 ELSE p.followups_enabled END,
-  locale=EXCLUDED.locale,
-  consent_at=CASE WHEN $3 AND NOT p.marketing_consent THEN now() ELSE p.consent_at END,
-  consent_source=CASE WHEN $3 AND NOT p.marketing_consent THEN CASE WHEN $5='preferences' THEN 'account_preferences' ELSE 'free_app_signup' END ELSE p.consent_source END,
-  consent_version=CASE WHEN $3 AND NOT p.marketing_consent THEN $6 ELSE p.consent_version END,
-  unsubscribed_at=CASE WHEN $3 THEN NULL WHEN $5='preferences' THEN now() ELSE p.unsubscribed_at END,
-  updated_at=now()
+  marketing_consent=CASE WHEN $5='preferences' THEN $3 ELSE p.marketing_consent END,
+  followups_enabled=CASE WHEN $5='preferences' THEN $3 ELSE p.followups_enabled END,
+  locale=CASE WHEN $5='preferences' THEN EXCLUDED.locale ELSE p.locale END,
+  consent_at=CASE WHEN $5='preferences' AND $3 AND (NOT p.marketing_consent OR NOT p.followups_enabled OR p.unsubscribed_at IS NOT NULL) THEN now() ELSE p.consent_at END,
+  consent_source=CASE WHEN $5='preferences' AND $3 AND (NOT p.marketing_consent OR NOT p.followups_enabled OR p.unsubscribed_at IS NOT NULL) THEN 'account_preferences' ELSE p.consent_source END,
+  consent_version=CASE WHEN $5='preferences' AND $3 AND (NOT p.marketing_consent OR NOT p.followups_enabled OR p.unsubscribed_at IS NOT NULL) THEN $6 ELSE p.consent_version END,
+  unsubscribed_at=CASE WHEN $5='preferences' THEN CASE WHEN $3 THEN NULL ELSE COALESCE(p.unsubscribed_at,now()) END ELSE p.unsubscribed_at END,
+  updated_at=CASE WHEN $5='preferences' THEN now() ELSE p.updated_at END
  RETURNING marketing_consent,followups_enabled,locale,consent_at,unsubscribed_at`,[owner,appId,consent,locale,action,VERSION]);
  if(rows.length!==1)throw Error("Preference save unavailable");
  const p=rows[0];
