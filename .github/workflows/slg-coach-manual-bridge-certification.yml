@@ -1,0 +1,77 @@
+name: SLG Coach Desk manual release and approval bridge certification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/slg-coach-manual-bridge-certification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: slg-cloudflare-preflight
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: github.repository == 'thelaunchera/Self-Love-Gym-' && (github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/slg-coach-manual-bridge-certification-20261211'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Read active schedule and actual scheduled invocation history
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          test -n "$CLOUDFLARE_API_TOKEN"
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsS --max-time 25 -H "$auth" "$base/deployments" > "$work/deployments.json"
+          active=$(jq -er 'select(.success and (.result.deployments[0].versions|length)==1 and .result.deployments[0].versions[0].percentage==100)|.result.deployments[0].versions[0].version_id' "$work/deployments.json")
+          [[ "$active" == ca34497d-8b13-42a9-bdd5-47ba1942cd10 ]]
+          curl -fsS --max-time 25 -H "$auth" "$base/versions/$active" > "$work/version.json"
+          jq -e '.success and (.result.resources.bindings as $b | all([["ENABLE_APP_EMAIL_CRON","native-send"],["SLG_APP_AUTH_RUNTIME","production"],["ENABLE_COACH_EMAIL_DELIVERY","manual-send"],["COACH_EMAIL_MANUAL_DELIVERY_VERIFIED","true"],["COACH_EMAIL_DELIVERY_VERIFIED","true"],["COACH_EMAIL_LEGACY_CLAIM_ISOLATED","true"],["COACH_EMAIL_DELIVERY_START_AT","2026-12-11T17:54:45Z"],["ENABLE_COACH_EMAIL_DRAFT_CRON","drafts"],["COACH_EMAIL_LEGACY_NEW_CLIENT_FROZEN","true"],["COACH_EMAIL_DRAFT_RUNTIME_VERIFIED","true"],["COACH_EMAIL_DRAFT_WRITE_START_AT","2026-12-11T17:54:45Z"],["COACH_EMAIL_DRAFT_START_AT","2026-12-11T17:28:14Z"],["ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE","true"],["APP_EMAIL_NATIVE_ISOLATION_VERIFIED","true"],["APP_EMAIL_NATIVE_UNSUBSCRIBE_VERIFIED","true"],["APP_EMAIL_NATIVE_START_AT","2026-12-11T16:25:04Z"]][]; . as $p | ([ $b[]|select(.name==$p[0] and .type=="plain_text" and .text==$p[1]) ]|length)==1) and all($b[];.name!="STAGING_DATABASE_URL" and .name!="APP_EMAIL_LEGACY_RETIRED" and .name!="ENABLE_APP_EMAIL_UNSUBSCRIBE" and .name!="COACH_MAILBOX_LIVE_LOOKUP_VERIFIED" and .name!="COACH_MAILBOX_WRITERS_ISOLATED" and .name!="ENABLE_COACH_MAILBOX_REFRESH" and .name!="COACH_EMAIL_APPROVAL_ENABLED"))' "$work/version.json" >/dev/null
+          curl -fsS --max-time 25 -H "$auth" "$base/schedules" > "$work/schedules.json"
+          jq -e '.success and ((.result|if type=="array" then . else .schedules end)|map(.cron))==["*/2 * * * *"]' "$work/schedules.json" >/dev/null
+          echo "Production manual-send, legacy isolation, free-app delivery and draft flags reverified." | tee -a "$GITHUB_STEP_SUMMARY"
+          since="2026-12-11T19:23:47Z"
+          until=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          jq -n --arg a "$account" --arg s "$since" --arg e "$until" '{query:"query { viewer { accounts(filter: {accountTag: "+($a|@json)+"}) { workersInvocationsScheduled(limit: 100, filter: {scriptName: \"slg-api\", datetime_geq: "+($s|@json)+", datetime_leq: "+($e|@json)+"}, orderBy: [datetime_DESC]) { cron status scheduledDatetime datetime } } } }"}' > "$work/query.json"
+          status=$(curl -sS --max-time 30 -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/query.json" -o "$work/analytics.json" -w '%{http_code}' https://api.cloudflare.com/client/v4/graphql)
+          echo "Cron analytics HTTP $status"
+          [[ "$status" == 200 ]]
+          if ! jq -e '(.errors==null or .errors==[]) and (.data.viewer.accounts[0].workersInvocationsScheduled|type=="array")' "$work/analytics.json" >/dev/null; then
+            echo "::error::Scheduled invocation analytics unavailable; no runtime certification."
+            jq -r '.errors[]?.message' "$work/analytics.json" | sed -E 's/[a-f0-9]{32}/[redacted]/g' | head -5
+            exit 1
+          fi
+          jq -c '[.data.viewer.accounts[0].workersInvocationsScheduled[]|select(.cron=="*/2 * * * *")|{status,scheduledDatetime,datetime}]' "$work/analytics.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e 'any(.data.viewer.accounts[0].workersInvocationsScheduled[]; .cron=="*/2 * * * *" and (.status=="ok" or .status=="success" or .status=="succeeded"))' "$work/analytics.json" >/dev/null || { echo "::error::No successful scheduled invocation yet visible."; exit 1; }
+          echo "Successful scheduled invocation after manual release confirmed; invocation status alone does not certify real delivery. No writes or sends triggered by this check." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify production Coach Desk bridge HTTP boundaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          url=https://br-round-fog-beqd3h4i-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          probe() {
+            local expected="$1" method="$2" route="$3" origin="$4" token="$5" code
+            code=$(curl -sS --max-time 30 --proto '=https' -X "$method" -H "Origin: $origin" -H "Authorization: $token" -H 'Content-Type: application/json' -H 'Access-Control-Request-Method: POST' --data '{"action":"email-queue-approve","expectedLegacyId":"00000000-0000-4000-8000-000000000000","data":{}}' -D "$work/headers" -o "$work/body" -w '%{http_code}' "$url$route")
+            echo "$method $route -> HTTP $code (expected $expected)"
+            [[ "$code" == "$expected" ]]
+            if [[ "$expected" == 204 ]]; then grep -Eiq '^access-control-allow-origin: https://gym\.thelaunchera\.com[[:space:]]*$' "$work/headers"; fi
+          }
+          probe 405 GET / https://gym.thelaunchera.com ''
+          probe 204 OPTIONS /coach-data https://gym.thelaunchera.com ''
+          probe 403 OPTIONS /coach-data https://invalid.example ''
+          probe 403 POST /coach-data https://invalid.example ''
+          probe 401 POST / https://gym.thelaunchera.com ''
+          probe 401 POST /coach-data https://gym.thelaunchera.com ''
+          probe 401 POST /coach-data https://gym.thelaunchera.com 'Bearer invalid.jwt.token'
+          echo "Production bridge HTTP boundaries pass; no authenticated approval, mail send or customer write performed." >> "$GITHUB_STEP_SUMMARY"
