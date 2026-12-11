@@ -357,6 +357,14 @@ jobs:
             # Never log Set-Cookie, authorization headers or session content.
             grep -iE '^(access-control-allow-origin|access-control-allow-credentials|cache-control|content-type|server):' "$work/headers" || true
           done
+          # A green check must actually certify DNS and route read permissions.
+          if [[ ! -s "$work/dns.json" || ! -s "$work/routes.json" ]] || ! jq -e '.success==true and (.result|type=="array")' "$work/dns.json" >/dev/null || ! jq -e '.success==true and (.result|type=="array")' "$work/routes.json" >/dev/null; then
+            echo "::error::Gym DNS or Workers Routes permission is still unavailable."
+            exit 1
+          fi
+          jq -e '[.result[]|select(.name=="gym.thelaunchera.com")]|length==1' "$work/dns.json" >/dev/null
+          jq -c '[.result[]|select(.name=="gym.thelaunchera.com")|{name,type,content,proxied}]' "$work/dns.json"
+          echo "Effective token: Gym DNS and Workers Routes read permissions certified."
           echo "Read-only DNS and routing discovery complete. No changes made."
       - name: Deploy previously verified Studio candidate only
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-production-neon-owner-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
