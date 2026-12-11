@@ -48,9 +48,23 @@ jobs:
           curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/active.json"
           curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$work/settings.json"
           curl -fsS --max-time 30 -H "$auth" "$base/schedules" > "$work/schedules.json"
-          jq -e '.success and ((.result|if type=="array" then . else .schedules end)|map(.cron))==["*/2 * * * *"]' "$work/schedules.json" >/dev/null
-          jq -e '.success and (.result.resources.bindings as $b | all(["RESEND_API_KEY","DATABASE_URL"][];. as $n | any($b[];.name==$n and .type=="secret_text")) and any($b[];.name=="ENABLE_APP_EMAIL_CRON" and .type=="plain_text" and .text=="audit") and all($b[];.name!="STAGING_DATABASE_URL" and .name!="APP_EMAIL_LEGACY_RETIRED" and .name!="APP_EMAIL_NEON_UNSUBSCRIBE_VERIFIED" and .name!="ENABLE_APP_EMAIL_UNSUBSCRIBE" and .name!="APP_EMAIL_NATIVE_START_AT" and .name!="APP_EMAIL_NATIVE_ISOLATION_VERIFIED" and .name!="APP_EMAIL_NATIVE_UNSUBSCRIBE_VERIFIED" and .name!="ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE"))' "$work/active.json" >/dev/null
-          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe)==($b[0].result.bindings|safe)' >/dev/null
+          jq -e '.success and ((.result|if type=="array" then . else .schedules end)|map(.cron))==["*/2 * * * *"]' "$work/schedules.json" >/dev/null || { echo "::error::Unexpected Cron schedule; no deployment."; exit 1; }
+          echo "Active version binding guard:"
+          jq '{success,required_secret_count:([.result.resources.bindings[]|select((.name=="RESEND_API_KEY" or .name=="DATABASE_URL") and .type=="secret_text")]|length),audit_only:([.result.resources.bindings[]|select(.name=="ENABLE_APP_EMAIL_CRON" and .type=="plain_text" and .text=="audit")]|length==1),unexpected_email_flags:[.result.resources.bindings[]|select(.name|test("^(APP_EMAIL_|ENABLE_APP_EMAIL_)"))|select(.name!="ENABLE_APP_EMAIL_CRON")|.name]}' "$work/active.json"
+          jq -e '.success and (.result.resources.bindings as $b | all(["RESEND_API_KEY","DATABASE_URL"][];. as $n | any($b[];.name==$n and .type=="secret_text")) and any($b[];.name=="ENABLE_APP_EMAIL_CRON" and .type=="plain_text" and .text=="audit") and all($b[];.name!="STAGING_DATABASE_URL" and .name!="APP_EMAIL_LEGACY_RETIRED" and .name!="APP_EMAIL_NEON_UNSUBSCRIBE_VERIFIED" and .name!="ENABLE_APP_EMAIL_UNSUBSCRIBE" and .name!="APP_EMAIL_NATIVE_START_AT" and .name!="APP_EMAIL_NATIVE_ISOLATION_VERIFIED" and .name!="APP_EMAIL_NATIVE_UNSUBSCRIBE_VERIFIED" and .name!="ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE"))' "$work/active.json" >/dev/null || { echo "::error::Unexpected active bindings or email flags; no deployment."; exit 1; }
+          # The rollback pins the active version, while script settings may still describe
+          # the last uploaded version. Do not inherit from latest settings.
+          # Accept only the one exact known delta from the rolled-back native candidate.
+          echo "Checking active version against script settings (no binding values logged)."
+          jq -n --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe) as $active | ($b[0].result.bindings|safe) as $settings | {active_count:($active|length),settings_count:($settings|length),settings_only:[($settings-$active)[]|{name,type}],active_only:[($active-$settings)[]|{name,type}],known_rollback_delta:($settings==(($active+[{name:"ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE",type:"plain_text",text:"true"}])|sort_by(.name)))}'
+          if jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe)==($b[0].result.bindings|safe)' >/dev/null; then
+            echo "Active and script bindings match."
+          elif jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe) as $active | ($b[0].result.bindings|safe)==(($active+[{name:"ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE",type:"plain_text",text:"true"}])|sort_by(.name))' >/dev/null; then
+            echo "Verified only the prior candidate's native unsubscribe flag persists in script settings. All inherited bindings remain pinned to the active version."
+          else
+            echo "::error::Unexpected binding discrepancy; no deployment."
+            exit 1
+          fi
           curl -fsS --max-time 30 -H "$auth" "$modules/$active?include=modules" > "$work/code.json"
           jq -e --arg id "$active" '.success and .result.id==$id and (.result.modules|length)==1' "$work/code.json" >/dev/null
           jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/active.mjs"
