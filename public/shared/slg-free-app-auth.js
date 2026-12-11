@@ -191,6 +191,9 @@
       if(profileName&&profileName!==session.user.user_metadata?.full_name){const {data:updated,error:profileError}=await state.client.auth.updateUser({data:{full_name:profileName}});if(profileError)throw profileError;state.session={...session,user:updated.user};}
       const consent=safeSessionGet(PENDING_KEY)==="1";safeSessionRemove(PENDING_KEY);
       state.prefs=await callApi({action:"register",marketingConsent:consent});state.handledUser=uid;hideGate(true);renderAccount();
+      if(USE_NEON&&APP_ID==="better-eating"&&new URLSearchParams(location.search).get("account")==="1"){
+        const url=new URL(location.href);url.searchParams.delete("account");history.replaceState(history.state,"",url.pathname+url.search+url.hash);togglePanel(true);
+      }
     }catch(err){state.handledUser="";const message=state.root?.querySelector("#slg-auth-message");if(message)message.textContent=err?.message||t("error");if(state.restoring){showRestoreError();}else{hideGate(false);}}finally{state.checking=false;}
   }
   function finishRestore(){state.restoring=false;document.getElementById("slg-startup")?.remove();}

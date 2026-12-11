@@ -16,7 +16,7 @@ const neonClient=readFileSync("public/shared/slg-neon-free-app-client.js","utf8"
 new Script(neonClient,{filename:"slg-neon-free-app-client.js"});
 assert(auth.includes('script?.dataset.authProvider==="neon"') && auth.includes('state.client.auth.sendOtp(email)'),"Neon OTP must use an explicit opt-in and preserve the existing auth path");
 assert(workout.includes("../shared/slg-neon-free-app-client.js?v=2") && workout.includes('data-auth-provider="neon"') && workout.includes('data-api-base="https://slg-api.thelaunchera.workers.dev/"'),"Workout must explicitly select Neon and the existing Gym Worker");
-assert(eating.includes("../shared/slg-neon-free-app-client.js?v=1") && !eating.includes('data-auth-provider="neon"'),"Better Eating remains on its current provider");
+assert(eating.includes("../shared/slg-neon-free-app-client.js?v=2") && eating.includes('data-auth-provider="neon"') && eating.includes('data-api-base="https://slg-api.thelaunchera.workers.dev/"'),"Better Eating uses the existing Neon Auth Worker");
 assert(workoutWorker.includes("slg-neon-free-app-client.js?v=2"),"Workout PWA must cache the current Neon client");
 new Script(workoutApp, { filename: "self-love-gym-workout.js" });
 assert(auth.includes("/functions/v1/slg-app-auth-link"), "Free-app sign-in must use the dedicated auth-link Edge Function");
@@ -39,7 +39,7 @@ for (const asset of ["greeting-3d.webp","icon.svg","icon-192.png","icon-512.png"
   assert(workoutWorker.includes(`'./${asset}'`), `Workout offline cache is missing: ${asset}`);
 }
 assert(existsSync("public/vendor/supabase.js"), "Pinned local Supabase client must be published with the workout app");
-assert(eating.includes("../shared/slg-free-app-auth.js?v=15"), "Better Eating must load the full-name enabled shared auth gate");
+assert(eating.includes("../shared/slg-free-app-auth.js?v=16"), "Better Eating must load the full-name enabled shared auth gate");
 assert(eating.includes('data-app-id="better-eating"'), "Better Eating must retain its own app ID");
 assert(!eating.includes("localhost:3000"), "Better Eating must not contain a localhost auth destination");
 assert(auth.includes('pattern="[0-9]{6,8}" maxlength="8" minlength="6"') && auth.includes("if(!/^\\d{6,8}$/.test(token))"), "Shared auth UI must accept Supabase six-to-eight digit codes");
@@ -67,11 +67,13 @@ assert(auth.includes("photo-1490645935967-10de6ba17061"), "Better Eating must us
 assert(auth.includes('data-app-id="self-love-gym-free"') && auth.includes('data-app-id="better-eating"'), "Both app-specific visual themes must remain isolated");
 
 const account = readFileSync("public/eating/account.html", "utf8");
-new Script(account.slice(account.indexOf("<script>(()=>") + 8, account.lastIndexOf("</script>")), { filename: "better-eating-account.js" });
-assert(account.includes("/functions/v1/slg-app-auth-link"), "Better Eating account must use the shared OTP email sender");
-assert(account.includes("verifyOtp({email:pendingEmail,token,type:verificationType})") && account.includes("slice(0,8)") && account.includes("maxlength=\"8\" pattern=\"[0-9]{6,8}\""), "Better Eating account must verify Supabase six-to-eight digit codes");
-assert(!account.includes("signInWithOtp"), "Better Eating account must not send a separate magic-link email");
-assert(account.includes("font:16px/1.5 system-ui"), "Better Eating account email input must not trigger iPhone Safari auto-zoom");
+const accountScript = new Script(account.slice(account.indexOf("<script>(()=>") + 8, account.lastIndexOf("</script>")), {filename:"better-eating-account.js"});
+let accountTarget;
+accountScript.runInNewContext({location:{replace:target=>{accountTarget=target},search:"?followups=1&token=untrusted",hash:"#access_token=untrusted"}});
+assert.equal(accountTarget,"/eating/?account=1","Legacy account route must retain the destination without forwarding token or consent");
+assert(account.includes('href="/eating/?account=1"') && account.includes('name="referrer" content="no-referrer"'),"Provide a safe fallback account link");
+assert(!/supabase\.co|signInWithOtp|verifyOtp|first_login|set_email_preferences/.test(account),"Legacy account route must not perform a second authentication or consent write");
+assert(auth.includes('USE_NEON&&APP_ID==="better-eating"&&new URLSearchParams(location.search).get("account")==="1"')&&auth.includes('url.searchParams.delete("account")'),"Only verified Better Eating sessions may open the shared account panel");
 console.log("Free-app auth QA passed: shared OTP endpoint, rate-limit cooldowns, migrated Workout PWA, Better Eating identity and account OTP flow, and JavaScript syntax.");
 
 const reminderScript=readFileSync("public/shared/slg-free-notifications.js","utf8");
