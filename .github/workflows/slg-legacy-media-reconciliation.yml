@@ -1,0 +1,26 @@
+name: SLG private legacy media reconciliation QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'workers/slg-coach-media/**'
+      - 'docs/migration-history/slg_legacy_media_reconciliation.pending.sql'
+      - '.github/workflows/slg-legacy-media-reconciliation.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: workers/slg-coach-media
+      - run: npx esbuild legacy-reconciliation.test.mjs --bundle --platform=node --format=esm --outfile=/tmp/slg-legacy-media.test.mjs
+        working-directory: workers/slg-coach-media
+      - run: node --test /tmp/slg-legacy-media.test.mjs
