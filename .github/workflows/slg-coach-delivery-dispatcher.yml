@@ -1,0 +1,29 @@
+name: SLG Coach Desk delivery dispatcher no-send QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/slg-api/worker.js'
+      - 'cloudflare/slg-api/coach-delivery-*.mjs'
+      - '.github/workflows/slg-coach-delivery-dispatcher.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify guarded dispatch and mail regressions
+        run: |
+          node --test cloudflare/slg-api/coach-delivery-cron.test.mjs cloudflare/slg-api/coach-mailbox-grant.test.mjs cloudflare/slg-api/coach-inbound-reply.test.mjs cloudflare/slg-api/coach-resend-delivery.test.mjs
+          node --test cloudflare/slg-api/coach-email-draft-plan.test.mjs cloudflare/slg-api/coach-email-draft-persistence.test.mjs cloudflare/slg-api/coach-email-draft-cron.test.mjs
+          node --test cloudflare/slg-api/app-email-cron.test.mjs cloudflare/slg-api/app-email-unsubscribe.test.mjs
+          node qa/qa-cloudflare-worker-mocked.mjs
+      - name: Scope
+        run: echo "Synthetic fixtures only; no live authorization, database mutation, or mail delivery. Dispatcher defaults disabled." >> "$GITHUB_STEP_SUMMARY"
