@@ -1,0 +1,32 @@
+name: SLG Coach Desk Resend transport no-send QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/slg-api/coach-resend-delivery*.mjs'
+      - '.github/workflows/slg-coach-resend-delivery.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare/slg-api/coach-resend-delivery*.mjs'
+      - '.github/workflows/slg-coach-resend-delivery.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify direct delivery contract and existing mail regressions
+        run: |
+          node --test cloudflare/slg-api/coach-resend-delivery.test.mjs
+          node --test cloudflare/slg-api/coach-email-draft-plan.test.mjs cloudflare/slg-api/coach-email-draft-persistence.test.mjs cloudflare/slg-api/coach-email-draft-cron.test.mjs
+          node --test cloudflare/slg-api/app-email-cron.test.mjs cloudflare/slg-api/app-email-unsubscribe.test.mjs
+      - name: Scope
+        run: echo "Synthetic provider and evidence only. No real emails, DB writes, production configuration, or activation." >> "$GITHUB_STEP_SUMMARY"
