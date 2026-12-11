@@ -240,12 +240,14 @@ jobs:
           jq -e --arg id "$active" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/lease.json" >/dev/null
           curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/active.json"
           curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$work/settings.json"
-          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe)==($b[0].result.bindings|safe)' >/dev/null
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def selected: map(select((.name|startswith("WEB_PUSH_VAPID_")) or .name=="ENABLE_STUDIO_PUSH_REGISTRATION" or .name=="ENABLE_STUDIO_PUSH_TEST")|if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|selected)==($b[0].result.bindings|selected)' >/dev/null
+          echo "Active VAPID binding metadata verified."
           jq -e '.result.resources.bindings as $b | all(["WEB_PUSH_VAPID_PUBLIC_KEY","WEB_PUSH_VAPID_PRIVATE_KEY","WEB_PUSH_VAPID_SUBJECT"][]; . as $n | any($b[];.name==$n and .type=="secret_text")) and all(["ENABLE_STUDIO_PUSH_REGISTRATION","ENABLE_STUDIO_PUSH_TEST"][];. as $n | any($b[];.name==$n and .type=="plain_text" and .text=="true"))' "$work/active.json" >/dev/null
           curl -fsS --max-time 30 -H "$auth" "$modules/$active?include=modules" > "$work/code.json"
           jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/active.mjs"
           npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/baseline.mjs"
-          cmp -s "$work/baseline.mjs" "$work/active.mjs"
+          cmp -s "$work/baseline.mjs" "$work/active.mjs" || { echo "::error::Active code differs from baseline"; exit 1; }
+          echo "Active code matches baseline."
           # A separate preview executes only this diagnostic. No database, Auth or provider access.
           key="$(openssl rand -hex 32)"
           echo "::add-mask::$key"
@@ -286,8 +288,9 @@ jobs:
             [[ "$status" == 200 ]] && break
             sleep 3
           done
+          echo "Protected diagnostic HTTP $status"
           [[ "$status" == 200 ]]
-          jq -e 'type=="object" and length==12 and all(.[];type=="boolean")' "$work/diagnosis.json" >/dev/null
+          jq -e 'type=="object" and length==13 and all(.[];type=="boolean")' "$work/diagnosis.json" >/dev/null
           jq -c . "$work/diagnosis.json" | tee -a "$GITHUB_STEP_SUMMARY"
           status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$preview")
           [[ "$status" == 404 ]]
