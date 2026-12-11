@@ -1,8 +1,8 @@
 // Production-only OTP transport. Never persist bearer tokens in browser storage.
-const AUTH='https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth';
+import { COACH_AUTH as AUTH } from './coachAuthTransport';
 const BRIDGE='https://br-round-fog-beqd3h4i-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech/';
 export async function neonAuthRequest(path:string,body?:Record<string,unknown>){
- const response=await fetch(AUTH+path,{method:body?'POST':'GET',credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000),headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
+ const response=await fetch(AUTH+path,{method:body?'POST':'GET',credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000),headers:{'X-SLG-Coach-Auth':'1',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
  if(!response.ok && !(path==='/get-session' && body===undefined && response.status===401))throw Error('Authentication request failed ('+response.status+').');
  return response;
 }
