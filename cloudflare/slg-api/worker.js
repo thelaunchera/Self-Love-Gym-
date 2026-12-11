@@ -10,7 +10,7 @@ import { refreshStripeOAuth } from './stripe-oauth-refresh.mjs';
 import { stripeOAuthCallback } from './stripe-oauth-callback.mjs';
 import { stripeOAuthRepository } from './stripe-oauth-neon.mjs';
 import { handleFreeAppPreferences } from './free-app-preferences.mjs';
-import { handleStudioFirstPartyAuth } from './studio-first-party-auth.mjs';
+import { handleStudioFirstPartyAuth, handleCoachFirstPartyAuth } from './studio-first-party-auth.mjs';
 const origin="https://gym.thelaunchera.com";
 function productionDatabase(env){
  const u=new URL(env.DATABASE_URL);
@@ -126,6 +126,13 @@ export default {async scheduled(controller,env){
  const path=new URL(req.url).pathname;
  if(path==="/apps/email/unsubscribe")return handleAppEmailUnsubscribe(req,env,(q,p)=>sql(env,q,p));
  if(path==="/apps/email/unsubscribe-native")return handleAppEmailUnsubscribe(req,env,(q,p)=>sql(env,q,p),{nativeOnly:true});
+ if(path==="/studio-auth/coach"||path.startsWith("/studio-auth/coach/"))return handleCoachFirstPartyAuth(req,env,{isCoachEmail:async email=>{
+  const rows=await sql(env,`SELECT (
+    EXISTS(SELECT 1 FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins d ON d.user_id=a.id WHERE m.mapping_status='verified' AND u."emailVerified"=true AND coalesce(u.banned,false)=false AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email)) AND lower(btrim(u.email))=$1)
+    OR EXISTS(SELECT 1 FROM public.coach_subscriptions s JOIN public.slg_billing_prices p ON p.stripe_price_id=s.price_id AND p.status IN ('active','legacy') WHERE lower(btrim(s.email))=$1 AND s.checkout_verified=true AND s.status IN ('active','trialing') AND s.current_period_end>now())
+  ) AS eligible`,[email]);
+  return rows.length===1&&rows[0].eligible===true;
+ }});
  if(path==="/studio-auth"||path.startsWith("/studio-auth/"))return handleStudioFirstPartyAuth(req,env,{isOwnerEmail:async email=>{
   const rows=await sql(env,`SELECT 1 AS verified FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email)) AND lower(btrim(u.email))=$1`,[email]);
   return rows.length===1;

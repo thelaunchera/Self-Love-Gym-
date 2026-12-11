@@ -1,3 +1,4 @@
+import { coachSessionRequest } from './coachAuthTransport';
 import { sendNeonWorkout } from './neonWorkoutDelivery';
 import { neonCoachAuth } from './neonCoachAuth';
 import { createProductionCoachSession } from './neonCoachSession';
@@ -475,8 +476,7 @@ async function coachR2Request(path: string, method: 'POST' | 'PUT', body: BodyIn
 async function uploadCoachMediaR2(file: File, kind: 'photo' | 'video' | 'document'): Promise<CoachMediaReceipt> {
   const owner = neonLoginEnabled ? await neonCoachAuth.getUser() : null;
   if(neonLoginEnabled && !owner)throw Error('Verified Coach Desk session required.');
-  const authUrl = configuredNeonAuth();
-  const session = await fetch(authUrl.href.replace(/\/$/, '') + '/get-session', {
+  const session = neonLoginEnabled ? await coachSessionRequest() : await fetch(configuredNeonAuth().href.replace(/\/$/, '') + '/get-session', {
     credentials: 'include', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
   });
   if (!session.ok) throw new Error('Sign in with Neon Auth to use private storage.');
@@ -521,7 +521,7 @@ async function readCoachR2(request_id: string, action: 'r2_status' | 'r2_downloa
   if (!coachR2Enabled() || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(request_id)) throw Error('Private media unavailable.');
   const owner = neonLoginEnabled ? await neonCoachAuth.getUser() : null;
   if (neonLoginEnabled && !owner) throw Error('Verified Coach Desk session required.');
-  const session = await fetch(configuredNeonAuth().href.replace(/\/$/, '') + '/get-session', {credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+  const session = neonLoginEnabled ? await coachSessionRequest() : await fetch(configuredNeonAuth().href.replace(/\/$/, '') + '/get-session', {credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
   if (!session.ok) throw Error('Private media session unavailable.');
   const token = session.headers.get('set-auth-jwt');
   const identity = await session.json();

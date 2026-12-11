@@ -44,53 +44,95 @@ try {
     console.log('PASS: '+route+' reminder alert, matching brand color, completion and persistence');
   }
 
-  // Serve a separately compiled Neon-enabled Coach Desk on localhost only.
+  // Serve a separately compiled Neon-enabled Coach Desk over real local HTTPS.
   // All external requests are intercepted; no real credentials or emails.
   const {webkit,devices}=await import('playwright');
   const {execFileSync}=await import('node:child_process');
   const {mkdtempSync,rmSync}=await import('node:fs');
   const {tmpdir}=await import('node:os');
   const {join}=await import('node:path');
-  const {createServer}=await import('node:http');
+  const {createServer}=await import('node:https');
+  const {handleCoachFirstPartyAuth}=await import('../cloudflare/slg-api/studio-first-party-auth.mjs');
   const {readFile}=await import('node:fs/promises');
   const {resolve,sep}=await import('node:path');
   const testDir=mkdtempSync(join(tmpdir(),'slg-neon-browser-'));
-  let testServer;
+  let testServer,fixtureAuth,origin,logoutStatus;
+  const fixtureSockets=new Set();
   try{
     execFileSync('./node_modules/.bin/vite',['build','--outDir',testDir,'--emptyOutDir'],{env:{...process.env,VITE_SLG_NEON_LOGIN_ENABLED:'true'},stdio:'inherit'});
-    testServer=createServer(async(req,res)=>{
+    // Real browser cookie jar: WebKit interception responses are not a reliable
+    // substitute for a network Set-Cookie. Generate an ephemeral loopback TLS cert.
+    const key=join(testDir,'qa-tls.key'),cert=join(testDir,'qa-tls.crt');
+    execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost,IP:127.0.0.1'],{stdio:'ignore'});
+    testServer=createServer({key:await readFile(key),cert:await readFile(cert)},async(req,res)=>{
       try{
-        const pathname=new URL(req.url,'http://localhost').pathname;
+        const pathname=new URL(req.url,'https://localhost').pathname;
+        if(pathname.startsWith('/studio-auth/coach/')){
+          if(!fixtureAuth)throw Error('Fixture not ready');
+          const headers=new Headers();
+          for(const [k,v] of Object.entries(req.headers))if(typeof v==='string')headers.set(k,v);
+          // Map only the known local test origin to the fixed production origin.
+          if(headers.get('origin')===origin)headers.set('origin','https://gym.thelaunchera.com');
+          const chunks=[];for await(const chunk of req)chunks.push(chunk);
+          const request=new Request('https://gym.thelaunchera.com'+req.url,{method:req.method,headers,...(req.method==='POST'?{body:Buffer.concat(chunks)}:{})});
+          const result=await fixtureAuth(request);
+          if(pathname==='/studio-auth/coach/sign-out')logoutStatus=result.status;
+          for(const [k,v] of result.headers)if(k!=='set-cookie')res.setHeader(k,v);
+          const cookies=result.headers.getSetCookie();
+          if(cookies.length)res.setHeader('Set-Cookie',cookies);
+          res.writeHead(result.status);res.end(Buffer.from(await result.arrayBuffer()));return;
+        }
+        if(!/^(\/coach-desk\.html|\/assets\/[^/]+|\/self-love-gym\/.*)$/.test(pathname)){res.writeHead(404);res.end();return;}
         const file=resolve(testDir,pathname==='/'?'coach-desk.html':pathname.slice(1));
         if(!file.startsWith(testDir+sep))throw Error('Invalid path');
-        const bytes=await readFile(file);
+        let bytes=await readFile(file);
+        // Rewrite only the fixed first-party auth endpoint in the test build.
+        // No production bundle is modified or deployed by this fixture.
+        if(file.endsWith('.js'))bytes=Buffer.from(bytes.toString('utf8').replaceAll('https://gym.thelaunchera.com/studio-auth/coach',origin+'/studio-auth/coach'));
         res.writeHead(200,{'Content-Type':file.endsWith('.html')?'text/html':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'application/octet-stream'});
         res.end(bytes);
       }catch{res.writeHead(404);res.end();}
     });
+    testServer.on('connection',socket=>{fixtureSockets.add(socket);socket.once('close',()=>fixtureSockets.delete(socket));});
+    testServer.requestTimeout=15000;
+    testServer.headersTimeout=15000;
     await new Promise(done=>testServer.listen(0,'127.0.0.1',done));
-    const origin='http://127.0.0.1:'+testServer.address().port;
+    origin='https://127.0.0.1:'+testServer.address().port;
     for(const [engine,options,label] of [[chromium,{viewport:{width:1360,height:900}},'desktop'],[webkit,devices['iPhone 13'],'iPhone WebKit']]){
-      const instance=await engine.launch({headless:true});
+      console.log('START: Coach Desk HTTPS browser '+label);
+      const watchdog=setTimeout(()=>{console.error('FAIL: Coach Desk browser '+label+' exceeded bounded QA deadline');process.exit(1);},120000);
+      const instance=await engine.launch({headless:true,timeout:30000});
       try{
-        const ctx=await instance.newContext(options);
+        const ctx=await instance.newContext({...options,ignoreHTTPSErrors:true});
+        ctx.setDefaultTimeout(15000);
+        ctx.setDefaultNavigationTimeout(15000);
+        logoutStatus=undefined;
+        const gymOrigin=origin;
+        const upstreamCookie='__Secure-neon-auth.session_token=synthetic-browser-session';
         let signedIn=false,otpRequests=0,workspaceUnavailable=false,adminAllowed=true,malformedSession=false;
         const authTrace=[],pageErrors=[];
         const owner='11111111-1111-4111-8111-111111111111',subject='22222222-2222-4222-8222-222222222222';
         const workspace={revision:0,clients:[],sessions:[],payments:[],checkins:[],memberships:[],reminders:[],workouts:[],videoInvites:[]};
+        // Exercise the real production handler with a mocked Neon upstream.
+        fixtureAuth=request=>handleCoachFirstPartyAuth(request,{ENABLE_COACH_FIRST_PARTY_AUTH:'true',SLG_APP_AUTH_RUNTIME:'production',NEON_AUTH_URL:'https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth'},{
+          isCoachEmail:async email=>email==='coach@example.invalid',
+          fetcher:async (url,opts)=>{
+            const action=new URL(url).pathname.split('/').pop();authTrace.push('auth:'+action);
+            const hasSession=opts.headers.get('cookie')===upstreamCookie;
+            if(action==='get-session')return malformedSession?Response.json({unexpected:true}):signedIn&&hasSession?Response.json({user:{id:subject,email:'coach@example.invalid',name:'Fixture Coach',emailVerified:true},session:{userId:subject,expiresAt:'2099-01-01T00:00:00Z'}},{headers:{'set-auth-jwt':'fixture.jwt.token'}}):Response.json(null);
+            if(action==='send-verification-otp'){otpRequests++;return Response.json({ok:true});}
+            if(action==='email-otp'){assert.equal(JSON.parse(opts.body).otp,'123456');signedIn=true;return Response.json({ok:true},{headers:{'Set-Cookie':upstreamCookie+'; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=604800'}});}
+            if(action==='sign-out'){assert.equal(hasSession,true);signedIn=false;return Response.json({ok:true},{headers:{'Set-Cookie':'__Secure-neon-auth.session_token=; Path=/; Secure; HttpOnly; Max-Age=0'}});}
+            throw Error('Unexpected synthetic upstream route');
+          }
+        });
         await ctx.route('**/*',async route=>{
           const url=new URL(route.request().url());
           if(url.origin===origin)return route.continue();
-          const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'content-type,authorization','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Expose-Headers':'set-auth-jwt','set-auth-jwt':'fixture.jwt.token'};
+          const headers={'Access-Control-Allow-Origin':gymOrigin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'content-type,authorization,x-slg-coach-auth','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Expose-Headers':'set-auth-jwt','set-auth-jwt':'fixture.jwt.token'};
           const reply=(body,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(body)});
           if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
-          if(url.hostname==='ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech'){
-            const action=url.pathname.split('/').pop();authTrace.push('auth:'+action);
-            if(action==='get-session')return malformedSession?reply({unexpected:true}):signedIn?reply({user:{id:subject,email:'coach@example.invalid',name:'Fixture Coach',emailVerified:true},session:{userId:subject,expiresAt:'2099-01-01T00:00:00Z'}}):reply({error:'Unauthorized'},401);
-            if(action==='send-verification-otp'){otpRequests++;return reply({ok:true});}
-            if(action==='email-otp'){assert.equal(route.request().postDataJSON().otp,'123456');signedIn=true;return reply({ok:true});}
-            if(action==='sign-out'){signedIn=false;return reply({ok:true});}
-          }
+          if(url.hostname==='ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech')throw Error('Unexpected cross-site production auth');
           if(url.hostname==='br-round-fog-beqd3h4i-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech'){
             assert.equal(route.request().headers().authorization,'Bearer fixture.jwt.token');
             if(!signedIn||!adminAllowed)return reply({ok:false},403);
@@ -102,7 +144,7 @@ try {
           return route.abort();
         });
         let p=await ctx.newPage();p.on('pageerror',e=>pageErrors.push(e.message));
-        const open=()=>p.goto(origin+'/coach-desk.html',{waitUntil:'domcontentloaded'});
+        const open=()=>p.goto(gymOrigin+'/coach-desk.html',{waitUntil:'domcontentloaded'});
         const visible=()=>p.locator('input[type=email]').waitFor({state:'visible'});
         const enter=async()=>{await visible();await p.locator('input[type=email]').fill('coach@example.invalid');await p.getByRole('button',{name:/Send one-time code|Enviar código/i}).click();await p.locator('input[autocomplete=one-time-code]').fill('123456');await p.getByRole('button',{name:/Verify code|Verificar código/i}).click();};
         const ready=async()=>{
@@ -114,6 +156,8 @@ try {
           catch(e){throw Error('Coach Desk authenticated workspace absent; '+JSON.stringify({signedIn,otpRequests,authTrace:authTrace.slice(-35),alerts:await p.locator('[role=alert]').allTextContents(),pageErrors,headings:await p.locator('h1').allTextContents()}),{cause:e});}
         };
         await open();await enter();await ready();assert.equal(otpRequests,1);
+        console.log('PASS: '+label+' first-party sign-in');
+        const cookie=(await ctx.cookies(gymOrigin+'/studio-auth/coach/get-session')).find(c=>c.name==='__Secure-slg-coach-session');assert(cookie?.httpOnly&&cookie.secure&&cookie.sameSite==='Lax'&&cookie.path==='/studio-auth/coach/','Persistent scoped HttpOnly cookie required');
         malformedSession=true;await p.reload();await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).waitFor();assert.equal(otpRequests,1);assert.equal(await p.locator('input[autocomplete=one-time-code]').count(),0);
         malformedSession=false;await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).click();await ready();
         await p.reload();await ready();assert.equal(otpRequests,1);
@@ -125,13 +169,26 @@ try {
         assert.equal(await p.locator('.sidebar:visible,.bottom-nav:visible,.topbar-private-label:visible').count(),0);
         assert.equal(await p.getByRole('heading',{name:/Today's overview|Resumen de hoy/i,exact:true}).count(),0,'Denied users must not render private overview');
         assert.equal(otpRequests,1);
-        await p.getByRole('button',{name:/^Sign out$|^Cerrar sesión$/i}).click();assert.equal(signedIn,false);
+        // The server records the actual HTTP response status; wait for the
+        // application's signed-out state, not Playwright's response.finished()
+        // event (which can stall when intercepted requests remain in flight).
+        console.log('PASS: '+label+' reload/reopen, retry and denial; checking logout');
+        await p.getByRole('button',{name:/^Change account · Log back in$|^Cambiar cuenta · Volver a entrar$/i}).click();
+        await visible();
+        assert.equal(logoutStatus,200,'Sign out request must succeed');
+        assert.equal(signedIn,false,'Upstream session must be revoked');
+        assert.equal((await ctx.cookies(gymOrigin+'/studio-auth/coach/get-session')).some(c=>c.name==='__Secure-slg-coach-session'),false,'Sign out clears Coach cookie');
+        const afterLogout=await p.evaluate(async()=>{const r=await fetch('/studio-auth/coach/get-session',{credentials:'include',cache:'no-store',headers:{'X-SLG-Coach-Auth':'1'},signal:AbortSignal.timeout(10000)});return {status:r.status,body:await r.json()};});
+        assert.deepEqual(afterLogout,{status:200,body:null},'A revoked session must not restore');
+        await p.reload();await visible();
+        assert.equal(otpRequests,1,'Logout must not send another OTP automatically');
+        console.log('PASS: '+label+' logout, cookie removal and no automatic OTP');
         adminAllowed=true;await enter();await ready();assert.equal(otpRequests,2);
         await ctx.close();
         console.log('PASS: Coach Desk Neon browser '+label+' restore, reopen, outage retry, authorization denial and logout OTP count (mocked provider).');
-      }finally{await instance.close();}
+      }finally{try{await instance.close();}finally{clearTimeout(watchdog);}}
     }
-  }finally{if(testServer)await new Promise(done=>testServer.close(done));rmSync(testDir,{recursive:true,force:true});}
+  }finally{if(testServer)await new Promise(done=>{testServer.close(done);for(const socket of fixtureSockets)socket.destroy();});rmSync(testDir,{recursive:true,force:true});}
 
   const loginPage = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const loginErrors = [];

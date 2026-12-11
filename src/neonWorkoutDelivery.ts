@@ -1,11 +1,11 @@
 // Fixed production transport; caller must explicitly confirm a saved revision.
-const AUTH="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
+import { coachSessionRequest } from './coachAuthTransport';
 const SEND="https://slg-api.thelaunchera.workers.dev/coach/workout/send";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type NativeWorkoutReceipt={sent:number;confirmed:boolean;queued:number;remaining:number;review:number;blocked:string|null;native:true};
 export async function sendNeonWorkout(expectedOwnerId:string,workoutId:string,revision:number,locale:'en'|'es',transport:typeof fetch=fetch):Promise<NativeWorkoutReceipt>{
  if(!uuid.test(expectedOwnerId)||!workoutId.trim()||workoutId!==workoutId.trim()||workoutId.length>128||!Number.isSafeInteger(revision)||revision<1||!['en','es'].includes(locale))throw Error('Save the workout before sending.');
- const session=await transport(AUTH+'/get-session',{credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)});
+ const session=await coachSessionRequest(transport);
  if(!session.ok)throw Error('Sign in required.');
  const token=session.headers.get('set-auth-jwt'),identity=await session.json();
  if(!token||!/^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+$/.test(token)||!uuid.test(identity?.user?.id??'')||identity.user.emailVerified!==true||identity.session?.userId!==identity.user.id||!(Date.parse(identity.session?.expiresAt)>Date.now()))throw Error('Verified session required.');

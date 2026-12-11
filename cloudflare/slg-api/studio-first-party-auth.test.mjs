@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {handleStudioFirstPartyAuth} from "./studio-first-party-auth.mjs";
+import {handleStudioFirstPartyAuth,handleCoachFirstPartyAuth} from "./studio-first-party-auth.mjs";
 const gym="https://gym.thelaunchera.com",auth="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
 const env={ENABLE_STUDIO_FIRST_PARTY_AUTH:"true",NEON_AUTH_URL:auth};
 const email="owner@example.invalid",token="synthetic.signed%3D",local="__Secure-slg-studio-session",up="__Secure-neon-auth.session_token";
@@ -49,4 +49,32 @@ test("never follow upstream redirects or forward cookies to another origin",asyn
   return new Response(null,{status:302,headers:{Location:"https://invalid.example/","Set-Cookie":up+"=must-not-leak"}});
  }});
  assert.equal(calls,1);assert.equal(result.status,503);assert.equal(result.headers.get("Set-Cookie"),null);assert.equal(result.headers.get("Location"),null);
+});
+
+test("Coach Desk first-party cookie remains separate from Studio and supports restore/logout",async()=>{
+ const coach="__Secure-slg-coach-session",calls=[],ce={...env,ENABLE_COACH_FIRST_PARTY_AUTH:"true",SLG_APP_AUTH_RUNTIME:"production"};
+ const req=(path,{method="GET",cookie="",body,header="1",site="same-origin"}={})=>new Request(gym+"/studio-auth/coach"+path,{method,headers:{Origin:gym,"Sec-Fetch-Site":site,"X-SLG-Coach-Auth":header,Cookie:cookie,"Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const io={isCoachEmail:async e=>e===email,fetcher:async(url,opts)=>{
+  calls.push({url,opts});
+  if(url.endsWith("/email-otp/send-verification-otp"))return Response.json({success:true});
+  if(url.endsWith("/sign-in/email-otp"))return Response.json({token:"secret"},{headers:{"Set-Cookie":up+"="+token+"; Domain=neon.tech; Path=/; Secure; HttpOnly; Max-Age=604800"}});
+  assert.equal(opts.headers.get("Cookie"),up+"="+token);
+  if(url.endsWith("/sign-out"))return Response.json({success:true});
+  return Response.json({user:{id,email,emailVerified:true,name:"Synthetic coach"},session:{userId:id,expiresAt:new Date(Date.now()+60000).toISOString(),token:"secret"}},{headers:{"set-auth-jwt":"abc.def.ghi"}});
+ }};
+ const call=(r,e=ce)=>handleCoachFirstPartyAuth(r,e,io);
+ assert.equal((await call(req("/get-session",{cookie:local+"="+token}))).status,200);assert.equal(calls.length,0);
+ assert.equal((await call(req("/get-session"),{...ce,ENABLE_COACH_FIRST_PARTY_AUTH:"false"})).status,404);
+ assert.equal((await call(req("/get-session",{header:""}))).status,403);
+ assert.equal((await call(req("/get-session",{site:"cross-site"}))).status,403);
+ assert.equal((await call(req("/email-otp/send-verification-otp",{method:"POST",body:{email:"other@example.invalid",type:"sign-in"}}))).status,200);assert.equal(calls.length,0);
+ assert.equal((await call(req("/sign-in/email-otp",{method:"POST",body:{email:"other@example.invalid",otp:"123456"}}))).status,401);
+ const result=await call(req("/sign-in/email-otp",{method:"POST",body:{email,otp:"123456"}}));
+ assert.equal(result.status,200);assert.deepEqual(await result.json(),{ok:true});assert.match(result.headers.get("Set-Cookie"),/^__Secure-slg-coach-session=.*Path=\/studio-auth\/coach\/; HttpOnly; Secure; SameSite=Lax/);
+ const restore=await call(req("/get-session",{cookie:local+"=ignored; "+coach+"="+token}));
+ assert.equal(restore.status,200);assert.equal(restore.headers.get("set-auth-jwt"),"abc.def.ghi");
+ const identity=await restore.json();assert.equal(identity.user.name,"Synthetic coach");assert.equal(identity.session.userId,id);assert.equal(identity.session.token,undefined);
+ const out=await call(req("/sign-out",{method:"POST",cookie:coach+"="+token,body:{}}));
+ assert.match(out.headers.get("Set-Cookie"),/^__Secure-slg-coach-session=.*Max-Age=0/);
+ assert.equal(calls.length,3);
 });
