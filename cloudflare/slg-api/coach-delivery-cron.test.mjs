@@ -42,3 +42,39 @@ test("claim failure never falls back to a second sender",async()=>{
  await assert.rejects(runCoachDelivery(live,async(q)=>{calls++;if(q===coachDeliveryAuditSql)return [{approved:1,with_mailbox:1}];if(q===coachDeliveryExpiredSql)return [];assert.equal(q,coachDeliveryClaimSql);throw Error("synthetic failure")},{now,request:no}),/synthetic failure/);
  assert.equal(calls,3);
 });
+
+const manual={...env,ENABLE_COACH_EMAIL_DELIVERY:"manual-send",COACH_EMAIL_DELIVERY_VERIFIED:"true",COACH_EMAIL_MANUAL_DELIVERY_VERIFIED:"true",COACH_EMAIL_LEGACY_NEW_CLIENT_FROZEN:"true",COACH_EMAIL_LEGACY_CLAIM_ISOLATED:"true",RESEND_API_KEY:"synthetic-only"};
+const row={id:"11111111-1111-4111-8111-111111111111",coach_id:"22222222-2222-4222-8222-222222222222",approved_by:"22222222-2222-4222-8222-222222222222",event_type:"new_client",status:"sending",attempt_count:1,approved_at:"2026-12-14T17:59:00Z",locked_at:"2026-12-14T17:59:50Z",sent_at:null,provider_message_id:null,recipient:"client@example.invalid",reply_to:"trainer@independent.example",brand:"QA Coach",subject:"Reviewed follow-up",body:"Reviewed message",locale:"en",client_created_at:"2026-12-12T18:00:00Z"};
+test("manual mode requires separate release, verified delivery, legacy isolation and Resend",async()=>{
+ for(const k of ["COACH_EMAIL_MANUAL_DELIVERY_VERIFIED","COACH_EMAIL_DELIVERY_VERIFIED","COACH_EMAIL_LEGACY_NEW_CLIENT_FROZEN","COACH_EMAIL_LEGACY_CLAIM_ISOLATED","RESEND_API_KEY"])assert.equal((await runCoachDelivery({...manual,[k]:undefined},no,{now,request:no})).reason,"manual_release_not_verified");
+});
+test("explicitly approved delivery with independent email and zero mailboxes makes only one Resend call and commits receipt",async()=>{
+ let requests=0,reads=0,finishes=0;
+ const result=await runCoachDelivery(manual,async(q,args)=>{
+  if(q===coachDeliveryAuditSql)return [{approved:1,with_mailbox:0}];
+  if(q===coachDeliveryExpiredSql)return [];
+  if(q===coachDeliveryClaimSql)return [{id:row.id,locked_at:row.locked_at}];
+  if(q===coachDeliveryReadSql){reads++;return [row];}
+  assert.equal(q,coachDeliveryFinishSql);finishes++;
+  assert.deepEqual(args,[start,row.id,row.locked_at,"accepted","synthetic-manual-receipt","delivery_outcome_unconfirmed"]);
+  return [{finished:1,receipts:1}];
+ },{now,request:async(url,opts)=>{
+  requests++;assert.equal(url,"https://api.resend.com/emails");assert.equal(opts.headers["Idempotency-Key"],"slg-followup-"+row.id);
+  const p=JSON.parse(opts.body);assert.equal(p.reply_to,row.reply_to);assert.deepEqual(p.to,[row.recipient]);assert.equal(p.subject,row.subject);assert.equal(p.text,row.body);
+  return Response.json({id:"synthetic-manual-receipt"});
+ }});
+ assert.deepEqual(result,{mode:"manual-send",approved:1,withMailbox:0,expired:0,claimed:1,accepted:1,held:0});assert.equal(requests,1);assert.equal(reads,2);assert.equal(finishes,1);
+});
+test("manual delivery never sends after missing explicit owner approval or changed content",async()=>{
+ for(const patch of [{approved_by:row.id},{approved_at:null},{attempt_count:2},{}]){
+  let reads=0;
+  const result=await runCoachDelivery(manual,async(q)=>{
+   if(q===coachDeliveryAuditSql)return [{approved:1,with_mailbox:0}];
+   if(q===coachDeliveryExpiredSql)return [];
+   if(q===coachDeliveryClaimSql)return [{id:row.id,locked_at:row.locked_at}];
+   if(q===coachDeliveryReadSql)return [{...row,...patch,...(++reads>1?{body:"Changed after approval"}:{})}];
+   assert.equal(q,coachDeliveryFinishSql);return [{finished:1,receipts:0}];
+  },{now,request:no});
+  assert.equal(result.held,1);assert.equal(result.accepted,0);
+ }
+});
