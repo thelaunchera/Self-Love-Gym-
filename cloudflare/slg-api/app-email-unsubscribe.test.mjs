@@ -146,3 +146,17 @@ test("fallback explicit preference changes keep first revocation time and record
   assert.equal(result.body.marketingConsent,consent);assert.equal(result.body.unsubscribed,!consent);
  }
 });
+
+
+import {nativeUnsubscribeSql} from "./app-email-unsubscribe.mjs";
+test("native bearer endpoint is separately gated and never changes historical rows",async()=>{
+ const native={ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE:"true"};
+ const opts={nativeOnly:true};
+ assert.equal((await handleAppEmailUnsubscribe(req(),{},never,opts)).status,503);
+ assert.equal((await handleAppEmailUnsubscribe(req(),native,never)).status,503);
+ assert.equal((await handleAppEmailUnsubscribe(req(),{...native,STAGING_DATABASE_URL:"test"},never,opts)).status,503);
+ assert.equal((await handleAppEmailUnsubscribe(req({token:"bad"}),native,never,opts)).status,422);
+ const query=async(q,p)=>{assert.equal(q,nativeUnsubscribeSql);assert.deepEqual(p,[token]);assert.doesNotMatch(q,/UPDATE public\.slg_app_email_/);assert.match(q,/NOT EXISTS\(SELECT 1 FROM public.slg_app_email_preferences/);assert.match(q,/event_type='welcome'/);return [{revoked:true,cancelled:2}]};
+ assert.equal((await handleAppEmailUnsubscribe(req(),native,query,opts)).status,200);
+ assert.equal((await handleAppEmailUnsubscribe(req(),native,async()=>[{revoked:false,cancelled:0}],opts)).status,404);
+});
