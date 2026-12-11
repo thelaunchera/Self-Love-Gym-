@@ -5,6 +5,7 @@ on:
     paths:
       - 'workers/slg-coach-media/**'
       - 'docs/migration-history/slg_legacy_media_reconciliation.pending.sql'
+      - 'qa/fixtures/legacy-media-reconciliation-*.sql'
       - '.github/workflows/slg-legacy-media-reconciliation.yml'
 permissions:
   contents: read
@@ -19,8 +20,40 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci
-        working-directory: workers/slg-coach-media
-      - run: npx esbuild legacy-reconciliation.test.mjs --bundle --platform=node --format=esm --outfile=/tmp/slg-legacy-media.test.mjs
+      - run: npx --yes esbuild@0.25.12 legacy-reconciliation.test.mjs --bundle --platform=node --format=esm --outfile=/tmp/slg-legacy-media.test.mjs
         working-directory: workers/slg-coach-media
       - run: node --test /tmp/slg-legacy-media.test.mjs
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local-synthetic-qa-only
+          POSTGRES_DB: slg_legacy_media_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGDATABASE: slg_legacy_media_qa
+      PGUSER: postgres
+      PGPASSWORD: local-synthetic-qa-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          test "$PGHOST" = 127.0.0.1
+          test "$PGDATABASE" = slg_legacy_media_qa
+          test -z "${DATABASE_URL:-}${NEON_DATABASE_URL:-}"
+          psql -X -v ON_ERROR_STOP=1 -f qa/fixtures/legacy-media-reconciliation-before.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/migration-history/slg_legacy_media_reconciliation.pending.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/fixtures/legacy-media-reconciliation-after.sql
