@@ -990,23 +990,23 @@ async function refresh(){
 
 let studioPushBusy=false;
 async function studioPush(action,status){
- if(!STUDIO_STAGING){status.textContent=studioLang==="es"?"Push pendiente de certificación en producción.":"Push pending production certification.";return;}
+ if(!STUDIO_STAGING&&action==="test"){status.textContent=studioLang==="es"?"Push pendiente de certificación en producción.":"Push pending production certification.";return;}
  if(STUDIO_NEON_ENABLED){
   if(studioPushBusy)return;
   studioPushBusy=true;
   try{
    // Sending is possible only after explicit Test Push and a Neon-owned device lookup.
    if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window))throw Error("Install the Studio to your iPhone Home Screen to register for push.");
-   const key="studio-push-device-v2:neon-staging",scope="/studio-preview/";
+   const key=STUDIO_STAGING?"studio-push-device-v2:neon-staging":"studio-push-device-v2:neon-production",scope=STUDIO_STAGING?"/studio-preview/":"/self-love-gym/studio/";
    if(action==="enable"){
     // Request permission from the direct tap (Safari user activation), before network awaits.
     const permission=Notification.permission==="granted"?"granted":await Notification.requestPermission();
     if(permission!=="granted")throw Error("Notification permission not granted.");
     // A subscription is never created before a verified Worker public key.
     const config=await studioNeonCall("/studio/push",{action:"status"});
-    if(!config.vapid?.configured||!config.publicKey)throw Error(studioLang==="es"?"Faltan claves VAPID verificadas en el Worker de ensayo; no se ha modificado tu dispositivo.":"Staging Worker has no verified VAPID keys; your device was not changed.");
+    if(!config.vapid?.configured||!config.publicKey||(!STUDIO_STAGING&&!config.registrationEnabled))throw Error(studioLang==="es"?"Registro aún no habilitado o claves VAPID no verificadas. No se creó ninguna suscripción.":"Registration not enabled or VAPID keys not verified. No subscription was created.");
     if(!/^[A-Za-z0-9_-]{80,100}$/.test(config.publicKey))throw Error("Invalid VAPID public key.");
-    const registration=await navigator.serviceWorker.register("/studio-preview/push-sw.js",{scope});
+    const registration=await navigator.serviceWorker.register(scope+"push-sw.js",{scope});
     await navigator.serviceWorker.ready;
     let sub=await registration.pushManager.getSubscription();
     const raw=Uint8Array.from(atob(config.publicKey.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(config.publicKey.length/4)*4,"=")),x=>x.charCodeAt(0));
@@ -1015,6 +1015,7 @@ async function studioPush(action,status){
      // Re-key only the device being explicitly enabled; old VAPID signatures cannot deliver.
      const existing=sub.options?.applicationServerKey?new Uint8Array(sub.options.applicationServerKey):null;
      if(!existing||existing.length!==raw.length||existing.some((value,index)=>value!==raw[index])){
+      if(!STUDIO_STAGING&&!confirm(studioLang==="es"?"Este dispositivo tiene una suscripción anterior. ¿Quieres sustituirla por el nuevo registro de Neon?":"This device has an older subscription. Replace it with the new Neon registration?")){status.textContent=studioLang==="es"?"Suscripción anterior conservada.":"Previous subscription preserved.";return;}
       await sub.unsubscribe();
       sub=null;
      }
@@ -1023,7 +1024,7 @@ async function studioPush(action,status){
     const result=await studioNeonCall("/studio/push",{action:"subscribe",subscription:sub.toJSON()});
     localStorage.setItem(key,result.device_id);
     if(previousId&&previousId!==result.device_id)try{await studioNeonCall("/studio/push",{action:"unsubscribe",device_id:previousId})}catch{}
-    status.textContent=studioLang==="es"?"Dispositivo registrado. Ya puedes usar Test Push.":"Device registered. You can now use Test Push.";
+    status.textContent=STUDIO_STAGING?(studioLang==="es"?"Dispositivo registrado. Ya puedes usar Test Push.":"Device registered. You can now use Test Push."):(studioLang==="es"?"Dispositivo registrado en Neon. Envío pendiente de certificación.":"Device registered in Neon. Dispatch pending certification.");
    }else if(action==="test"){
     const device_id=localStorage.getItem(key);
     if(!device_id)throw Error(studioLang==="es"?"Primero pulsa Activar notificaciones en este iPhone.":"Enable notifications on this device first.");
@@ -1035,12 +1036,12 @@ async function studioPush(action,status){
     status.textContent=studioLang==="es"?"Proveedor aceptó la prueba. Comprueba la notificación en tu iPhone; la recepción todavía debe confirmarse.":"Push provider accepted the test. Check your iPhone; device receipt still needs confirmation.";
    }else if(action==="disable"){
     const device_id=localStorage.getItem(key);
-    if(!device_id){status.textContent=studioLang==="es"?"No hay registro de este dispositivo en Neon de ensayo.":"No staging Neon registration for this device.";return;}
+    if(!device_id){status.textContent=studioLang==="es"?"No hay registro de este dispositivo en Neon.":"No Neon registration for this device.";return;}
     await studioNeonCall("/studio/push",{action:"unsubscribe",device_id});
     localStorage.removeItem(key);
     const registration=await navigator.serviceWorker.getRegistration(scope);
     if(registration){const sub=await registration.pushManager.getSubscription();if(sub)await sub.unsubscribe()}
-    status.textContent=studioLang==="es"?"Registro de ensayo desactivado.":"Staging registration disabled.";
+    status.textContent=studioLang==="es"?"Registro desactivado.":"Registration disabled.";
    }
   }catch(e){status.textContent="Push: "+(e.message||"Unavailable")}
   finally{studioPushBusy=false}
