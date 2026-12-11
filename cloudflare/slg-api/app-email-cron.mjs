@@ -1,3 +1,4 @@
+import {nativeStart,nativeAuditSql,nativeClaimSql,nativeReadSql,nativeFinishSql} from "./native-app-email.mjs";
 // Preserve the existing EN/ES Workout and Better Eating templates, ported from
 // supabase/functions/slg-app-email-worker/index.ts. No provider access in audit mode.
 const esc=(v)=>v.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -76,13 +77,46 @@ const finishSql=`WITH finished AS (UPDATE slg_private.app_email_release SET stat
  provider_message_id=CASE WHEN $2='accepted' THEN $3 ELSE e.provider_message_id END,
  locked_at=NULL,last_error=CASE WHEN $2='accepted' THEN NULL ELSE $2 END
  FROM finished f WHERE e.id=f.event_id AND e.status='sending' RETURNING e.id`;
+async function deliverAppEmail(env,e,send){
+ const content=emailMarkup({name:e.name,app_url:e.app_url},e,e,e.locale==="es"?"es":"en");
+ let receipt=null;
+ try{
+  const response=await send("https://api.resend.com/emails",{method:"POST",redirect:"manual",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json","Idempotency-Key":e.idempotency_key},body:JSON.stringify({from:"Self Love Gym <hello@thelaunchera.com>",to:[e.recipient_email],reply_to:"hello@thelaunchera.com",subject:content.subject,html:content.html,text:content.text,headers:{"List-Unsubscribe":"<"+content.unsubscribe+">"}})});
+  const result=await response.json().catch(()=>null);
+  if(response.ok&&typeof result?.id==="string"&&result.id.trim()&&result.id.length<=200)receipt=result.id;
+ }catch{}
+ return receipt;
+}
+async function runNativeQueue(env,query,send,start){
+ let claimed=0,accepted=0,cancelled=0,needsReview=0;
+ for(let i=0;i<10;i++){
+  const rows=await query(nativeClaimSql,[start]);
+  if(rows.length===0)break;
+  if(rows.length!==1)throw Error("Unexpected native claim");
+  const id=rows[0].id;claimed++;
+  const candidates=await query(nativeReadSql,[start,id]);
+  const e=candidates[0];
+  if(candidates.length!==1||!validEmail(String(e?.recipient_email||""))||!/^[a-f0-9-]{36}$/i.test(String(e?.unsubscribe_token||""))||typeof e?.idempotency_key!=="string"||!e.idempotency_key||e.idempotency_key.length>200){
+   const result=await query(nativeFinishSql,[id,"cancelled",null]);
+   if(result.length!==1)throw Error("Native cancellation not confirmed");
+   cancelled++;continue;
+  }
+  const receipt=await deliverAppEmail(env,e,send);
+  const result=await query(nativeFinishSql,[id,receipt?"accepted":"needs_review",receipt]);
+  if(result.length!==1)throw Error("Native provider result not recorded; manual reconciliation required");
+  if(receipt)accepted++;else needsReview++;
+ }
+ return {claimed,accepted,cancelled,needsReview};
+}
 export async function runAppEmailCron(env,query,send=fetch){
  const mode=env.ENABLE_APP_EMAIL_CRON;
  if(mode!=="audit"&&mode!=="send")return {mode:"disabled"};
  if(env.STAGING_DATABASE_URL||env.SLG_APP_AUTH_RUNTIME==="staging")throw Error("Cron production isolation guard");
  if(mode==="audit"){
   const counts=await query(auditSql,[]);
-  return {mode:"audit",eligible:Number(counts[0]?.eligible||0),sent:0};
+  const start=nativeStart(env);
+  const native=start?await query(nativeAuditSql,[start]):null;
+  return {mode:"audit",eligible:Number(counts[0]?.eligible||0),...(native?{nativeEligible:Number(native[0]?.eligible||0)}:{}),sent:0};
  }
  // Activation requires a separate verified legacy cutover and functioning Neon unsubscribe.
  // Both flags remain absent until those checks are certified. Historical rows are never approved here.
@@ -105,17 +139,13 @@ export async function runAppEmailCron(env,query,send=fetch){
    if(result.length!==1)throw Error("Cancellation not confirmed");
    cancelled++;continue;
   }
-  const content=emailMarkup({name:e.name,app_url:e.app_url},e,e,e.locale==="es"?"es":"en");
-  let receipt=null;
-  try{
-   const response=await send("https://api.resend.com/emails",{method:"POST",redirect:"manual",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json","Idempotency-Key":e.idempotency_key},body:JSON.stringify({from:"Self Love Gym <hello@thelaunchera.com>",to:[e.recipient_email],reply_to:"hello@thelaunchera.com",subject:content.subject,html:content.html,text:content.text,headers:{"List-Unsubscribe":"<"+content.unsubscribe+">"}})});
-   const result=await response.json().catch(()=>null);
-   if(response.ok&&typeof result?.id==="string"&&result.id.trim()&&result.id.length<=200)receipt=result.id;
-  }catch{}
+  const receipt=await deliverAppEmail(env,e,send);
   // Never auto-retry ambiguous provider results, including a crash after acceptance.
   const result=await query(finishSql,[id,receipt?"accepted":"needs_review",receipt]);
   if(result.length!==1)throw Error("Provider result not recorded; manual reconciliation required");
   if(receipt)accepted++;else needsReview++;
  }
- return {mode:"send",claimed,accepted,cancelled,needsReview};
+ const start=nativeStart(env);
+ const native=start?await runNativeQueue(env,query,send,start):null;
+ return {mode:"send",claimed,accepted,cancelled,needsReview,...(native?{native}:{})};
 }
