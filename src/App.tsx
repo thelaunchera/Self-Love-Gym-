@@ -1,3 +1,4 @@
+import LegacyMediaImport from './LegacyMediaImport';
 import { createPortal } from 'react-dom';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -1844,6 +1845,7 @@ function LegacyCoachApp() {
 
               {section === 'Workouts' && (
                 <section className="panel list-panel">
+                  {neonLoginEnabled && isOwner && mode==='account' && account?.userId && <LegacyMediaImport key={account.userId} ownerId={account.userId} language={language} onImported={()=>{setActivityNotice(language==='es'?'Originales importados y verificados. Actualiza los estados de los adjuntos.':'Originals imported and verified. Refresh attachment statuses.')}}/>}
                   <div className="list-toolbar"><div><span className="eyebrow">{language === 'es' ? 'ENTRENAMIENTO EN CASA' : 'AT-HOME TRAINING'}</span><h2>{language === 'es' ? 'Rutinas para tus clientes' : 'Client workouts'}</h2></div><span className="badge green">{workspace.workouts.length} {language === 'es' ? 'rutinas' : 'workouts'}</span></div>
                   <form className="coach-extra-form" onSubmit={async event => { event.preventDefault(); const videoId = workoutVideoLink.trim() ? youtubeVideoId(workoutVideoLink) : null; if(workoutVideoLink.trim() && !videoId){setActivityNotice(language==='es'?'Introduce un enlace válido de YouTube.':'Enter a valid YouTube video link.');return;} const safeLink=videoId?'https://www.youtube.com/watch?v='+videoId:''; const item: WorkoutAssignment = { id: uid(), title: workoutTitle.trim(), details: [workoutDetails.trim(), safeLink ? (language==='es'?'Workout completo: ':'Full workout video: ') + safeLink : ''].filter(Boolean).join('\n\n'), videoLink: safeLink, target: workoutTarget, media: workoutMedia.map(media => ({...media, status: mediaReceipts[media.request_id] ?? media.status})), createdAt: new Date().toISOString() }; if (!item.title || !item.details) return; if (await save({ ...workspace, workouts: [item, ...workspace.workouts] })) { setWorkoutTitle(''); setWorkoutDetails(''); setWorkoutVideoLink(''); setWorkoutMedia([]); setActivityNotice(language === 'es' ? 'Rutina guardada.' : 'Workout saved.'); } }}>
                     <label>{language === 'es' ? 'Nombre de la rutina' : 'Workout name'}<input required maxLength={90} value={workoutTitle} onChange={e => setWorkoutTitle(e.target.value)} placeholder={language === 'es' ? 'Ej. Fuerza en casa · 25 min' : 'e.g. At-home strength · 25 min'} /></label>
