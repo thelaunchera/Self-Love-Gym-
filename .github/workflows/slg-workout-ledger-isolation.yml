@@ -1,0 +1,23 @@
+name: SLG native workout ledger isolation source QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs/migration-history/slg_native_workout_ledger_isolation.pending.sql'
+      - 'qa/qa-workout-ledger-isolation-source.mjs'
+      - '.github/workflows/slg-workout-ledger-isolation.yml'
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node qa/qa-workout-ledger-isolation-source.mjs
+      - run: echo "Source-only guard checks; no production SQL or sends. Runtime database validation remains required." >> "$GITHUB_STEP_SUMMARY"
