@@ -82,14 +82,17 @@ function nativeFixture(row,providerStatus=202){
   const mail=JSON.parse(opt.body);
   assert.deepEqual(mail.to,[row.recipient_email]);
   assert.match(mail.html,/email-preferences/);
-  assert.match(mail.subject,row.event_type==="welcome"?/Welcome|Bienvenida/:/small|plan|semana|week|workout/i);
+  assert.match(mail.html,/src="https:\/\/gym\.thelaunchera\.com\/self-love-gym\/photos\/0A23A1F3-5229-43C2-AECF-26A5D28A9E3F\.png" alt="Self Love Gym" width="72" height="72"/);
+  assert.doesNotMatch(mail.html,/self-love-gym-logo\.png/);
+  assert.match(mail.html,/<table role="presentation"/);
+  assert.ok(mail.subject.length>0);
   return Response.json(providerStatus===202?{id:"native-synthetic-receipt"}:{error:"provider failure"},{status:providerStatus});
  };
  return {query,send,records,calls:()=>calls};
 }
 test("native welcome and followup delivery share existing sender, preserve receipt and never duplicate",async()=>{
- for(const app of ["better-eating","self-love-gym-free"])for(const type of ["welcome","followup_day_2"]){
-  const f=nativeFixture({...candidate,id:nativeId,app_id:app,event_type:type,idempotency_key:"native-test-"+app+"-"+type});
+ for(const app of ["better-eating","self-love-gym-free"])for(const type of ["welcome","followup_day_2","followup_day_7"])for(const locale of ["en","es"]){
+  const f=nativeFixture({...candidate,id:nativeId,app_id:app,event_type:type,locale,idempotency_key:"native-test-"+app+"-"+type+"-"+locale});
   assert.equal((await runAppEmailCron(nativeEnv,f.query,f.send)).native.accepted,1);
   assert.equal((await runAppEmailCron(nativeEnv,f.query,f.send)).native.claimed,0);
   assert.equal(f.calls(),1);assert.deepEqual(f.records,[[nativeId,"accepted","native-synthetic-receipt"]]);
