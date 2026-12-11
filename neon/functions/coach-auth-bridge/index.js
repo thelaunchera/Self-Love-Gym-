@@ -155,7 +155,7 @@ export default {
         if(route==='/coach-data'){
           if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['action','data','expectedLegacyId'].includes(k)))return response(request,400,{ok:false,error:'invalid_body'});
           if(body.expectedLegacyId!==identity.legacy_user_id)return response(request,403,{ok:false,error:'workspace_identity_mismatch'});
-          const [status,result]=await coachDataAction(sql,identity.legacy_user_id,body.action,body.data,{approval:{enabled:production&&env('COACH_EMAIL_APPROVAL_ENABLED')==='true'&&env('COACH_EMAIL_DELIVERY_VERIFIED')==='true'}});
+          const [status,result]=await coachDataAction(sql,identity.legacy_user_id,body.action,body.data,{approval:{enabled:production&&env('COACH_EMAIL_APPROVAL_ENABLED')==='true'&&env('COACH_EMAIL_DELIVERY_VERIFIED')==='true'&&env('COACH_EMAIL_MANUAL_DELIVERY_VERIFIED')==='true'&&env('COACH_EMAIL_APPROVAL_MODE')==='manual'}});
           return response(request,status,status===200?{...result,ownerId:identity.legacy_user_id}:result);
         }
         if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['action','workspace','expectedLegacyId'].includes(k)))return response(request,400,{ok:false,error:'invalid_body'});

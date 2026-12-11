@@ -19,17 +19,18 @@ const stamp=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.tes
 const present=v=>typeof v==="string"&&v.trim().length>0;
 export async function runCoachDelivery(env,query,{request=fetch,now=Date.now}={}){
  const mode=env.ENABLE_COACH_EMAIL_DELIVERY;
- if(!["audit","native-send"].includes(mode))return {mode:"disabled"};
+ if(!["audit","native-send","manual-send"].includes(mode))return {mode:"disabled"};
  const start=env.COACH_EMAIL_DELIVERY_START_AT,cutover=env.COACH_EMAIL_DRAFT_WRITE_START_AT;
  if(env.STAGING_DATABASE_URL||env.SLG_APP_AUTH_RUNTIME!=="production"||!stamp(start)||!stamp(cutover)||Date.parse(start)<Date.parse(cutover)||Date.parse(start)>now()||typeof query!=="function")return {mode:"blocked",reason:"runtime_or_boundary"};
  if(mode==="native-send"&&(env.COACH_EMAIL_DELIVERY_VERIFIED!=="true"||env.COACH_EMAIL_LEGACY_NEW_CLIENT_FROZEN!=="true"||env.COACH_EMAIL_LEGACY_CLAIM_ISOLATED!=="true"||env.COACH_MAILBOX_WRITERS_ISOLATED!=="true"||env.ENABLE_COACH_MAILBOX_REFRESH!=="true"||env.COACH_MAILBOX_LIVE_LOOKUP_VERIFIED!=="true"||!present(env.RESEND_API_KEY)||!present(env.SLG_EMAIL_TOKEN_ENCRYPTION_KEY)||env.SLG_EMAIL_TOKEN_ENCRYPTION_KEY.length<32))return {mode:"blocked",reason:"release_not_verified"};
+ if(mode==="manual-send"&&(env.COACH_EMAIL_MANUAL_DELIVERY_VERIFIED!=="true"||env.COACH_EMAIL_DELIVERY_VERIFIED!=="true"||env.COACH_EMAIL_LEGACY_NEW_CLIENT_FROZEN!=="true"||env.COACH_EMAIL_LEGACY_CLAIM_ISOLATED!=="true"||!present(env.RESEND_API_KEY)))return {mode:"blocked",reason:"manual_release_not_verified"};
  const rows=await query(coachDeliveryAuditSql,[start]);
  const approved=Number(rows[0]?.approved),withMailbox=Number(rows[0]?.with_mailbox);
  if(rows.length!==1||!Number.isSafeInteger(approved)||approved<0||!Number.isSafeInteger(withMailbox)||withMailbox<0||withMailbox>approved)throw Error("Invalid coach delivery audit");
  if(mode==="audit")return {mode,approved,withMailbox,claimed:0,accepted:0,held:0};
  // Do not reserve rows without a confirmed mailbox. Incomplete grants are not
  // evidence of no reply. Avoid claiming any batch that mixes these populations.
- if(approved!==withMailbox)return {mode:"blocked",reason:"mailbox_coverage_incomplete",approved,withMailbox};
+ if(mode==="native-send"&&approved!==withMailbox)return {mode:"blocked",reason:"mailbox_coverage_incomplete",approved,withMailbox};
  const store=createCoachDeliveryStore(query,start);
  const expired=await store.holdExpired();
  if(!approved)return {mode,approved,withMailbox,expired,claimed:0,accepted:0,held:0};
@@ -39,7 +40,11 @@ export async function runCoachDelivery(env,query,{request=fetch,now=Date.now}={}
  if(!claim)return {mode,approved,withMailbox,expired,claimed:0,accepted:0,held:0};
  const row=await store.read(claim);
  let result={state:"needs_review",reason:"claim_no_longer_eligible"};
- if(row){
+ if(row&&mode==="manual-send"){
+  // All native rows must have explicit owner approval; store checks it at
+  // claim and fresh read. No inbox query, token refresh or fabricated evidence.
+  result=await deliverCoachClaim(env,row,{send:request,now,revalidate:store.revalidate});
+ }else if(row){
   let grantVersion=null;
   const resolve=createCoachGrantResolver({env,query,request,now});
   const verifyInbound=createCoachInboundVerifier({query,request,now,resolveGrant:async input=>{

@@ -826,7 +826,7 @@ function LegacyCoachApp() {
   async function approveEmailQueueItem(item: CoachEmailQueueItem) {
     const expectedOwnerId = account?.userId;
     if (!expectedOwnerId || (neonLoginEnabled && item.approval_available !== true)) return;
-    if (!(await confirmEmailAction(language === 'es' ? '¿Confirmas programar este correo para el destinatario indicado?' : 'Confirm scheduling this email for the displayed recipient?'))) return;
+    if (!(await confirmEmailAction(neonLoginEnabled ? (language === 'es' ? '¿Confirmas programar este correo para el destinatario indicado? Revisa si ya respondió: el envío aprobado no consulta tu buzón automáticamente.' : 'Confirm scheduling this email for the displayed recipient? Check whether they have already replied: approved delivery does not automatically check your inbox.') : (language === 'es' ? '¿Confirmas programar este correo para el destinatario indicado?' : 'Confirm scheduling this email for the displayed recipient?')))) return;
     setEmailQueueBusy(item.id);
     try {
       if (mediaOwnerRef.current !== expectedOwnerId) throw Error('Coach session changed. Sign in again.');
