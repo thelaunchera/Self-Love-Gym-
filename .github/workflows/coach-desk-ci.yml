@@ -138,6 +138,74 @@ jobs:
         run: node qa/qa-slg-studio-neon-browser.mjs
       - name: Run iPhone and desktop Coach Desk smoke tests
         run: node qa/calendar-smoke.mjs
+      - name: Certify published Gym routes and exact Coach Desk Safari release (read-only)
+        if: github.event_name == 'pull_request' && github.head_ref == 'audit/slg-external-http-readonly-20261210'
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, ssl, urllib.parse, urllib.request
+          from html.parser import HTMLParser
+          from pathlib import Path
+          host = "gym.thelaunchera.com"
+          origin = "https://" + host
+          context = ssl.create_default_context()
+          class SameHost(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  target = urllib.parse.urlsplit(newurl)
+                  if target.scheme != "https" or target.hostname != host:
+                      raise RuntimeError("Unexpected redirect outside Gym")
+                  return super().redirect_request(req, fp, code, msg, headers, newurl)
+          opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), SameHost())
+          def read(path, headers=None):
+              url = urllib.parse.urljoin(origin, path)
+              target = urllib.parse.urlsplit(url)
+              assert target.scheme == "https" and target.hostname == host
+              req = urllib.request.Request(url, headers={"User-Agent": "SLG-CI-readonly-route-check/2.0", "Cache-Control": "no-cache", **(headers or {})})
+              with opener.open(req, timeout=15) as response:
+                  assert response.status == 200
+                  assert urllib.parse.urlsplit(response.url).hostname == host
+                  content = response.read(8_000_001)
+                  assert 0 < len(content) <= 8_000_000
+                  return response.url, response.headers.get_content_type(), content
+          routes = ["/self-love-gym/", "/workout/", "/eating/", "/apps/self-love-gym/", "/demos/self-love-gym-coach-desk/", "/self-love-gym/studio/", "/email-preferences/"]
+          evidence = {"release": "1c1af28923d7c350a0e854301fb95c2f8fe86674", "routes": [], "assets": []}
+          coach = None
+          for route in routes:
+              url, mime, data = read(route)
+              assert mime == "text/html", (route, mime)
+              evidence["routes"].append({"route": route, "status": 200, "final_url": url, "sha256": hashlib.sha256(data).hexdigest()})
+              print("PASS public route", route, len(data))
+              if route == "/apps/self-love-gym/":
+                  coach = (url, data)
+          class Assets(HTMLParser):
+              refs = []
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  if tag == "script" and attrs.get("src"): self.refs.append(attrs["src"])
+                  if tag == "link" and attrs.get("href"): self.refs.append(attrs["href"])
+          parser = Assets()
+          parser.feed(coach[1].decode("utf-8"))
+          for expected in ["coachDesk-BMi_SLAv.js", "coachDesk-CG5k9F-Q.css"]:
+              candidates = [urllib.parse.urljoin(coach[0], ref) for ref in parser.refs if urllib.parse.urlsplit(ref).path.endswith("/"+expected) or urllib.parse.urlsplit(ref).path == expected]
+              assert len(set(candidates)) == 1, ("published HTML does not reference release asset", expected)
+              url, mime, body = read(candidates[0])
+              if expected.endswith(".js"):
+                  assert mime in ("text/javascript", "application/javascript"), mime
+                  assert b"/studio-auth/coach" in body, "First-party Coach Desk endpoint absent from published JavaScript"
+                  assert b"x-slg-coach-auth" in body.lower(), "Required same-origin request marker absent"
+              else:
+                  assert mime == "text/css", mime
+              evidence["assets"].append({"file": expected, "url": url, "bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()})
+              print("PASS published asset", expected, len(body))
+          for route, header in [("/studio-auth/coach/get-session", "X-SLG-Coach-Auth"), ("/studio-auth/get-session", "X-SLG-Studio-Auth")]:
+              url, mime, body = read(route, {header: "1", "Sec-Fetch-Site": "same-origin"})
+              assert json.loads(body) is None, "Anonymous session must not return an identity"
+              print("PASS anonymous same-origin", route)
+          Path("qa-screenshots").mkdir(exist_ok=True)
+          Path("qa-screenshots/slg-external-http.json").write_text(json.dumps(evidence, indent=2)+"\n", encoding="utf-8")
+          PY
       - name: Upload responsive QA screenshots
         if: always()
         uses: actions/upload-artifact@v4
