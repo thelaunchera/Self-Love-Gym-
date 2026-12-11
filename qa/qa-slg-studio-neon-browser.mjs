@@ -43,7 +43,13 @@ async function run(engine,options,label){
  const cors={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true','Access-Control-Expose-Headers':'set-auth-jwt','Content-Type':'application/json'};
  await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/+esm',r=>r.fulfill({status:200,contentType:'text/javascript',body:'export function createClient(){throw Error("Supabase used in Neon mode")};'}));
  await page.route(authUrl+'/**',async r=>{
-  const u=new URL(r.request().url()),route=u.pathname.replace('/neondb/auth','');
+  unintended.push('Unexpected direct production Neon Auth request');
+  return r.abort();
+ });
+ await page.route(origin+'/studio-auth/**',async r=>{
+  const u=new URL(r.request().url()),route=u.pathname.replace('/studio-auth','');
+  assert.equal(r.request().headers()['x-slg-studio-auth'],'1','Same-origin Auth requires CSRF guard');
+  assert.equal(r.request().method(),route==='/get-session'?'GET':'POST','Auth method must match route');
   if(route==='/get-session'){
    return r.fulfill({status:loggedIn?200:401,headers:{...cors,'set-auth-jwt':'mocked.jwt.token'},body:JSON.stringify(loggedIn?{user:{id:validSession,email:'owner@example.invalid',emailVerified:true},session:{userId:validSession,expiresAt:'2099-01-01T00:00:00.000Z'}}:{error:'No session'})});
   }
