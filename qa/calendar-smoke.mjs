@@ -158,8 +158,20 @@ try {
         assert.equal(await p.locator('.sidebar:visible,.bottom-nav:visible,.topbar-private-label:visible').count(),0);
         assert.equal(await p.getByRole('heading',{name:/Today's overview|Resumen de hoy/i,exact:true}).count(),0,'Denied users must not render private overview');
         assert.equal(otpRequests,1);
-        await p.getByRole('button',{name:/^Change account · Log back in$|^Cambiar cuenta · Volver a entrar$/i}).click();assert.equal(signedIn,false);
+        // Clicking an async React handler does not wait for its network response.
+        // Observe the real logout response, then the returned login UI and cookie jar.
+        const logoutResponse=p.waitForResponse(r=>r.url()===gymOrigin+'/studio-auth/coach/sign-out'&&r.request().method()==='POST');
+        await p.getByRole('button',{name:/^Change account · Log back in$|^Cambiar cuenta · Volver a entrar$/i}).click();
+        const logout=await logoutResponse;
+        assert.equal(logout.status(),200,'Sign out request must succeed');
+        await logout.finished();
+        await visible();
+        assert.equal(signedIn,false,'Upstream session must be revoked');
         assert.equal((await ctx.cookies(gymOrigin+'/studio-auth/coach/get-session')).some(c=>c.name==='__Secure-slg-coach-session'),false,'Sign out clears Coach cookie');
+        const afterLogout=await p.evaluate(async()=>{const r=await fetch('/studio-auth/coach/get-session',{credentials:'include',cache:'no-store',headers:{'X-SLG-Coach-Auth':'1'}});return {status:r.status,body:await r.json()};});
+        assert.deepEqual(afterLogout,{status:200,body:null},'A revoked session must not restore');
+        await p.reload();await visible();
+        assert.equal(otpRequests,1,'Logout must not send another OTP automatically');
         adminAllowed=true;await enter();await ready();assert.equal(otpRequests,2);
         await ctx.close();
         console.log('PASS: Coach Desk Neon browser '+label+' restore, reopen, outage retry, authorization denial and logout OTP count (mocked provider).');
