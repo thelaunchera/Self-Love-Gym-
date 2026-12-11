@@ -35,7 +35,7 @@ const neonStudioAssertions=[
  ["product draft Neon save", /studioNeonCall\("\/studio\/products",\{action:"save_draft"/],
  ["analytics staging short circuit", /if\(STUDIO_NEON_ENABLED\)\{\$\("analytics-updated"\)/],
  ["Stripe staging guard", /if\(STUDIO_NEON_ENABLED\)throw Error\("Stripe mutations unavailable in Neon Studio."\)/],
- ["push staging owner-only test", /if\(STUDIO_NEON_ENABLED\)\{[\s\S]*?studioNeonCall\("\/studio\/push",\{action:"test_push",device_id\}\)/],
+ ["push owner-only explicit test", /if\(STUDIO_NEON_ENABLED\)\{[\s\S]*?request=\{action:"test_push",device_id\}[\s\S]*?studioNeonCall\("\/studio\/push",request\)/],
 ];
 for(const [name,pattern] of neonStudioAssertions)assert.match(html,pattern,name);
 assert.match(html,/const STUDIO_AUTH_TRANSPORT=STUDIO_STAGING\?STUDIO_NEON_AUTH:"\/studio-auth";/,"Production authentication must use same-origin transport, staging must remain isolated");

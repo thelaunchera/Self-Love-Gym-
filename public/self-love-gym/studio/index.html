@@ -990,12 +990,16 @@ async function refresh(){
 
 let studioPushBusy=false;
 async function studioPush(action,status){
- if(!STUDIO_STAGING&&action==="test"){status.textContent=studioLang==="es"?"Push pendiente de certificación en producción.":"Push pending production certification.";return;}
  if(STUDIO_NEON_ENABLED){
   if(studioPushBusy)return;
   studioPushBusy=true;
   try{
    // Sending is possible only after explicit Test Push and a Neon-owned device lookup.
+   let testConfig=null;
+   if(!STUDIO_STAGING&&action==="test"){
+    testConfig=await studioNeonCall("/studio/push",{action:"status"});
+    if(!testConfig.dispatchEnabled||!testConfig.publicKey)throw Error(studioLang==="es"?"Push pendiente de certificación en producción.":"Push pending production certification.");
+   }
    if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window))throw Error("Install the Studio to your iPhone Home Screen to register for push.");
    const key=STUDIO_STAGING?"studio-push-device-v2:neon-staging":"studio-push-device-v2:neon-production",scope=STUDIO_STAGING?"/studio-preview/":"/self-love-gym/studio/";
    if(action==="enable"){
@@ -1024,14 +1028,21 @@ async function studioPush(action,status){
     const result=await studioNeonCall("/studio/push",{action:"subscribe",subscription:sub.toJSON()});
     localStorage.setItem(key,result.device_id);
     if(previousId&&previousId!==result.device_id)try{await studioNeonCall("/studio/push",{action:"unsubscribe",device_id:previousId})}catch{}
-    status.textContent=STUDIO_STAGING?(studioLang==="es"?"Dispositivo registrado. Ya puedes usar Test Push.":"Device registered. You can now use Test Push."):(studioLang==="es"?"Dispositivo registrado en Neon. Envío pendiente de certificación.":"Device registered in Neon. Dispatch pending certification.");
+    status.textContent=result.delivery_enabled?(studioLang==="es"?"Dispositivo registrado. Ya puedes usar Test Push.":"Device registered. You can now use Test Push."):(studioLang==="es"?"Dispositivo registrado en Neon. Envío pendiente de certificación.":"Device registered in Neon. Dispatch pending certification.");
    }else if(action==="test"){
     const device_id=localStorage.getItem(key);
     if(!device_id)throw Error(studioLang==="es"?"Primero pulsa Activar notificaciones en este iPhone.":"Enable notifications on this device first.");
     const registration=await navigator.serviceWorker.getRegistration(scope);
     const sub=registration&&await registration.pushManager.getSubscription();
     if(!sub)throw Error(studioLang==="es"?"La suscripción de este dispositivo ya no existe. Vuelve a activarla.":"Device subscription missing. Enable notifications again.");
-    const result=await studioNeonCall("/studio/push",{action:"test_push",device_id});
+    let request={action:"test_push",device_id};
+    if(!STUDIO_STAGING){
+     const current=sub.options?.applicationServerKey?new Uint8Array(sub.options.applicationServerKey):null;
+     const expected=Uint8Array.from(atob(testConfig.publicKey.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(testConfig.publicKey.length/4)*4,"=")),x=>x.charCodeAt(0));
+     if(!current||current.length!==expected.length||current.some((v,i)=>v!==expected[i]))throw Error(studioLang==="es"?"Vuelve a activar las notificaciones en este dispositivo.":"Enable notifications again on this device.");
+     request={...request,endpoint:sub.endpoint,vapid_public_key:testConfig.publicKey};
+    }
+    const result=await studioNeonCall("/studio/push",request);
     if(!result.provider_accepted)throw Error("Push provider did not accept the message.");
     status.textContent=studioLang==="es"?"Proveedor aceptó la prueba. Comprueba la notificación en tu iPhone; la recepción todavía debe confirmarse.":"Push provider accepted the test. Check your iPhone; device receipt still needs confirmation.";
    }else if(action==="disable"){

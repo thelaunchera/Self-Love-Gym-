@@ -113,8 +113,16 @@ try {
     const signing=await crypto.subtle.generateKey("Ed25519",true,["sign","verify"]);
     const wrongSigning=await crypto.subtle.generateKey("Ed25519",true,["sign","verify"]);
     const publicKey=await crypto.subtle.exportKey("jwk",signing.publicKey);
-    let keyMode="active",identity=true,admin=true,sqlCalls=[];
+    const deviceId="44444444-4444-4444-8444-444444444444",endpoint="https://web.push.apple.com/synthetic-no-send";
+    const vapid=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+    const vapidPublic=Buffer.from(await crypto.subtle.exportKey("raw",vapid.publicKey)).toString("base64url");
+    const vapidPrivate=(await crypto.subtle.exportKey("jwk",vapid.privateKey)).d;
+    const receiver=await crypto.subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]);
+    const receiverPublic=Buffer.from(await crypto.subtle.exportKey("raw",receiver.publicKey)).toString("base64url");
+    const receiverAuth=Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
+    let keyMode="active",identity=true,admin=true,sqlCalls=[],providerCalls=0,claimed=false,receiptStatus=null;
     globalThis.fetch=async(url,options)=>{
+      if(String(url)===endpoint){providerCalls++;assert.equal(options.redirect,"manual");assert.equal(options.method,"POST");assert(options.body instanceof Uint8Array);return new Response(null,{status:201});}
       assert.equal(String(url),"https://"+hostname+"/sql","Production JWT must only read pinned Neon database");
       const {query,params}=JSON.parse(options.body);sqlCalls.push(query);
       if(query.includes("neon_auth.jwks")){
@@ -126,6 +134,9 @@ try {
       if(query.includes("SELECT id FROM neon_auth."))return Response.json({rows:identity&&params[0]===subject?[{id:subject}]:[]});
       if(query.includes("JOIN public.app_admins"))return Response.json({rows:admin&&params[0]===subject?[{ownerId:owner}]:[]});
       if(query.includes("SELECT count(*)::int AS devices FROM public.web_push_devices")){assert.deepEqual(params,[owner]);assert.match(query,/app_id=\x27slg-studio\x27/);return Response.json({rows:[{devices:2}]});}
+      if(query.includes("SELECT id,endpoint,p256dh,auth_key FROM public.web_push_devices")){assert.deepEqual(params,[deviceId,owner]);assert.match(query,/app_id=\x27slg-studio\x27/);return Response.json({rows:[{id:deviceId,endpoint,p256dh:receiverPublic,auth_key:receiverAuth}]});}
+      if(query.includes("INSERT INTO public.web_push_queue")){assert.deepEqual(params.slice(0,2),[deviceId,owner]);if(claimed)return Response.json({rows:[]});claimed=true;return Response.json({rows:[{id:deviceId}]});}
+      if(query.includes("UPDATE public.web_push_queue SET status=$2")){assert.equal(params[0],deviceId);receiptStatus=params[1];return Response.json({rows:[]});}
       throw Error("Unexpected query");
     };
     const encode=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
@@ -178,7 +189,19 @@ try {
       admin=false;assert.equal((await push({action:"status"})).status,403);admin=true;
       assert.equal((await push({action:"status"},good,"https://invalid.example")).status,403);
       assert.equal((await push({action:"status"},good,origin,{...authEnv,ENABLE_STUDIO_CORE_PRODUCTION:"false"})).status,503);
-      console.log("Production push diagnostic: owner-only count, dispatch off, no registration or provider send.");
+      const testEnv={...registrationEnv,ENABLE_STUDIO_PUSH_TEST:"true",WEB_PUSH_VAPID_PUBLIC_KEY:vapidPublic,WEB_PUSH_VAPID_PRIVATE_KEY:vapidPrivate,WEB_PUSH_VAPID_SUBJECT:"mailto:hello@thelaunchera.com"};
+      const ready=await push({action:"status"},good,origin,testEnv);
+      assert.equal(ready.status,200);assert.equal(ready.body.dispatchEnabled,true);
+      const testRequest={action:"test_push",device_id:deviceId,endpoint,vapid_public_key:vapidPublic};
+      assert.equal((await push({...testRequest,endpoint:"https://web.push.apple.com/other"},good,origin,testEnv)).status,409);
+      assert.equal((await push({...testRequest,vapid_public_key:"wrong"},good,origin,testEnv)).status,409);
+      admin=false;assert.equal((await push(testRequest,good,origin,testEnv)).status,403);admin=true;
+      assert.equal(providerCalls,0);
+      const accepted=await push(testRequest,good,origin,testEnv);
+      assert.equal(accepted.status,200);assert.equal(accepted.body.provider_accepted,true);assert.equal(accepted.body.delivery_confirmed,false);assert.equal(receiptStatus,"sent");
+      assert.equal((await push(testRequest,good,origin,testEnv)).status,429);
+      assert.equal(providerCalls,1,"Only one synthetic provider call; repeat suppressed");
+      console.log("Production push explicit test: current subscription, owner isolation, VAPID, rate limit and simulated acceptance verified; no real sends.");
       console.log("Production Studio JWT: exact active public key, Ed25519 signature, issuer/audience/expiry, verified identity, owner denial and database outage verified without external calls.");
     }finally{globalThis.fetch=savedFetch}
   }
