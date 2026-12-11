@@ -89,11 +89,11 @@ Deno.serve(async(req:Request)=>{
         changes.marketing_consent=true;changes.followups_enabled=true;changes.unsubscribed_at=null;
         if(!previous.marketing_consent){changes.consent_at=now;changes.consent_source="account_preferences";changes.consent_version="2026-12-02";}
       } else {
-        changes.marketing_consent=false;changes.followups_enabled=false;changes.unsubscribed_at=now;
+        changes.marketing_consent=false;changes.followups_enabled=false;changes.unsubscribed_at=previous.unsubscribed_at??now;
       }
       await db("slg_app_email_preferences?user_id=eq."+encodeURIComponent(user.id)+"&app_id=eq."+encodeURIComponent(appId),{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify(changes)});
       if(enabled) await ensureFollowups(user,appId,changes.locale);
-      else await db("slg_app_email_events?user_id=eq."+encodeURIComponent(user.id)+"&app_id=eq."+encodeURIComponent(appId)+"&event_type=like.followup_*&status=in.(queued,failed)",{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({status:"cancelled",last_error:"User disabled follow-up emails.",locked_at:null})});
+      else await db("slg_app_email_events?user_id=eq."+encodeURIComponent(user.id)+"&app_id=eq."+encodeURIComponent(appId)+"&event_type=like.followup_*&status=in.(queued,failed)&sent_at=is.null&provider_message_id=is.null",{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({status:"cancelled",last_error:"User disabled follow-up emails.",locked_at:null})});
       return response({ok:true,appId,marketingConsent:enabled,followupsEnabled:enabled},200,origin);
     }
     if(action!=="register") return response({error:"Unsupported action."},422,origin);
