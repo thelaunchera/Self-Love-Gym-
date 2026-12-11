@@ -1,0 +1,49 @@
+name: SLG Coach Desk Neon draft persistence no-send QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/slg-api/coach-email-draft-persistence.mjs'
+      - 'cloudflare/slg-api/coach-email-draft-persistence.test.mjs'
+      - 'qa/qa-coach-email-draft-persistence-sql.mjs'
+      - '.github/workflows/slg-coach-email-draft-persistence.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local-synthetic-qa-only
+          POSTGRES_DB: slg_coach_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGDATABASE: slg_coach_qa
+      PGUSER: postgres
+      PGPASSWORD: local-synthetic-qa-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify review-only draft adapter and exact SQL
+        run: |
+          node --test cloudflare/slg-api/coach-email-draft-plan.test.mjs cloudflare/slg-api/coach-email-draft-persistence.test.mjs
+          node qa/qa-coach-email-draft-persistence-sql.mjs
+          node --test cloudflare/slg-api/app-email-cron.test.mjs cloudflare/slg-api/app-email-unsubscribe.test.mjs
+      - name: Scope
+        run: echo "Disposable local PostgreSQL only. No live credentials, Cron activation, draft approval or email delivery." >> "$GITHUB_STEP_SUMMARY"
