@@ -773,7 +773,9 @@ function LegacyCoachApp() {
     if (!account || mode !== 'account') { setEmailQueue([]); setEmailConnection({ connected: false }); setEmailInbox([]); return; }
     setEmailQueueLoading(true);
     try {
-      const [items, connection, preferences] = await Promise.all([coachEmailQueue.list(), coachEmailMailbox.status(), coachEmailMailbox.preferences()]);
+      // Neon draft review must remain available when a legacy inbox is unavailable.
+      const [items, connection, preferences] = await Promise.all([coachEmailQueue.list(), neonLoginEnabled ? coachEmailMailbox.status().catch(() => ({connected:false})) : coachEmailMailbox.status(), coachEmailMailbox.preferences()]);
+      if (mediaOwnerRef.current !== account.userId) return;
       setEmailQueue(items);
       setEmailConnection(connection);
       setEmailPreferences(preferences);
@@ -822,12 +824,15 @@ function LegacyCoachApp() {
   }
 
   async function approveEmailQueueItem(item: CoachEmailQueueItem) {
+    const expectedOwnerId = account?.userId;
+    if (!expectedOwnerId || (neonLoginEnabled && item.approval_available !== true)) return;
     if (!(await confirmEmailAction(language === 'es' ? '¿Confirmas programar este correo para el destinatario indicado?' : 'Confirm scheduling this email for the displayed recipient?'))) return;
     setEmailQueueBusy(item.id);
     try {
-      await coachEmailQueue.approve(item.id);
+      if (mediaOwnerRef.current !== expectedOwnerId) throw Error('Coach session changed. Sign in again.');
+      await coachEmailQueue.approve({id:item.id,recipient:item.recipient,subject:item.subject,body:item.body,locale:item.locale},expectedOwnerId);
       await loadCoachEmailQueue();
-      setEmailQueueNotice(language === 'es' ? 'Correo aprobado y programado.' : 'Email approved and queued.');
+      setEmailQueueNotice(language === 'es' ? 'Correo aprobado y en cola. Aún no se ha enviado.' : 'Email approved and queued. Not sent yet.');
     } catch (cause) { setEmailQueueNotice(cause instanceof Error ? cause.message : 'Could not approve this email.'); }
     finally { setEmailQueueBusy(null); }
   }
@@ -2157,7 +2162,7 @@ function LegacyCoachApp() {
                           </div>
                           <div className="row-actions membership-actions" style={{ alignSelf: 'flex-start', flexWrap: 'wrap' }}>
                             <button onClick={() => void saveEmailQueueItem(item)} disabled={locked || busy}>{language === 'es' ? 'Guardar' : 'Save draft'}</button>
-                            <button onClick={() => void approveEmailQueueItem(item)} disabled={locked || busy || approved || !emailConnection.connected}>{approved ? (language === 'es' ? 'Aprobado' : 'Approved') : (language === 'es' ? 'Aprobar y enviar' : 'Approve & queue')}</button>
+                            <button onClick={() => void approveEmailQueueItem(item)} disabled={locked || busy || approved || (neonLoginEnabled ? item.approval_available !== true : !emailConnection.connected)} title={neonLoginEnabled && item.approval_available !== true ? (language==='es'?'El envío directo todavía no está habilitado para este borrador.':'Direct delivery is not enabled for this draft yet.') : undefined}>{approved ? (language === 'es' ? 'Aprobado' : 'Approved') : (language === 'es' ? 'Aprobar y programar' : 'Approve & queue')}</button>
                             <button onClick={() => void cancelEmailQueueItem(item)} disabled={locked || busy}>{language === 'es' ? 'Cancelar' : 'Cancel'}</button>
                           </div>
                         </div>;
