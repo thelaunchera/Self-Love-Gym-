@@ -107,3 +107,42 @@ test("disabled cutover preserves legacy read and unmapped read stays Neon-only",
   assert.equal(calls.length,3);
  }
 });
+
+
+test("pre-cutover and unmapped session restore preserves existing opt-out regardless of stale signup consent",async()=>{
+ for(const mapped of [true,false]){
+  for(const options of [{},{pairedCutover:true,nativeStart:"2026-12-11T00:00:00Z"}]){
+   if(mapped&&options.pairedCutover)continue;
+   let inspected=false;
+   const query=async(q,p)=>{
+    if(q.startsWith("SELECT id FROM public.slg_product_settings"))return [{}];
+    if(q.startsWith("SELECT m.legacy_user_id"))return mapped?[{legacy_user_id:legacyId}]:[];
+    if(options.nativeStart&&q.includes("WITH candidate AS MATERIALIZED"))return [];
+    assert.match(q,mapped?/INSERT INTO public.slg_app_email_preferences AS p/:/INSERT INTO public.slg_neon_app_email_preferences AS p/);
+    assert.match(q,/marketing_consent=CASE WHEN \$5='preferences' THEN \$3 ELSE p.marketing_consent END/);
+    assert.match(q,/followups_enabled=CASE WHEN \$5='preferences' THEN \$3 ELSE p.followups_enabled END/);
+    assert.match(q,/unsubscribed_at=CASE WHEN \$5='preferences' THEN CASE WHEN \$3 THEN NULL ELSE COALESCE\(p.unsubscribed_at,now\(\)\) END ELSE p.unsubscribed_at END/);
+    assert.match(q,/updated_at=CASE WHEN \$5='preferences' THEN now\(\) ELSE p.updated_at END/);
+    assert.deepEqual(p,[mapped?legacyId:pairedId,"better-eating",true,"es","register","2026-12-09"]);
+    inspected=true;return [optout];
+   };
+   const result=await handleFreeAppPreferences(pref("register",true),pairedId,query,options);
+   assert.equal(result.status,200);assert.equal(result.body.marketingConsent,false);assert.equal(result.body.unsubscribed,true);assert.equal(inspected,true);
+  }
+ }
+});
+test("fallback explicit preference changes keep first revocation time and record new opt-in evidence",async()=>{
+ for(const consent of [false,true]){
+  const query=async(q,p)=>{
+   if(q.startsWith("SELECT id FROM public.slg_product_settings"))return [{}];
+   if(q.startsWith("SELECT m.legacy_user_id"))return [];
+   if(q.startsWith("UPDATE public.slg_app_email_preferences"))return [];
+   assert.match(q,/CASE WHEN \$5='preferences' AND NOT \$3 THEN now\(\) ELSE NULL END/);
+   assert.match(q,/consent_source=CASE WHEN \$5='preferences' AND \$3 AND \(NOT p.marketing_consent OR NOT p.followups_enabled OR p.unsubscribed_at IS NOT NULL\) THEN 'account_preferences'/);
+   assert.equal(p[4],"preferences");
+   return [{...optout,marketing_consent:consent,followups_enabled:consent,unsubscribed_at:consent?null:optout.unsubscribed_at}];
+  };
+  const result=await handleFreeAppPreferences(pref("preferences",consent),pairedId,query);
+  assert.equal(result.body.marketingConsent,consent);assert.equal(result.body.unsubscribed,!consent);
+ }
+});
