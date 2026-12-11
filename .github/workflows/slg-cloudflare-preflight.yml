@@ -357,15 +357,39 @@ jobs:
             # Never log Set-Cookie, authorization headers or session content.
             grep -iE '^(access-control-allow-origin|access-control-allow-credentials|cache-control|content-type|server):' "$work/headers" || true
           done
-          # A green check must actually certify DNS and route read permissions.
-          if [[ ! -s "$work/dns.json" || ! -s "$work/routes.json" ]] || ! jq -e '.success==true and (.result|type=="array")' "$work/dns.json" >/dev/null || ! jq -e '.success==true and (.result|type=="array")' "$work/routes.json" >/dev/null; then
-            echo "::error::Gym DNS or Workers Routes permission is still unavailable."
-            exit 1
+          # DNS was proxied manually by the domain owner; no DNS write is required.
+          # Verify the effective proxy via a fresh HTTPS response instead of
+          # falsely reporting DNS API permissions that were not granted.
+          jq -e '.success==true and (.result|type=="array")' "$work/routes.json" >/dev/null
+          curl -fsS --max-time 25 -D "$work/gym-headers" -o "$work/gym.html" 'https://gym.thelaunchera.com/self-love-gym/studio/'
+          grep -qi '^cf-ray:' "$work/gym-headers"
+          grep -q 'STUDIO_NEON_ENABLED' "$work/gym.html"
+          echo "Gym existing Studio HTTPS and effective Cloudflare proxy verified."
+          if jq -e '.success==true and (.result|type=="array")' "$work/dns.json" >/dev/null; then
+            jq -e '[.result[]|select(.name=="gym.thelaunchera.com" and .proxied==true)]|length==1' "$work/dns.json" >/dev/null
+          else
+            echo "DNS API unavailable; owner-managed DNS verified through public HTTPS. No DNS changes."
           fi
-          jq -e '[.result[]|select(.name=="gym.thelaunchera.com")]|length==1' "$work/dns.json" >/dev/null
-          jq -c '[.result[]|select(.name=="gym.thelaunchera.com")|{name,type,content,proxied}]' "$work/dns.json"
-          echo "Effective token: Gym DNS and Workers Routes read permissions certified."
-          echo "Read-only DNS and routing discovery complete. No changes made."
+          # Only an exact dedicated path can be attached. Never replace existing
+          # routes, wildcard hosts, or the static GitHub Pages site.
+          pattern="gym.thelaunchera.com/studio-auth/*"
+          existing=$(jq -er --arg p "$pattern" '[.result[]|select(.pattern==$p)]|length' "$work/routes.json")
+          if [[ "$existing" == 0 ]]; then
+            jq -e '[.result[]|select(.pattern|contains("gym.thelaunchera.com") or startswith("*."))]|length==0' "$work/routes.json" >/dev/null
+            jq -n --arg pattern "$pattern" '{pattern:$pattern,script:"slg-api"}' > "$work/route-payload.json"
+            curl -fsS --max-time 25 -H "$auth" -H 'Content-Type: application/json' -X POST --data-binary @"$work/route-payload.json" "$api/zones/$zone/workers/routes" > "$work/created-route.json"
+            jq -e --arg p "$pattern" '.success==true and .result.pattern==$p and .result.script=="slg-api"' "$work/created-route.json" >/dev/null
+          elif [[ "$existing" == 1 ]]; then
+            jq -e --arg p "$pattern" '[.result[]|select(.pattern==$p and .script=="slg-api")]|length==1' "$work/routes.json" >/dev/null
+          else
+            echo "::error::Ambiguous Studio auth route"; exit 1
+          fi
+          curl -fsS --max-time 25 -H "$auth" "$api/zones/$zone/workers/routes" > "$work/verified-routes.json"
+          jq -e --arg p "$pattern" '[.result[]|select(.pattern==$p and .script=="slg-api")]|length==1' "$work/verified-routes.json" >/dev/null
+          echo "Exact Gym Studio auth route attached to existing slg-api; authentication feature remains disabled."
+          curl -fsS --max-time 25 -o "$work/gym-after.html" 'https://gym.thelaunchera.com/self-love-gym/studio/'
+          grep -q 'STUDIO_NEON_ENABLED' "$work/gym-after.html"
+          echo "Original Studio page preserved. No DNS or Worker deployment changes."
       - name: Deploy previously verified Studio candidate only
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-production-neon-owner-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash
