@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {handleAppEmailUnsubscribe,unsubscribeSql} from "./app-email-unsubscribe.mjs";
+import {handleAppEmailUnsubscribe,unsubscribeSql,nativeUnsubscribeSql} from "./app-email-unsubscribe.mjs";
 const env={ENABLE_APP_EMAIL_UNSUBSCRIBE:"true",APP_EMAIL_LEGACY_RETIRED:"true"};
 const token="11111111-1111-4111-8111-111111111111";
 const url="https://slg-api.thelaunchera.workers.dev/apps/email/unsubscribe";
@@ -145,4 +145,22 @@ test("fallback explicit preference changes keep first revocation time and record
   const result=await handleFreeAppPreferences(pref("preferences",consent),pairedId,query);
   assert.equal(result.body.marketingConsent,consent);assert.equal(result.body.unsubscribed,!consent);
  }
+});
+
+test("native bearer revocation is independently available and cannot write historical preferences",async()=>{
+ const e={ENABLE_APP_EMAIL_NATIVE_UNSUBSCRIBE:"true"};
+ const query=async(q,p)=>{
+  assert.equal(q,nativeUnsubscribeSql);assert.deepEqual(p,[token]);
+  assert.match(q,/UPDATE public.slg_neon_app_email_preferences/);
+  assert.match(q,/NOT EXISTS\(SELECT 1 FROM public.slg_app_email_preferences WHERE unsubscribe_token=/);
+  assert.match(q,/EXISTS\(SELECT 1 FROM slg_private.neon_app_email_events/);
+  assert.doesNotMatch(q,/UPDATE public.slg_app_email_preferences|UPDATE public.slg_app_email_events/);
+  return [{revoked:true,cancelled:2}];
+ };
+ assert.equal((await handleAppEmailUnsubscribe(req(),e,query,true)).status,200);
+ assert.equal((await handleAppEmailUnsubscribe(req(),e,never)).status,503);
+ assert.equal((await handleAppEmailUnsubscribe(req(),{},never,true)).status,503);
+ assert.equal((await handleAppEmailUnsubscribe(req(),{...e,STAGING_DATABASE_URL:"mock"},never,true)).status,503);
+ assert.equal((await handleAppEmailUnsubscribe(req({token},"POST","https://invalid.example"),e,never,true)).status,403);
+ assert.equal((await handleAppEmailUnsubscribe(req(),e,async()=>[{revoked:false,cancelled:0}],true)).status,404);
 });
