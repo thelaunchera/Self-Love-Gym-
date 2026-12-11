@@ -1,3 +1,4 @@
+import { sendNeonWorkout } from './neonWorkoutDelivery';
 import { neonCoachAuth } from './neonCoachAuth';
 import { createProductionCoachSession } from './neonCoachSession';
 export const neonLoginEnabled = import.meta.env.VITE_SLG_NEON_LOGIN_ENABLED === 'true';
@@ -410,14 +411,24 @@ export async function sendCoachPaymentConfirmation(paymentId: string, locale: 'e
   return data.id;
 }
 
-export async function sendCoachWorkout(workoutId: string, locale: 'en' | 'es') {
+export async function sendCoachWorkout(workoutId: string, locale: 'en' | 'es', expectedOwnerId?: string, revision?: number) {
+  if(neonLoginEnabled){
+    const user=await neonCoachAuth.getUser();
+    if(!user||user.userId!==expectedOwnerId||revision===undefined)throw Error('Coach session changed or workout not saved.');
+    return sendNeonWorkout(expectedOwnerId,workoutId,revision,locale);
+  }
     legacyOnly();
   const { data, error } = await supabase.functions.invoke('slg-coach-email', { body: { action: 'send-workout', workoutId, locale } });
   if (error || !data?.ok) throw new Error('Workout delivery could not be confirmed.');
-  return { sent: Number(data.sent ?? 0), confirmed: data.status === 'sent', queued: Number(data.queued ?? 0) };
+  return { native:false as const, sent: Number(data.sent ?? 0), confirmed: data.status === 'sent', queued: Number(data.queued ?? 0), remaining:0, review:0, blocked:null };
 }
 
-export async function getCoachWorkoutDeliveryStatus(workoutId: string) {
+export async function getCoachWorkoutDeliveryStatus(workoutId: string, expectedOwnerId?: string) {
+  if(neonLoginEnabled){
+    const user=await neonCoachAuth.getUser();
+    if(!user||user.userId!==expectedOwnerId)throw Error('Coach session changed.');
+    return createNeonCoachDataClient(expectedOwnerId,fetch,'production').getWorkoutDeliveryStatus(workoutId);
+  }
     legacyOnly();
   const { data, error } = await supabase.functions.invoke('slg-coach-email', { body: { action: 'workout-delivery-status', workoutId } });
   if (error || !data?.ok || !['sent','pending','failed','unknown'].includes(data.status)) throw new Error('Could not read delivery status.');
