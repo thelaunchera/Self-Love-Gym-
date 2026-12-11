@@ -1,0 +1,34 @@
+name: SLG Coach Desk same-origin authentication QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/slg-api/studio-first-party-auth*'
+      - 'cloudflare/slg-api/worker.js'
+      - 'src/**'
+      - '.github/workflows/slg-coach-first-party-safari.yml'
+permissions:
+  contents: read
+jobs:
+  auth:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check cloudflare/slg-api/worker.js
+      - run: node --test cloudflare/slg-api/studio-first-party-auth.test.mjs
+      - run: node qa/qa-free-app-auth.mjs
+      - run: node qa/qa-coach-email.mjs
+      - run: node qa/qa-cloudflare-worker-mocked.mjs
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+        env:
+          VITE_SLG_NEON_LOGIN_ENABLED: 'true'
+      - run: |
+          grep -lF 'https://gym.thelaunchera.com/studio-auth/coach' dist/apps/self-love-gym/assets/coachDesk-*.js
+          grep -lF 'Cambiar cuenta' dist/apps/self-love-gym/assets/coachDesk-*.js
