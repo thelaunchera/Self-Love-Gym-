@@ -15,20 +15,23 @@ export function coachResendPayload(row){
 }
 const hold=reason=>({state:"needs_review",reason});
 export async function deliverCoachClaim(env,row,{verifyInbound,revalidate,send=fetch,now=Date.now}={}){
- if(env.ENABLE_COACH_EMAIL_DELIVERY!=="native-send"||env.COACH_EMAIL_DELIVERY_VERIFIED!=="true"||env.COACH_EMAIL_LEGACY_NEW_CLIENT_FROZEN!=="true"||env.STAGING_DATABASE_URL||env.SLG_APP_AUTH_RUNTIME&&env.SLG_APP_AUTH_RUNTIME!=="production")return {state:"blocked"};
- if(typeof env.RESEND_API_KEY!=="string"||!env.RESEND_API_KEY||!validClaim(row)||typeof verifyInbound!=="function"||typeof revalidate!=="function")return hold("delivery_preflight_unavailable");
+ const manual=env.ENABLE_COACH_EMAIL_DELIVERY==="manual-send";
+ if(manual&&(env.COACH_EMAIL_MANUAL_DELIVERY_VERIFIED!=="true"||env.COACH_EMAIL_LEGACY_CLAIM_ISOLATED!=="true"||env.SLG_APP_AUTH_RUNTIME!=="production"))return {state:"blocked"};
+ if(!manual&&env.ENABLE_COACH_EMAIL_DELIVERY!=="native-send"||env.COACH_EMAIL_DELIVERY_VERIFIED!=="true"||env.COACH_EMAIL_LEGACY_NEW_CLIENT_FROZEN!=="true"||env.STAGING_DATABASE_URL||env.SLG_APP_AUTH_RUNTIME&&env.SLG_APP_AUTH_RUNTIME!=="production")return {state:"blocked"};
+ if(typeof env.RESEND_API_KEY!=="string"||!env.RESEND_API_KEY||!validClaim(row)||(!manual&&typeof verifyInbound!=="function")||typeof revalidate!=="function")return hold("delivery_preflight_unavailable");
  const start=time(env.COACH_EMAIL_DELIVERY_START_AT),at=now();
  if(!Number.isFinite(start)||!Number.isFinite(at)||start>at||time(row.client_created_at)<start||time(row.locked_at)>at||at-time(row.locked_at)>120000)return hold("claim_outside_delivery_boundary");
  try{
-  // Only a scoped, complete lookup for this exact coach, client and time window
-  // can attest no inbound reply. Stale or partial data must block delivery.
-  const evidence=await verifyInbound({coachId:row.coach_id,recipient:row.recipient,since:row.client_created_at});
-  const checked=time(evidence?.checkedAt);
-  if(evidence?.complete!==true||evidence?.hasReply!==false||evidence.coachId!==row.coach_id||evidence.recipient!==row.recipient||evidence.since!==row.client_created_at||!Number.isFinite(checked)||checked>now()||now()-checked>60000)return hold("inbound_reply_not_cleared");
-  // The trusted DB adapter must recheck identity, membership, preferences,
-  // recipient, immutable approved content, claim and history after the lookup.
+  // Manual approval is explicit per message, not proof of absence of replies.
+  // Only the independently certified manual mode may omit inbox verification.
+  let checked=null;
+  if(!manual){
+   const evidence=await verifyInbound({coachId:row.coach_id,recipient:row.recipient,since:row.client_created_at});
+   checked=time(evidence?.checkedAt);
+   if(evidence?.complete!==true||evidence?.hasReply!==false||evidence.coachId!==row.coach_id||evidence.recipient!==row.recipient||evidence.since!==row.client_created_at||!Number.isFinite(checked)||checked>now()||now()-checked>60000)return hold("inbound_reply_not_cleared");
+  }
   if(await revalidate(row)!==true)return hold("claim_no_longer_eligible");
-  if(now()-checked>60000||now()-time(row.locked_at)>120000)return hold("claim_expired");
+  if((!manual&&now()-checked>60000)||now()-time(row.locked_at)>120000)return hold("claim_expired");
   const response=await send("https://api.resend.com/emails",{method:"POST",redirect:"manual",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json","Idempotency-Key":"slg-followup-"+row.id},body:JSON.stringify(coachResendPayload(row))});
   const result=await response.json().catch(()=>null);
   if(response.ok&&typeof result?.id==="string"&&result.id.trim()&&result.id.length<=200)return {state:"accepted",providerMessageId:result.id};
