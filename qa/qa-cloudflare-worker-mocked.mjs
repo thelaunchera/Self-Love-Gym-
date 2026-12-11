@@ -121,7 +121,10 @@ try {
     const receiverPublic=Buffer.from(await crypto.subtle.exportKey("raw",receiver.publicKey)).toString("base64url");
     const receiverAuth=Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
     let keyMode="active",identity=true,admin=true,sqlCalls=[],providerCalls=0,claimed=false,receiptStatus=null;
+    let emailAttempt=null,emailCalls=0,emailSaved=0,emailRetryAllowed=true,emailProviderStatus=202;
+    const inquiryId="55555555-5555-4555-8555-555555555555",requestId="66666666-6666-4666-8666-666666666666";
     globalThis.fetch=async(url,options)=>{
+      if(String(url)==="https://api.resend.com/emails"){emailCalls++;assert.equal(options.redirect,"manual");assert.equal(options.headers.Authorization,"Bearer synthetic-production-resend");assert.match(options.headers["Idempotency-Key"],/^slg-studio-[a-f0-9]{64}$/);assert.deepEqual(JSON.parse(options.body).to,["test@example.invalid"]);return Response.json(emailProviderStatus===202?{id:"synthetic-studio-receipt"}:{error:"rejected"},{status:emailProviderStatus});}
       if(String(url)===endpoint){providerCalls++;assert.equal(options.redirect,"manual");assert.equal(options.method,"POST");assert(options.body instanceof Uint8Array);return new Response(null,{status:201});}
       assert.equal(String(url),"https://"+hostname+"/sql","Production JWT must only read pinned Neon database");
       const {query,params}=JSON.parse(options.body);sqlCalls.push(query);
@@ -137,6 +140,10 @@ try {
       if(query.includes("SELECT id,endpoint,p256dh,auth_key FROM public.web_push_devices")){assert.deepEqual(params,[deviceId,owner]);assert.match(query,/app_id=\x27slg-studio\x27/);return Response.json({rows:[{id:deviceId,endpoint,p256dh:receiverPublic,auth_key:receiverAuth}]});}
       if(query.includes("INSERT INTO public.web_push_queue")){assert.deepEqual(params.slice(0,2),[deviceId,owner]);if(claimed)return Response.json({rows:[]});claimed=true;return Response.json({rows:[{id:deviceId}]});}
       if(query.includes("UPDATE public.web_push_queue SET status=$2")){assert.equal(params[0],deviceId);receiptStatus=params[1];return Response.json({rows:[]});}
+      if(query.includes("SELECT id,email,full_name,locale,topic FROM public.slg_inquiries")){assert.deepEqual(params,[inquiryId]);return Response.json({rows:[{id:inquiryId,email:"test@example.invalid",full_name:"Synthetic Owner",locale:"en",topic:"Help"}]});}
+      if(query.includes("INSERT INTO slg_private.studio_email_attempts")){assert.deepEqual(params.slice(0,4),[owner,requestId,inquiryId,"reply"]);if(!emailAttempt)emailAttempt={payload_hash:params[4],provider_id:null};return Response.json({rows:[]});}
+      if(query.includes("SELECT payload_hash,provider_id")){assert.deepEqual(params,[owner,requestId]);return Response.json({rows:[{...emailAttempt,retry_allowed:emailRetryAllowed}]});}
+      if(query.includes("WITH accepted AS (UPDATE slg_private.studio_email_attempts")){assert.equal(params[0],owner);assert.equal(params[1],requestId);assert.equal(params[2],"synthetic-studio-receipt");assert.equal(params[3],emailAttempt.payload_hash);emailAttempt.provider_id=params[2];emailSaved++;return Response.json({rows:[{id:inquiryId}]});}
       throw Error("Unexpected query");
     };
     const encode=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
@@ -202,6 +209,21 @@ try {
       assert.equal((await push(testRequest,good,origin,testEnv)).status,429);
       assert.equal(providerCalls,1,"Only one synthetic provider call; repeat suppressed");
       console.log("Production push explicit test: current subscription, owner isolation, VAPID, rate limit and simulated acceptance verified; no real sends.");
+      const emailEnv={...authEnv,ENABLE_STUDIO_EMAIL_PRODUCTION:"true",RESEND_API_KEY:"synthetic-production-resend"};
+      const emailBody={inquiry_id:inquiryId,request_id:requestId,mode:"reply",subject:"Synthetic",message:"No real email"};
+      const email=(body=emailBody,e=emailEnv,o=origin)=>inspect(new Request("https://worker.example.invalid/studio/email",{method:"POST",headers:{Origin:o,Authorization:"Bearer "+good,"Content-Type":"application/json"},body:JSON.stringify(body)}),e);
+      assert.equal((await email(emailBody,authEnv)).status,503);
+      assert.equal((await email(emailBody,emailEnv,"https://invalid.example")).status,403);
+      admin=false;assert.equal((await email()).status,403);admin=true;
+      assert.equal((await email({...emailBody,message:""})).status,422);
+      assert.equal(emailCalls,0);
+      emailProviderStatus=502;assert.equal((await email()).status,502);assert.equal(emailSaved,0);
+      emailRetryAllowed=false;assert.equal((await email()).body.code,"request_expired");assert.equal(emailCalls,1);
+      emailRetryAllowed=true;emailProviderStatus=202;
+      const acceptedEmail=await email();assert.equal(acceptedEmail.status,200);assert.equal(acceptedEmail.body.delivery_confirmed,false);assert.equal(emailSaved,1);
+      const replay=await email();assert.equal(replay.body.replayed,true);assert.equal(emailCalls,2);assert.equal(emailSaved,1);
+      assert.equal((await email({...emailBody,message:"different"})).body.code,"request_conflict");assert.equal(emailCalls,2);
+      console.log("Production Studio email: verified owner, private recipient lookup, stable retry, expiration, receipt and conflict checks; no real sends.");
       console.log("Production Studio JWT: exact active public key, Ed25519 signature, issuer/audience/expiry, verified identity, owner denial and database outage verified without external calls.");
     }finally{globalThis.fetch=savedFetch}
   }

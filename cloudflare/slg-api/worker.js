@@ -250,7 +250,9 @@ export default {async fetch(req,env){
    if(!subject)return json({error:"Unauthorized"},401);
    const admin=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[subject]);
    if(admin.length!==1)return json({error:"Forbidden"},403);
-   if(production)return json({error:"Studio email staging only"},503);
+   if(production&&(env.ENABLE_STUDIO_CORE_PRODUCTION!=="true"||env.ENABLE_STUDIO_EMAIL_PRODUCTION!=="true"))return json({error:"Studio email production unavailable",code:"email_disabled"},503);
+   const resendKey=production?env.RESEND_API_KEY:env.STUDIO_RESEND_API_KEY;
+   if((!production&&env.ENABLE_STUDIO_EMAIL_SEND!=="true")||!resendKey)return json({error:"Studio email delivery not enabled",code:"email_disabled"},503);
    const raw=await req.text();
    if(raw.length>32000)return json({error:"Request too large"},413);
    let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid request"},400)}
@@ -276,15 +278,34 @@ export default {async fetch(req,env){
   const visit=locale==="es"?"Visita Self Love Gym":"Visit Self Love Gym";
   const html=`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0;padding:24px 12px;background:#faf9f7;font-family:Arial,Helvetica,sans-serif;color:#191919"><tr><td align="center"><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #e9e1e3;border-radius:14px;overflow:hidden"><tr><td align="center" style="padding:20px 24px 14px"><img src="https://gym.thelaunchera.com/self-love-gym/photos/self-love-gym-logo.png?v=20261204" width="180" height="165" alt="Self Love Gym" style="display:block;width:180px;max-width:100%;height:auto;margin:0 auto;border:0"></td></tr><tr><td><img src="https://gym.thelaunchera.com/self-love-gym/photos/${image}" width="600" alt="${imageAlt}" style="display:block;width:100%;max-width:600px;height:auto;border:0"></td></tr><tr><td style="padding:26px 24px 30px"><p style="margin:0 0 12px;color:#9a6178;font-size:11px;font-weight:bold;letter-spacing:2px">SELF LOVE GYM</p><p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:#51494d">${greeting} ${safeName},</p><div style="font-size:15px;line-height:1.75;color:#51494d;overflow-wrap:anywhere">${safeMessage}</div><p style="margin:22px 0 0;color:#51494d;font-size:14px;line-height:1.7">${signoff}<br><strong style="color:#191919">Self Love Gym</strong></p><div style="height:1px;background:#eee4e8;margin:24px 0 15px"></div><p style="margin:0;font-size:11px;line-height:1.6;color:#8b7d84"><a href="https://gym.thelaunchera.com/self-love-gym/" style="color:#8c526b;text-decoration:underline">${visit}</a> · Move at your own pace.</p></td></tr></table></td></tr></table>`;
 
-   // Staging must not use the production Resend binding or send during QA.
-   if(env.ENABLE_STUDIO_EMAIL_SEND!=="true"||!env.STUDIO_RESEND_API_KEY)return json({error:"Studio email delivery not enabled",code:"email_disabled"},503);
-   const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([admin[0].ownerId,inquiryId,mode,to,emailSubject,message,requestId])));
-   const eventKey="slg-studio-"+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
-   const sent=await fetch("https://api.resend.com/emails",{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+env.STUDIO_RESEND_API_KEY,"Content-Type":"application/json","Idempotency-Key":eventKey},body:JSON.stringify({from:"Self Love Gym <hello@thelaunchera.com>",to:[to],reply_to:"hello@thelaunchera.com",subject:emailSubject,html,text:message+"\n\nSelf Love Gym"})});
+   const mail={from:"Self Love Gym <hello@thelaunchera.com>",to:[to],reply_to:"hello@thelaunchera.com",subject:emailSubject,html,text:message+"\n\nSelf Love Gym"};
+   const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(value)))),b=>b.toString(16).padStart(2,"0")).join("");
+   const ownerId=admin[0].ownerId;
+   const fingerprint=await hash([inquiryId,mode,mail]);
+   const eventKey="slg-studio-"+await hash(production?[ownerId,requestId]:[ownerId,inquiryId,mode,to,emailSubject,message,requestId]);
+   if(production){
+    // A stable, private receipt survives browser reloads and provider idempotency expiry.
+    await queryDb("INSERT INTO slg_private.studio_email_attempts(owner_id,request_id,inquiry_id,mode,payload_hash) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5) ON CONFLICT(owner_id,request_id) DO NOTHING",[ownerId,requestId,inquiryId,mode,fingerprint]);
+    const attempts=await queryDb("SELECT payload_hash,provider_id, (created_at>now()-interval '23 hours') AS retry_allowed FROM slg_private.studio_email_attempts WHERE owner_id=$1::uuid AND request_id=$2::uuid",[ownerId,requestId]);
+    if(attempts.length!==1)return json({error:"Email attempt unavailable"},503);
+    const attempt=attempts[0];
+    if(attempt.payload_hash!==fingerprint)return json({error:"Request already used for a different message",code:"request_conflict"},409);
+    if(attempt.provider_id)return json({ok:true,email_id:attempt.provider_id,provider_accepted:true,delivery_confirmed:false,replayed:true});
+    if(attempt.retry_allowed!==true)return json({error:"Unconfirmed request expired; reconcile before retrying",code:"request_expired"},409);
+   }
+   const sent=await fetch("https://api.resend.com/emails",{method:"POST",redirect:"manual",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+resendKey,"Content-Type":"application/json","Idempotency-Key":eventKey},body:JSON.stringify(mail)});
    const receipt=await sent.json().catch(()=>null);
-   if(!sent.ok||typeof receipt?.id!=="string"||!receipt.id.trim())return json({error:"Email acceptance not confirmed"},502);
-   const updated=await queryDb(mode==="follow_up"?"UPDATE public.slg_inquiries SET follow_up_at=now(),status='in_progress',updated_at=now() WHERE id=$1::uuid RETURNING id":"UPDATE public.slg_inquiries SET last_response_at=now(),status='contacted',updated_at=now() WHERE id=$1::uuid RETURNING id",[inquiryId]);
-   if(updated.length!==1)return json({error:"Email accepted; inquiry update not confirmed"},503);
+   if(!sent.ok||typeof receipt?.id!=="string"||!receipt.id.trim()||receipt.id.length>200)return json({error:"Email acceptance not confirmed"},502);
+   if(production){
+    const saved=await queryDb(`WITH accepted AS (UPDATE slg_private.studio_email_attempts SET provider_id=$3,accepted_at=now() WHERE owner_id=$1::uuid AND request_id=$2::uuid AND provider_id IS NULL AND payload_hash=$4 RETURNING inquiry_id,mode), updated AS (UPDATE public.slg_inquiries i SET follow_up_at=CASE WHEN a.mode='follow_up' THEN now() ELSE i.follow_up_at END,last_response_at=CASE WHEN a.mode='reply' THEN now() ELSE i.last_response_at END,status=CASE WHEN a.mode='follow_up' THEN 'in_progress' ELSE 'contacted' END,updated_at=now() FROM accepted a WHERE i.id=a.inquiry_id RETURNING i.id) SELECT id FROM updated`,[ownerId,requestId,receipt.id,fingerprint]);
+    if(saved.length!==1){
+     const existing=await queryDb("SELECT provider_id FROM slg_private.studio_email_attempts WHERE owner_id=$1::uuid AND request_id=$2::uuid AND payload_hash=$3",[ownerId,requestId,fingerprint]);
+     if(existing.length!==1||existing[0].provider_id!==receipt.id)return json({error:"Email accepted; receipt update not confirmed"},503);
+    }
+   }else{
+    const updated=await queryDb(mode==="follow_up"?"UPDATE public.slg_inquiries SET follow_up_at=now(),status='in_progress',updated_at=now() WHERE id=$1::uuid RETURNING id":"UPDATE public.slg_inquiries SET last_response_at=now(),status='contacted',updated_at=now() WHERE id=$1::uuid RETURNING id",[inquiryId]);
+    if(updated.length!==1)return json({error:"Email accepted; inquiry update not confirmed"},503);
+   }
    return json({ok:true,email_id:receipt.id,provider_accepted:true,delivery_confirmed:false});
   }catch{return json({error:"Studio email unavailable"},503)}
  }
