@@ -74,6 +74,8 @@ try {
       const instance=await engine.launch({headless:true});
       try{
         const ctx=await instance.newContext(options);
+        const gymOrigin='https://gym.thelaunchera.com';
+        const coachCookie='__Secure-slg-coach-session=synthetic-browser-session';
         let signedIn=false,otpRequests=0,workspaceUnavailable=false,adminAllowed=true,malformedSession=false;
         const authTrace=[],pageErrors=[];
         const owner='11111111-1111-4111-8111-111111111111',subject='22222222-2222-4222-8222-222222222222';
@@ -81,16 +83,25 @@ try {
         await ctx.route('**/*',async route=>{
           const url=new URL(route.request().url());
           if(url.origin===origin)return route.continue();
-          const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'content-type,authorization','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Expose-Headers':'set-auth-jwt','set-auth-jwt':'fixture.jwt.token'};
+          const headers={'Access-Control-Allow-Origin':gymOrigin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'content-type,authorization,x-slg-coach-auth','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Expose-Headers':'set-auth-jwt','set-auth-jwt':'fixture.jwt.token'};
           const reply=(body,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(body)});
           if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
-          if(url.hostname==='ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech'){
+          if(url.origin===gymOrigin && url.pathname.startsWith('/studio-auth/coach/')){
+            assert.equal(route.request().headers()['x-slg-coach-auth'],'1','Coach requests require same-origin header');
+            const hasSession=(await route.request().allHeaders()).cookie?.split(';').map(v=>v.trim()).includes(coachCookie)===true;
             const action=url.pathname.split('/').pop();authTrace.push('auth:'+action);
-            if(action==='get-session')return malformedSession?reply({unexpected:true}):signedIn?reply({user:{id:subject,email:'coach@example.invalid',name:'Fixture Coach',emailVerified:true},session:{userId:subject,expiresAt:'2099-01-01T00:00:00Z'}}):reply({error:'Unauthorized'},401);
+            if(action==='get-session')return malformedSession?reply({unexpected:true}):signedIn&&hasSession?reply({user:{id:subject,email:'coach@example.invalid',name:'Fixture Coach',emailVerified:true},session:{userId:subject,expiresAt:'2099-01-01T00:00:00Z'}}):reply({error:'Unauthorized'},401);
             if(action==='send-verification-otp'){otpRequests++;return reply({ok:true});}
-            if(action==='email-otp'){assert.equal(route.request().postDataJSON().otp,'123456');signedIn=true;return reply({ok:true});}
-            if(action==='sign-out'){signedIn=false;return reply({ok:true});}
+            if(action==='email-otp'){assert.equal(route.request().postDataJSON().otp,'123456');signedIn=true;return route.fulfill({status:200,contentType:'application/json',headers:{...headers,'Set-Cookie':coachCookie+'; Path=/studio-auth/coach/; Secure; HttpOnly; SameSite=Lax; Max-Age=604800'},body:'{"ok":true}'});}
+            if(action==='sign-out'){assert.equal(hasSession,true);signedIn=false;return route.fulfill({status:200,contentType:'application/json',headers:{...headers,'Set-Cookie':'__Secure-slg-coach-session=; Path=/studio-auth/coach/; Secure; HttpOnly; SameSite=Lax; Max-Age=0'},body:'{"ok":true}'});}
           }
+          // Serve only locally compiled static bytes under a synthetic Gym origin.
+          // No production HTTP request is permitted by this fixture.
+          if(url.origin===gymOrigin && (url.pathname==='/coach-desk.html'||url.pathname.startsWith('/assets/')||url.pathname.startsWith('/self-love-gym/'))){
+            const local=await route.fetch({url:origin+url.pathname+url.search,maxRedirects:0});
+            return route.fulfill({response:local});
+          }
+          if(url.hostname==='ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech')throw Error('Unexpected cross-site production auth');
           if(url.hostname==='br-round-fog-beqd3h4i-coachauthbridge.compute.c-9.us-east-2.aws.neon.tech'){
             assert.equal(route.request().headers().authorization,'Bearer fixture.jwt.token');
             if(!signedIn||!adminAllowed)return reply({ok:false},403);
@@ -102,7 +113,7 @@ try {
           return route.abort();
         });
         let p=await ctx.newPage();p.on('pageerror',e=>pageErrors.push(e.message));
-        const open=()=>p.goto(origin+'/coach-desk.html',{waitUntil:'domcontentloaded'});
+        const open=()=>p.goto(gymOrigin+'/coach-desk.html',{waitUntil:'domcontentloaded'});
         const visible=()=>p.locator('input[type=email]').waitFor({state:'visible'});
         const enter=async()=>{await visible();await p.locator('input[type=email]').fill('coach@example.invalid');await p.getByRole('button',{name:/Send one-time code|Enviar código/i}).click();await p.locator('input[autocomplete=one-time-code]').fill('123456');await p.getByRole('button',{name:/Verify code|Verificar código/i}).click();};
         const ready=async()=>{
@@ -114,6 +125,7 @@ try {
           catch(e){throw Error('Coach Desk authenticated workspace absent; '+JSON.stringify({signedIn,otpRequests,authTrace:authTrace.slice(-35),alerts:await p.locator('[role=alert]').allTextContents(),pageErrors,headings:await p.locator('h1').allTextContents()}),{cause:e});}
         };
         await open();await enter();await ready();assert.equal(otpRequests,1);
+        const cookie=(await ctx.cookies(gymOrigin+'/studio-auth/coach/get-session')).find(c=>c.name==='__Secure-slg-coach-session');assert(cookie?.httpOnly&&cookie.secure&&cookie.sameSite==='Lax'&&cookie.path==='/studio-auth/coach/','Persistent scoped HttpOnly cookie required');
         malformedSession=true;await p.reload();await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).waitFor();assert.equal(otpRequests,1);assert.equal(await p.locator('input[autocomplete=one-time-code]').count(),0);
         malformedSession=false;await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).click();await ready();
         await p.reload();await ready();assert.equal(otpRequests,1);
@@ -125,7 +137,8 @@ try {
         assert.equal(await p.locator('.sidebar:visible,.bottom-nav:visible,.topbar-private-label:visible').count(),0);
         assert.equal(await p.getByRole('heading',{name:/Today's overview|Resumen de hoy/i,exact:true}).count(),0,'Denied users must not render private overview');
         assert.equal(otpRequests,1);
-        await p.getByRole('button',{name:/^Sign out$|^Cerrar sesión$/i}).click();assert.equal(signedIn,false);
+        await p.getByRole('button',{name:/^Change account · Log back in$|^Cambiar cuenta · Volver a entrar$/i}).click();assert.equal(signedIn,false);
+        assert.equal((await ctx.cookies(gymOrigin+'/studio-auth/coach/get-session')).some(c=>c.name==='__Secure-slg-coach-session'),false,'Sign out clears Coach cookie');
         adminAllowed=true;await enter();await ready();assert.equal(otpRequests,2);
         await ctx.close();
         console.log('PASS: Coach Desk Neon browser '+label+' restore, reopen, outage retry, authorization denial and logout OTP count (mocked provider).');
