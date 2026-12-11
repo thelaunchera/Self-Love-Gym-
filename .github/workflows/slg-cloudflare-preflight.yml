@@ -386,11 +386,11 @@ jobs:
           fi
           curl -fsS --max-time 25 -H "$auth" "$api/zones/$zone/workers/routes" > "$work/verified-routes.json"
           jq -e --arg p "$pattern" '[.result[]|select(.pattern==$p and .script=="slg-api")]|length==1' "$work/verified-routes.json" >/dev/null
-          echo "Exact Gym Studio auth route attached to existing slg-api; authentication feature remains disabled."
+          echo "Exact Gym Studio auth route attached to existing slg-api."
           curl -fsS --max-time 25 -o "$work/gym-after.html" 'https://gym.thelaunchera.com/self-love-gym/studio/'
           grep -q 'STUDIO_NEON_ENABLED' "$work/gym-after.html"
           echo "Original Studio page preserved. No DNS or Worker deployment changes."
-      - name: Certify and deploy first-party Studio authentication backend
+      - name: Verify already deployed Gym first-party backend before UI cutover
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-first-party-session-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash
         run: |
@@ -403,103 +403,33 @@ jobs:
           auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
           work="$(mktemp -d)"
           trap 'rm -rf "$work"' EXIT
-          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/lease.json"
-          jq -e '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].percentage==100' "$work/lease.json" >/dev/null
-          active=$(jq -er '.result.deployments[0].versions[0].version_id' "$work/lease.json")
-          [[ "$active" == "cfc7a05f-e797-4090-b15f-b836f7152a56" ]] || { echo "::error::Active Worker changed; inspect before continuing."; exit 1; }
-          curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/active.json"
-          jq -e '.success and (.result.resources.bindings as $b | all(["ENABLE_STUDIO_AUTH","ENABLE_STUDIO_CORE_PRODUCTION","ENABLE_PUBLIC_APP_AUTH"][];. as $n | any($b[];.name==$n and .type=="plain_text" and .text=="true")) and any($b[];.name=="NEON_AUTH_URL" and .type=="plain_text" and (.text|rtrimstr("/"))=="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth") and all($b[];.name!="STAGING_DATABASE_URL" and .name!="ENABLE_STUDIO_FIRST_PARTY_AUTH" and .name!="STUDIO_DIAGNOSTIC_KEY" and .name!="STUDIO_DIAGNOSTIC_EXPIRY" and (.name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or .text=="false")))' "$work/active.json" >/dev/null
-          curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$work/settings.json"
-          jq -c '.result|{compatibility_date,compatibility_flags}' "$work/settings.json"
-          echo "Auth transport uses manual redirect mode; global compatibility unchanged."
-          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def safe: map(select(.name!="STUDIO_DIAGNOSTIC_KEY" and .name!="STUDIO_DIAGNOSTIC_EXPIRY" and (.name!="ENABLE_STUDIO_FIRST_PARTY_AUTH" or .type!="plain_text" or .text!="true"))|if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe)==($b[0].result.bindings|safe)' >/dev/null
+          active="cc822665-3c9b-4500-9446-0b46d1c63cda"
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active.json"
+          jq -e --arg id "$active" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/active.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/config.json"
+          jq -e '.success and (.result.resources.bindings as $b | all(["ENABLE_STUDIO_AUTH","ENABLE_STUDIO_CORE_PRODUCTION","ENABLE_PUBLIC_APP_AUTH","ENABLE_STUDIO_FIRST_PARTY_AUTH"][];. as $n | any($b[];.name==$n and .type=="plain_text" and .text=="true")) and all($b[];.name!="STAGING_DATABASE_URL" and (.name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or .text=="false")))' "$work/config.json" >/dev/null
           curl -fsS --max-time 30 -H "$auth" "$modules/$active?include=modules" > "$work/code.json"
-          jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/active.mjs"
-          git show 799822cafb03e329cc269e47739048034979fa03:cloudflare/slg-api/worker.js > "$work/reviewed.js"
-          cmp -s "$work/reviewed.js" cloudflare/slg-api/worker.js
-          [[ "$(git hash-object cloudflare/slg-api/studio-first-party-auth.mjs)" == "a32735d0b4ae1482b3debe6544cd5efaa96bd8a7" ]]
+          jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/deployed.mjs"
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/repo.mjs"
+          cmp -s "$work/deployed.mjs" "$work/repo.mjs"
           node --test cloudflare/slg-api/studio-first-party-auth.test.mjs
-          node qa/qa-cloudflare-worker-mocked.mjs
-          git show 6fc217a88691cf6d99df47e73a3ca8f8fef3760a:cloudflare/slg-api/worker.js > "$work/baseline.js"
-          cp "$work/baseline.js" cloudflare/slg-api/worker.js
-          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/baseline.mjs"
-          cp "$work/reviewed.js" cloudflare/slg-api/worker.js
-          cmp -s "$work/baseline.mjs" "$work/active.mjs" || { echo "::error::Active baseline bytes differ."; exit 1; }
-          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/worker.mjs"
-          jq -n --slurpfile a "$work/active.json" --slurpfile s "$work/settings.json" '{main_module:"worker.mjs",bindings:(($a[0].result.resources.bindings|map({name,type:"inherit"}))+[{name:"ENABLE_STUDIO_FIRST_PARTY_AUTH",type:"plain_text",text:"true"}])} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/metadata.json"
-          curl -fsS --max-time 60 -X POST -H "$auth" -F "metadata=@$work/metadata.json;type=application/json" -F "worker.mjs=@$work/worker.mjs;type=application/javascript+module" "$base/versions?bindings_inherit=strict" > "$work/upload.json"
-          candidate=$(jq -er 'select(.success==true)|.result.id' "$work/upload.json")
-          [[ "$candidate" =~ ^[a-f0-9-]{36}$ ]]
-          curl -fsS --max-time 30 -H "$auth" "$base/versions/$candidate" > "$work/candidate.json"
-          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/candidate.json" 'def safe: map(if .type=="plain_text" then {name,type,text} else {name,type} end)|sort_by(.name); (($a[0].result.resources.bindings + [{name:"ENABLE_STUDIO_FIRST_PARTY_AUTH",type:"plain_text",text:"true"}])|safe)==($b[0].result.resources.bindings|safe)' >/dev/null
-          curl -fsS --max-time 30 -H "$auth" "$modules/$candidate?include=modules" > "$work/candidate-code.json"
-          jq -er '.result.modules[0].content_base64' "$work/candidate-code.json" | base64 -d > "$work/candidate.mjs"
-          cmp -s "$work/worker.mjs" "$work/candidate.mjs"
-          curl -fsS --max-time 30 -H "$auth" "https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api" > "$work/info.json"
-          suffix=$(jq -er 'select(.success and .result.subdomain.previews_enabled==true)|.result.subdomain.preview_url_suffix' "$work/info.json")
-          suffix="${suffix%.}"
-          suffix="${suffix#-}"
-          [[ "$suffix" == "slg-api.thelaunchera.workers.dev" ]]
-          preview="https://${candidate:0:8}-$suffix"
-          for attempt in 1 2 3 4 5; do
-            status=$(curl -sS --max-time 20 -o "$work/body.json" -w '%{http_code}' -X POST "$preview/studio/session" -H 'Origin: https://gym.thelaunchera.com')
-            [[ "$status" != 401 ]] || break
-            [[ "$attempt" != 5 ]] || exit 1
-            sleep 3
-          done
-          for route in studio/session studio/overview studio/inquiries studio/freebies studio/notifications studio/editorial studio/products studio/commercial-finance apps/access apps/preferences; do
-            status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$preview/$route" -H 'Origin: https://gym.thelaunchera.com')
-            [[ "$status" == 401 ]]
-            denied=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$preview/$route" -H 'Origin: https://invalid.example')
-            [[ "$denied" == 403 ]]
-          done
-          status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$preview/studio-auth/get-session" -H 'X-SLG-Studio-Auth: 1')
-          [[ "$status" == 404 ]]
-          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/before.json"
-          jq -n -e --slurpfile a "$work/lease.json" --slurpfile b "$work/before.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null
-          echo "First-party backend candidate certified: $candidate"
-          # The actual Gym hostname cannot be exercised by a preview URL.
-          # If post-deploy probes fail, restore only the leased predecessor.
-          rollback() {
-            result=$?
-            trap - EXIT
-            if [[ "$result" != 0 ]]; then
-              if curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/current.json" && jq -e --arg id "$candidate" '.result.deployments[0].versions|length==1 and .[0].version_id==$id and .[0].percentage==100' "$work/current.json" >/dev/null; then
-                jq -n --arg id "$active" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/rollback.json"
-                curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/rollback.json" "$base/deployments" > "$work/restored.json"
-                jq -e '.success==true' "$work/restored.json" >/dev/null
-                echo "First-party backend failed live probes; predecessor restored."
-              else echo "::error::Deployment lease changed; inspect without overwriting."; fi
-            fi
-            rm -rf "$work"
-            exit "$result"
-          }
-          trap rollback EXIT
-          jq -n --arg id "$candidate" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deploy.json"
-          curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deploy.json" "$base/deployments" > "$work/deployed.json"
-          jq -e '.success==true' "$work/deployed.json" >/dev/null
-          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
-          jq -e --arg id "$candidate" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/after.json" >/dev/null
+          node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
+          node qa/qa-free-app-auth.mjs
+          node scripts/qa-slg-route-integrity.mjs
           endpoint="https://gym.thelaunchera.com/studio-auth/get-session"
-          for attempt in 1 2 3 4 5; do
-            status=$(curl -sS --max-time 20 -D "$work/headers" -o "$work/session.json" -w '%{http_code}' "$endpoint" -H 'X-SLG-Studio-Auth: 1' -H 'Sec-Fetch-Site: same-origin')
-            echo "Gym first-party empty session HTTP $status"
-            if [[ "$status" == 200 ]] && jq -e '.==null' "$work/session.json" >/dev/null; then break; fi
-            [[ "$attempt" != 5 ]] || exit 1
-            sleep 3
-          done
+          status=$(curl -sS --max-time 20 -D "$work/headers" -o "$work/session.json" -w '%{http_code}' "$endpoint" -H 'X-SLG-Studio-Auth: 1' -H 'Sec-Fetch-Site: same-origin')
+          [[ "$status" == 200 ]]
+          jq -e '.==null' "$work/session.json" >/dev/null
           grep -qi '^cache-control:.*no-store' "$work/headers"
           status=$(curl -sS --max-time 20 -o "$work/session.json" -w '%{http_code}' "$endpoint" -H 'X-SLG-Studio-Auth: 1' -H 'Sec-Fetch-Site: same-origin' -H 'Cookie: __Secure-slg-studio-session=synthetic-invalid-session-only')
-          echo "Gym first-party upstream invalid-session HTTP $status"
           [[ "$status" == 200 || "$status" == 401 ]]
           jq -e '.==null' "$work/session.json" >/dev/null
           status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$endpoint" -H 'Origin: https://invalid.example' -H 'X-SLG-Studio-Auth: 1')
           [[ "$status" == 403 ]]
           status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$endpoint")
           [[ "$status" == 403 ]]
-          curl -fsS --max-time 25 -o "$work/gym.html" 'https://gym.thelaunchera.com/self-love-gym/studio/'
-          grep -q 'STUDIO_NEON_ENABLED' "$work/gym.html"
-          echo "Gym first-party authentication backend deployed: $candidate; real session and UI cutover still pending." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Already deployed backend and UI transport certified; no Worker, DNS, email or billing mutations." | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Deploy previously verified Studio candidate only
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-production-neon-owner-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash

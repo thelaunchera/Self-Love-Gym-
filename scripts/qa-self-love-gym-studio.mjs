@@ -38,6 +38,10 @@ const neonStudioAssertions=[
  ["push staging owner-only test", /if\(STUDIO_NEON_ENABLED\)\{[\s\S]*?studioNeonCall\("\/studio\/push",\{action:"test_push",device_id\}\)/],
 ];
 for(const [name,pattern] of neonStudioAssertions)assert.match(html,pattern,name);
+assert.match(html,/const STUDIO_AUTH_TRANSPORT=STUDIO_STAGING\?STUDIO_NEON_AUTH:"\/studio-auth";/,"Production authentication must use same-origin transport, staging must remain isolated");
+assert.match(html,/if\(!STUDIO_STAGING\)headers\["X-SLG-Studio-Auth"\]="1";/,"First-party CSRF guard");
+assert.match(html,/fetch\(STUDIO_AUTH_TRANSPORT\+path,\{method:body\?"POST":"GET",credentials:STUDIO_STAGING\?"include":"same-origin"/,"Only the isolated staging flow uses cross-origin auth cookies");
+assert.match(html,/await checkJwtLocally\(jwt,data\.user\.id,STUDIO_NEON_AUTH\)/,"JWT issuer must remain Neon, not the transport hostname");
 assert.doesNotMatch(html,/id="neon-preview-products"/,"Temporary Studio panel must not be rendered");
 assert.doesNotMatch(html,/panel\.id="neon-preview-products"/,"Temporary Studio panel must not be generated");
 

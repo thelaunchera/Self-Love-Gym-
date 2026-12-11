@@ -704,6 +704,8 @@ const URL="https://atrkarecooxkzmpkxrdu.supabase.co";
 const STUDIO_STAGING=location.pathname.startsWith("/studio-preview/");
 const STUDIO_NEON_AUTH=STUDIO_STAGING?"https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth":"https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
 const STUDIO_NEON_WORKER=STUDIO_STAGING?"https://slg-api-oauth-staging.thelaunchera.workers.dev":"https://slg-api.thelaunchera.workers.dev";
+// Production uses first-party HttpOnly cookies; the Neon issuer remains pinned separately for JWT checks.
+const STUDIO_AUTH_TRANSPORT=STUDIO_STAGING?STUDIO_NEON_AUTH:"/studio-auth";
 const STUDIO_NEON_ENABLED=true;
 let studioNeonSession=null,studioNeonJwt=null,studioNeonEmail="";
 const KEY="sb_publishable_1gFrwfVfMlw1JkA1DRGb6g_eSLokc7H";
@@ -1081,7 +1083,9 @@ $("push-diagnostic-button").addEventListener("click",()=>runPushDiagnostic($("pu
 for(const [id,action] of [["push-enable","enable"],["push-test","test"],["push-disable","disable"]])$(id).addEventListener("click",()=>studioPush(action,$("push-diagnostic-status")));
 // Reuse the verified Neon Auth staging flow; never store, print or send a JWT elsewhere.
 async function neonAuthRequest(path,body){
- const response=await fetch(STUDIO_NEON_AUTH+path,{method:body?"POST":"GET",credentials:"include",cache:"no-store",redirect:"error",headers:body?{"Content-Type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});
+ const headers=body?{"Content-Type":"application/json"}:{};
+ if(!STUDIO_STAGING)headers["X-SLG-Studio-Auth"]="1";
+ const response=await fetch(STUDIO_AUTH_TRANSPORT+path,{method:body?"POST":"GET",credentials:STUDIO_STAGING?"include":"same-origin",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers,body:body?JSON.stringify(body):undefined});
  const data=await response.json().catch(()=>undefined);
  if(!response.ok){const error=Error(data?.message||data?.error||"Neon Auth HTTP "+response.status);error.sessionMissing=path==="/get-session"&&response.status===401;throw error;}
  return {data,response};
