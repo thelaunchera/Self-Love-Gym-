@@ -21,3 +21,10 @@ test("preserves Spanish and custom templates without enabling delivery",()=>{
  const rows=plan({...fixture,workspace:{clients:[{...c,locale:"es"}],emailTemplates:{new_client:{es:{subject:"Hola {{client_name}}",body:"Con cariño, {{coach_name}}"}}}}});
  assert.equal(rows[0].locale,"es");assert.equal(rows[0].subject,"Hola QA Client");assert.equal(rows[0].body,"Con cariño, QA Coach");assert.equal(rows[0].status,"needs_review");
 });
+
+test("actual Coach Desk statuses and server timestamps match the planner",()=>{
+ for(const status of ["Paused"," PAUSED ","Inactive","Cancelled","Archived"])assert.deepEqual(plan({...fixture,workspace:{clients:[{...c,status}]}}),[]);
+ assert.equal(plan({...fixture,workspace:{clients:[{...c,status:"Active"}]}}).length,1);
+ const legacy={...c,status:"Active"};delete legacy.created_at;
+ assert.deepEqual(plan({...fixture,workspace:{clients:[legacy]}}),[]);
+});
