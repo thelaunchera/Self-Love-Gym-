@@ -28,7 +28,7 @@ export function createCoachInboundVerifier({query,resolveGrant,request=fetch,now
    // Resolver is supplied only by the private backend. It must verify delegated
    // authorization and never return an application-wide token or another owner.
    const grant=await resolveGrant({coachId,email:a.email,provider:a.provider,updatedAt:a.updated_at});
-   if(grant?.delegated!==true||grant.coachId!==coachId||grant.email!==a.email||grant.provider!==a.provider||grant.updatedAt!==a.updated_at||typeof grant.accessToken!=="string"||!grant.accessToken||/[\r\n]/.test(grant.accessToken)||!Number.isFinite(timestamp(grant.expiresAt))||timestamp(grant.expiresAt)<now()+30000)return incomplete();
+   if(grant?.delegated!==true||grant.coachId!==coachId||grant.email!==a.email||grant.provider!==a.provider||(grant.previousUpdatedAt??grant.updatedAt)!==a.updated_at||!Number.isFinite(timestamp(grant.updatedAt))||timestamp(grant.updatedAt)<timestamp(a.updated_at)||typeof grant.accessToken!=="string"||!grant.accessToken||/[\r\n]/.test(grant.accessToken)||!Number.isFinite(timestamp(grant.expiresAt))||timestamp(grant.expiresAt)<now()+30000)return incomplete();
    async function get(url){
     const res=await request(url,{method:"GET",redirect:"error",headers:{Authorization:"Bearer "+grant.accessToken,Accept:"application/json"},signal:AbortSignal.timeout(10000)});
     if(!res.ok)throw Error("mailbox_lookup_unavailable");
@@ -61,7 +61,7 @@ export function createCoachInboundVerifier({query,resolveGrant,request=fetch,now
    }
    const checkedAt=new Date(now()).toISOString();
    const fresh=await query(coachInboundAccountSql,[coachId]);
-   if(fresh.length!==1||!same(a,fresh[0])||now()-timestamp(checkedAt)>60000)return incomplete();
+   if(fresh.length!==1||!same({...a,updated_at:grant.updatedAt},fresh[0])||now()-timestamp(checkedAt)>60000)return incomplete();
    return {complete:true,hasReply,coachId,recipient,since,checkedAt};
   }catch{return incomplete();}
  };
