@@ -1,3 +1,4 @@
+import { handleCoachWorkoutRoute } from "./coach-workout-route.mjs";
 import {runCoachDelivery} from "./coach-delivery-cron.mjs";
 import {runCoachDraftAudit} from "./coach-email-draft-cron.mjs";
 import {nativeStart} from "./native-app-email.mjs";
@@ -224,6 +225,14 @@ export default {async scheduled(controller,env){
    return json(result,result.status==="refreshed"?200:result.status==="not_claimed"?409:result.status==="reauthorize"?409:503);
   }catch{return json({error:"Connection unavailable"},503);}
  }
+ if(path==="/coach/workout/send")return handleCoachWorkoutRoute(req,env,{
+  authenticate:async request=>{
+   const {authBase,production}=appAuthRuntime(env);
+   if(!production||env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER!==new URL(authBase).origin)return null;
+   return validateJwt(request,env,true);
+  },
+  query:(q,p)=>sql(env,q,p)
+ });
  if(path==="/studio/session"){
   if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
