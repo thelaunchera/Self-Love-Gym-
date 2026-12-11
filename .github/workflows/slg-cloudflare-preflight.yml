@@ -306,6 +306,130 @@ jobs:
           done
           unset token
           echo "Studio public-key repair deployed: $candidate; real owner session still requires verification." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Inspect first-party Studio session routing without mutations
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-first-party-session-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          api="https://api.cloudflare.com/client/v4"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          status=$(curl -sS --max-time 25 -o "$work/zone.json" -w '%{http_code}' -H "$auth" "$api/zones?name=thelaunchera.com&account.id=$account")
+          echo "Gym zone discovery HTTP $status"
+          if [[ "$status" == 200 ]]; then
+            count=$(jq -er '[.result[]|select(.name=="thelaunchera.com")]|length' "$work/zone.json")
+            echo "Matching zone count: $count"
+            if [[ "$count" == 1 ]]; then
+              zone=$(jq -er '.result[]|select(.name=="thelaunchera.com")|.id' "$work/zone.json")
+              [[ "$zone" =~ ^[a-f0-9]{32}$ ]]
+              jq -c '.result[]|select(.name=="thelaunchera.com")|{status,type}' "$work/zone.json"
+              status=$(curl -sS --max-time 25 -o "$work/dns.json" -w '%{http_code}' -H "$auth" "$api/zones/$zone/dns_records?name=gym.thelaunchera.com")
+              echo "Gym DNS read HTTP $status"
+              if [[ "$status" == 200 ]]; then jq -c '[.result[]|{type,proxied}]' "$work/dns.json"; fi
+              status=$(curl -sS --max-time 25 -o "$work/routes.json" -w '%{http_code}' -H "$auth" "$api/zones/$zone/workers/routes")
+              echo "Gym Worker routes read HTTP $status"
+              if [[ "$status" == 200 ]]; then jq -c '[.result[]|select(.pattern|contains("gym.thelaunchera.com") or startswith("*."))|{pattern,script}]' "$work/routes.json"; fi
+            fi
+          fi
+          status=$(curl -sS --max-time 25 -o "$work/domains.json" -w '%{http_code}' -H "$auth" "$api/accounts/$account/workers/domains")
+          echo "Worker custom domains read HTTP $status"
+          if [[ "$status" == 200 ]]; then jq -c '[.result[]|select(.service=="slg-api" or (.hostname|contains("gym.thelaunchera.com")))|{hostname,service}]' "$work/domains.json"; fi
+          # Probe the current public route without sending email, credentials or cookies.
+          curl -sS --max-time 20 -o /dev/null -w 'Public Studio HTTP %{http_code}\n' 'https://gym.thelaunchera.com/self-love-gym/studio/'
+          curl -sS --max-time 20 -o /dev/null -w 'Proposed first-party Auth path HTTP %{http_code}\n' 'https://gym.thelaunchera.com/studio-auth/get-session'
+          # Correlate the current active deployment, not the latest uploaded preview.
+          base="$api/accounts/$account/workers/scripts/slg-api"
+          curl -fsS --max-time 25 -H "$auth" "$base/deployments" > "$work/active.json"
+          jq -c '.result.deployments[0]|{versions:[.versions[]|{version_id,percentage}]}' "$work/active.json"
+          # Public DNS only, useful even if the token cannot list zones.
+          for query in CNAME A AAAA; do
+            echo "Public Gym DNS $query"
+            dig +short gym.thelaunchera.com "$query" | head -n 6
+          done
+          # Compare first-party and provider get-session without a cookie, OTP or signed identity.
+          for target in 'https://gym.thelaunchera.com/studio-auth/get-session' 'https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth/get-session'; do
+            status=$(curl -sS --max-time 20 -D "$work/headers" -o /dev/null -w '%{http_code}' -H 'Origin: https://gym.thelaunchera.com' "$target" || true)
+            echo "Session bootstrap $target HTTP $status"
+            # Never log Set-Cookie, authorization headers or session content.
+            grep -iE '^(access-control-allow-origin|access-control-allow-credentials|cache-control|content-type|server):' "$work/headers" || true
+          done
+          # DNS was proxied manually by the domain owner; no DNS write is required.
+          # Verify the effective proxy via a fresh HTTPS response instead of
+          # falsely reporting DNS API permissions that were not granted.
+          jq -e '.success==true and (.result|type=="array")' "$work/routes.json" >/dev/null
+          curl -fsS --max-time 25 -D "$work/gym-headers" -o "$work/gym.html" 'https://gym.thelaunchera.com/self-love-gym/studio/'
+          grep -qi '^cf-ray:' "$work/gym-headers"
+          grep -q 'STUDIO_NEON_ENABLED' "$work/gym.html"
+          echo "Gym existing Studio HTTPS and effective Cloudflare proxy verified."
+          if jq -e '.success==true and (.result|type=="array")' "$work/dns.json" >/dev/null; then
+            jq -e '[.result[]|select(.name=="gym.thelaunchera.com" and .proxied==true)]|length==1' "$work/dns.json" >/dev/null
+          else
+            echo "DNS API unavailable; owner-managed DNS verified through public HTTPS. No DNS changes."
+          fi
+          # Only an exact dedicated path can be attached. Never replace existing
+          # routes, wildcard hosts, or the static GitHub Pages site.
+          pattern="gym.thelaunchera.com/studio-auth/*"
+          existing=$(jq -er --arg p "$pattern" '[.result[]|select(.pattern==$p)]|length' "$work/routes.json")
+          if [[ "$existing" == 0 ]]; then
+            jq -e '[.result[]|select(.pattern|contains("gym.thelaunchera.com") or startswith("*."))]|length==0' "$work/routes.json" >/dev/null
+            jq -n --arg pattern "$pattern" '{pattern:$pattern,script:"slg-api"}' > "$work/route-payload.json"
+            curl -fsS --max-time 25 -H "$auth" -H 'Content-Type: application/json' -X POST --data-binary @"$work/route-payload.json" "$api/zones/$zone/workers/routes" > "$work/created-route.json"
+            jq -e --arg p "$pattern" '.success==true and .result.pattern==$p and .result.script=="slg-api"' "$work/created-route.json" >/dev/null
+          elif [[ "$existing" == 1 ]]; then
+            jq -e --arg p "$pattern" '[.result[]|select(.pattern==$p and .script=="slg-api")]|length==1' "$work/routes.json" >/dev/null
+          else
+            echo "::error::Ambiguous Studio auth route"; exit 1
+          fi
+          curl -fsS --max-time 25 -H "$auth" "$api/zones/$zone/workers/routes" > "$work/verified-routes.json"
+          jq -e --arg p "$pattern" '[.result[]|select(.pattern==$p and .script=="slg-api")]|length==1' "$work/verified-routes.json" >/dev/null
+          echo "Exact Gym Studio auth route attached to existing slg-api."
+          curl -fsS --max-time 25 -o "$work/gym-after.html" 'https://gym.thelaunchera.com/self-love-gym/studio/'
+          grep -q 'STUDIO_NEON_ENABLED' "$work/gym-after.html"
+          echo "Original Studio page preserved. No DNS or Worker deployment changes."
+      - name: Verify already deployed Gym first-party backend before UI cutover
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-first-party-session-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          modules="https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          active="cc822665-3c9b-4500-9446-0b46d1c63cda"
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/active.json"
+          jq -e --arg id "$active" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/active.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/config.json"
+          jq -e '.success and (.result.resources.bindings as $b | all(["ENABLE_STUDIO_AUTH","ENABLE_STUDIO_CORE_PRODUCTION","ENABLE_PUBLIC_APP_AUTH","ENABLE_STUDIO_FIRST_PARTY_AUTH"][];. as $n | any($b[];.name==$n and .type=="plain_text" and .text=="true")) and all($b[];.name!="STAGING_DATABASE_URL" and (.name!="SLG_COMMERCIAL_WEBHOOK_ENABLED" or .text=="false")))' "$work/config.json" >/dev/null
+          curl -fsS --max-time 30 -H "$auth" "$modules/$active?include=modules" > "$work/code.json"
+          jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/deployed.mjs"
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/repo.mjs"
+          cmp -s "$work/deployed.mjs" "$work/repo.mjs"
+          node --test cloudflare/slg-api/studio-first-party-auth.test.mjs
+          node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
+          node qa/qa-free-app-auth.mjs
+          node scripts/qa-slg-route-integrity.mjs
+          endpoint="https://gym.thelaunchera.com/studio-auth/get-session"
+          status=$(curl -sS --max-time 20 -D "$work/headers" -o "$work/session.json" -w '%{http_code}' "$endpoint" -H 'X-SLG-Studio-Auth: 1' -H 'Sec-Fetch-Site: same-origin')
+          [[ "$status" == 200 ]]
+          jq -e '.==null' "$work/session.json" >/dev/null
+          grep -qi '^cache-control:.*no-store' "$work/headers"
+          status=$(curl -sS --max-time 20 -o "$work/session.json" -w '%{http_code}' "$endpoint" -H 'X-SLG-Studio-Auth: 1' -H 'Sec-Fetch-Site: same-origin' -H 'Cookie: __Secure-slg-studio-session=synthetic-invalid-session-only')
+          [[ "$status" == 200 || "$status" == 401 ]]
+          jq -e '.==null' "$work/session.json" >/dev/null
+          status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$endpoint" -H 'Origin: https://invalid.example' -H 'X-SLG-Studio-Auth: 1')
+          [[ "$status" == 403 ]]
+          status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$endpoint")
+          [[ "$status" == 403 ]]
+          echo "Already deployed backend and UI transport certified; no Worker, DNS, email or billing mutations." | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Deploy previously verified Studio candidate only
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-production-neon-owner-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash

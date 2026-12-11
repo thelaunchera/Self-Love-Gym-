@@ -5,12 +5,16 @@ on:
     paths:
       - 'qa/qa-cloudflare-worker-mocked.mjs'
       - 'cloudflare/slg-api/worker.js'
+      - 'cloudflare/slg-api/studio-first-party-auth.mjs'
+      - 'cloudflare/slg-api/studio-first-party-auth.test.mjs'
       - '.github/workflows/slg-worker-mock-qa.yml'
   pull_request:
     branches: [main]
     paths:
       - 'qa/qa-cloudflare-worker-mocked.mjs'
       - 'cloudflare/slg-api/worker.js'
+      - 'cloudflare/slg-api/studio-first-party-auth.mjs'
+      - 'cloudflare/slg-api/studio-first-party-auth.test.mjs'
       - '.github/workflows/slg-worker-mock-qa.yml'
   workflow_dispatch:
 permissions:
@@ -25,7 +29,9 @@ jobs:
         with:
           node-version: 22
       - name: Assert simulated freebie access, consent and outbound idempotency without network
-        run: node qa/qa-cloudflare-worker-mocked.mjs
+        run: |
+          node qa/qa-cloudflare-worker-mocked.mjs
+          node --test cloudflare/slg-api/studio-first-party-auth.test.mjs
       - name: Scope
         run: |
           echo "Mocks intercept every fetch: no live Neon write, no Resend email and no Stripe charge." >> "$GITHUB_STEP_SUMMARY"
