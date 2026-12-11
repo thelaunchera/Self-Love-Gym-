@@ -63,3 +63,18 @@ assert(app.includes('coachEmailQueue.approve({id:item.id,recipient:item.recipien
 assert(app.includes('Not sent yet.'));
 assert(app.includes('neonLoginEnabled ? coachEmailMailbox.status().catch'));
 console.log('Neon approval UI contract, owner binding, fail-closed availability, no legacy fallback and honest queued status passed.');
+
+const workoutTransport=await readFile('src/neonWorkoutDelivery.ts','utf8');
+assert(workoutTransport.includes('https://slg-api.thelaunchera.workers.dev/coach/workout/send'));
+assert(workoutTransport.includes('JSON.stringify({expectedOwnerId,workoutId,revision,locale,confirm:true})'));
+assert(workoutTransport.includes("credentials:'omit'")&&workoutTransport.includes("redirect:'error'"));
+assert(workoutTransport.includes("v.ownerId!==expectedOwnerId")&&workoutTransport.includes("v.sent+v.pending+v.review+v.remaining!==v.total"));
+const workoutSend=client.slice(client.indexOf('export async function sendCoachWorkout'),client.indexOf('export async function getCoachWorkoutDeliveryStatus'));
+assert(workoutSend.includes('user.userId!==expectedOwnerId')&&workoutSend.includes('sendNeonWorkout(expectedOwnerId,workoutId,revision,locale)'));
+assert(workoutSend.indexOf('return sendNeonWorkout')<workoutSend.indexOf('legacyOnly()'));
+assert(app.includes('const reviewedRevision=workspace.revision'));
+assert(app.includes('sendCoachWorkout(item.id, language, owner, reviewedRevision)'));
+assert(app.includes('Continuar envío')&&app.includes('receipt.native')&&app.includes('receipt.remaining>0'));
+assert(neonData.includes("call('workout-delivery-status',{workoutId})"));
+assert(coachData.includes("case 'workout-delivery-status'"));
+console.log('Neon workout UI transport, explicit confirmation, saved revision and partial receipt contract passed.');
