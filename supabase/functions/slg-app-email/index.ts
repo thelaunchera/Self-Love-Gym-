@@ -74,6 +74,12 @@ Deno.serve(async(req:Request)=>{
     const appId=String(body.appId??""),app=await appFor(appId);
     await ensureAccess(user.id,app);
     const action=String(body.action??"register");
+    // Workout and Better Eating have moved to the canonical Neon frontend.
+    // Keep historical unsubscribe and explicit opt-out available; never produce
+    // or requeue old welcome/follow-up events for these two free apps.
+    if(["self-love-gym-free","better-eating"].includes(appId)&&!(action==="preferences"&&body.marketingConsent===false)){
+      return response({error:"Please reopen the current app to manage your account.",code:"free_app_email_migrated",appUrl:appId==="better-eating"?"https://gym.thelaunchera.com/eating/":"https://gym.thelaunchera.com/workout/"},409,origin);
+    }
     if(action==="preferences") {
       const enabled=body.marketingConsent===true,previous=await getPrefs(user.id,appId);
       if(!previous) return response({error:"Create your app account first."},404,origin);
