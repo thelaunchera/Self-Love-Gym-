@@ -34,7 +34,7 @@ export async function approveCoachNewClientDraft(sql,owner,data,{enabled=false}=
   AND (SELECT count(*) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(w.workspace->'clients')='array' THEN w.workspace->'clients' ELSE '[]'::jsonb END) c WHERE 'new_client:'||(c->>'id')=q.event_key)=1
   AND EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(w.workspace->'clients')='array' THEN w.workspace->'clients' ELSE '[]'::jsonb END) c
    WHERE 'new_client:'||(c->>'id')=q.event_key AND lower(btrim(c->>'email'))=q.recipient
-   AND COALESCE(c->>'status','') NOT IN ('paused','cancelled','canceled','inactive','archived'))
+   AND lower(btrim(COALESCE(c->>'status',''))) NOT IN ('paused','cancelled','canceled','inactive','archived'))
  )
  AND NOT EXISTS(SELECT 1 FROM public.coach_email_accounts a WHERE a.coach_id=q.coach_id AND lower(btrim(a.email))=q.recipient)
  AND NOT EXISTS(SELECT 1 FROM public.coach_email_log l WHERE l.coach_id=q.coach_id AND (l.event_key=q.event_key OR (lower(btrim(l.recipient))=q.recipient AND l.sent_at>=q.scheduled_at-interval '24 hours')))
