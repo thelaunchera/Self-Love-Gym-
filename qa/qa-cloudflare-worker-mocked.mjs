@@ -159,6 +159,13 @@ try {
       assert.equal(status.body.registeredDevices,2);
       assert.equal(status.body.ready,false);
       assert.equal(status.body.dispatchEnabled,false);
+      assert.equal(status.body.registrationEnabled,false);
+      const registrationEnv={...authEnv,ENABLE_STUDIO_PUSH_REGISTRATION:"true"};
+      const noKeys=await push({action:"status"},good,origin,registrationEnv);
+      assert.equal(noKeys.body.registrationEnabled,false);
+      assert.equal(noKeys.body.publicKey,null);
+      assert.equal((await push({action:"subscribe"},good,origin,registrationEnv)).body.code,"vapid_invalid");
+      assert.equal((await push({action:"test_push"},good,origin,registrationEnv)).body.code,"push_production_disabled");
       assert.equal(status.body.publicKey,null);
       assert.equal(status.body.reason,"production_diagnostic_only");
       for(const action of ["subscribe","unsubscribe","test_push"]){

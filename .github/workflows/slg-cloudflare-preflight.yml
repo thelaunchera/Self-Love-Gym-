@@ -315,6 +315,38 @@ jobs:
           grep -q 'STUDIO_NEON_ENABLED' "$work/gym.html"
           echo "Push status-only Worker deployed: $candidate. No production push dispatch, binding changes or real sends; owner diagnostic still requires real session." | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Check existing repository VAPID credentials without exposing or rotating them
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-production-push-registration-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
+        env:
+          WEB_PUSH_VAPID_PUBLIC_KEY: ${{ secrets.WEB_PUSH_VAPID_PUBLIC_KEY }}
+          WEB_PUSH_VAPID_PRIVATE_KEY: ${{ secrets.WEB_PUSH_VAPID_PRIVATE_KEY }}
+          WEB_PUSH_VAPID_SUBJECT: ${{ secrets.WEB_PUSH_VAPID_SUBJECT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import {createECDH} from 'node:crypto';
+          const names=['WEB_PUSH_VAPID_PUBLIC_KEY','WEB_PUSH_VAPID_PRIVATE_KEY','WEB_PUSH_VAPID_SUBJECT'];
+          const present=names.filter(n=>Boolean(process.env[n]));
+          if(present.length!==3){
+            console.log('Repository VAPID credential set: '+present.length+'/3 present. No new keys generated. Registration stays disabled.');
+            process.exitCode=1;
+          }else{
+            try{
+              const [p,d,s]=names.map(n=>process.env[n]);
+              if(!/^[A-Za-z0-9_-]+$/.test(p)||!/^[A-Za-z0-9_-]+$/.test(d))throw Error();
+              const pub=Buffer.from(p,'base64url'),priv=Buffer.from(d,'base64url');
+              const ecdh=createECDH('prime256v1');
+              if(pub.length!==65||pub[0]!==4||priv.length!==32)throw Error();
+              ecdh.setPrivateKey(priv);
+              if(!ecdh.getPublicKey().equals(pub))throw Error();
+              const subject=new URL(s);
+              if(!((subject.protocol==='mailto:'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(subject.pathname)&&!subject.search&&!subject.hash)||(subject.protocol==='https:'&&subject.hostname&&!subject.username&&!subject.password)))throw Error();
+              console.log('Existing repository VAPID pair and subject validated without revealing credentials. No binding or dispatch changes.');
+            }catch{console.log('Repository VAPID credentials invalid; registration stays disabled.');process.exitCode=1;}
+          }
+          NODE
+
       - name: Certify and deploy Studio public-key repair
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/studio-neon-public-key-verification-20261210' && github.repository == 'thelaunchera/Self-Love-Gym-'
         shell: bash
