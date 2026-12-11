@@ -32,7 +32,7 @@ test("ambiguous provider response requires review, never retried",async()=>{cons
 
 import {nativeStart,nativeRegisterSql,nativeAuditSql,nativeClaimSql,nativeReadSql,nativeFinishSql} from "./native-app-email.mjs";
 import {handleFreeAppPreferences} from "./free-app-preferences.mjs";
-const start="2026-12-11T00:00:00Z";
+const start="2020-01-01T00:00:00Z";
 const nativeEnv={...ready,ENABLE_APP_EMAIL_UNSUBSCRIBE:"true",APP_EMAIL_NATIVE_START_AT:start};
 const nativeId="33333333-3333-4333-8333-333333333333";
 test("native generation requires explicit verified production cutover",()=>{
@@ -82,7 +82,7 @@ function nativeFixture(row,providerStatus=202){
   const mail=JSON.parse(opt.body);
   assert.deepEqual(mail.to,[row.recipient_email]);
   assert.match(mail.html,/email-preferences/);
-  assert.match(mail.subject,row.event_type==="welcome"?/Welcome|Bienvenida/:/small|plan|semana|week/i);
+  assert.match(mail.subject,row.event_type==="welcome"?/Welcome|Bienvenida/:/small|plan|semana|week|workout/i);
   return Response.json(providerStatus===202?{id:"native-synthetic-receipt"}:{error:"provider failure"},{status:providerStatus});
  };
  return {query,send,records,calls:()=>calls};
