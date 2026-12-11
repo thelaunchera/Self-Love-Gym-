@@ -121,7 +121,7 @@ try {
             const hasSession=opts.headers.get('cookie')===upstreamCookie;
             if(action==='get-session')return malformedSession?Response.json({unexpected:true}):signedIn&&hasSession?Response.json({user:{id:subject,email:'coach@example.invalid',name:'Fixture Coach',emailVerified:true},session:{userId:subject,expiresAt:'2099-01-01T00:00:00Z'}},{headers:{'set-auth-jwt':'fixture.jwt.token'}}):Response.json(null);
             if(action==='send-verification-otp'){otpRequests++;return Response.json({ok:true});}
-            if(action==='email-otp'){assert.equal(JSON.parse(opts.body).otp,'123456');signedIn=true;return Response.json({ok:true},{headers:{'Set-Cookie':upstreamCookie+'; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=604800'}});}
+            if(action==='email-otp'){if(JSON.parse(opts.body).otp!=='123456')return Response.json({code:'INVALID_OTP'},{status:400});signedIn=true;return Response.json({ok:true},{headers:{'Set-Cookie':upstreamCookie+'; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=604800'}});}
             if(action==='sign-out'){assert.equal(hasSession,true);signedIn=false;return Response.json({ok:true},{headers:{'Set-Cookie':'__Secure-neon-auth.session_token=; Path=/; Secure; HttpOnly; Max-Age=0'}});}
             throw Error('Unexpected synthetic upstream route');
           }
@@ -155,20 +155,34 @@ try {
             assert.deepEqual(pageErrors,[],'No browser rendering errors');}
           catch(e){throw Error('Coach Desk authenticated workspace absent; '+JSON.stringify({signedIn,otpRequests,authTrace:authTrace.slice(-35),alerts:await p.locator('[role=alert]').allTextContents(),pageErrors,headings:await p.locator('h1').allTextContents()}),{cause:e});}
         };
-        await open();await enter();await ready();assert.equal(otpRequests,1);
+        await open();await visible();
+        await p.getByRole('button',{name:'Español',exact:true}).click();
+        await p.locator('input[type=email]').fill('coach@example.invalid');
+        await p.getByRole('button',{name:/Enviar código/i}).click();
+        await p.locator('input[autocomplete=one-time-code]').fill('000000');
+        await p.getByRole('button',{name:/Verificar código/i}).click();
+        await p.getByRole('alert').filter({hasText:'El código no es válido o ha caducado'}).waitFor();
+        assert.equal(await p.locator('input[autocomplete=one-time-code]').inputValue(),'');
+        assert.equal(otpRequests,1,'Invalid OTP never sends another automatically');
+        await p.getByRole('button',{name:/Solicitar un código nuevo/i}).click();
+        await p.getByRole('status').filter({hasText:'código más reciente'}).waitFor();
+        assert.equal(otpRequests,2,'Exactly one explicit replacement OTP');
+        await p.locator('input[autocomplete=one-time-code]').fill('123456');
+        await p.getByRole('button',{name:/Verificar código/i}).click();
+        await ready();assert.equal(otpRequests,2);
         console.log('PASS: '+label+' first-party sign-in');
         const cookie=(await ctx.cookies(gymOrigin+'/studio-auth/coach/get-session')).find(c=>c.name==='__Secure-slg-coach-session');assert(cookie?.httpOnly&&cookie.secure&&cookie.sameSite==='Lax'&&cookie.path==='/studio-auth/coach/','Persistent scoped HttpOnly cookie required');
-        malformedSession=true;await p.reload();await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).waitFor();assert.equal(otpRequests,1);assert.equal(await p.locator('input[autocomplete=one-time-code]').count(),0);
+        malformedSession=true;await p.reload();await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).waitFor();assert.equal(otpRequests,2);assert.equal(await p.locator('input[autocomplete=one-time-code]').count(),0);
         malformedSession=false;await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).click();await ready();
-        await p.reload();await ready();assert.equal(otpRequests,1);
-        await p.close();p=await ctx.newPage();p.on('pageerror',e=>pageErrors.push(e.message));await open();await ready();assert.equal(otpRequests,1);
+        await p.reload();await ready();assert.equal(otpRequests,2);
+        await p.close();p=await ctx.newPage();p.on('pageerror',e=>pageErrors.push(e.message));await open();await ready();assert.equal(otpRequests,2);
         workspaceUnavailable=true;await p.reload();await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).waitFor();
         assert.equal(await p.locator('input[autocomplete=one-time-code]').count(),0);
-        workspaceUnavailable=false;await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).click();await ready();assert.equal(otpRequests,1);
+        workspaceUnavailable=false;await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).click();await ready();assert.equal(otpRequests,2);
         adminAllowed=false;await p.reload();await p.getByRole('button',{name:/^Retry$|^Reintentar$/i}).waitFor();
         assert.equal(await p.locator('.sidebar:visible,.bottom-nav:visible,.topbar-private-label:visible').count(),0);
         assert.equal(await p.getByRole('heading',{name:/Today's overview|Resumen de hoy/i,exact:true}).count(),0,'Denied users must not render private overview');
-        assert.equal(otpRequests,1);
+        assert.equal(otpRequests,2);
         // The server records the actual HTTP response status; wait for the
         // application's signed-out state, not Playwright's response.finished()
         // event (which can stall when intercepted requests remain in flight).
@@ -181,9 +195,9 @@ try {
         const afterLogout=await p.evaluate(async()=>{const r=await fetch('/studio-auth/coach/get-session',{credentials:'include',cache:'no-store',headers:{'X-SLG-Coach-Auth':'1'},signal:AbortSignal.timeout(10000)});return {status:r.status,body:await r.json()};});
         assert.deepEqual(afterLogout,{status:200,body:null},'A revoked session must not restore');
         await p.reload();await visible();
-        assert.equal(otpRequests,1,'Logout must not send another OTP automatically');
+        assert.equal(otpRequests,2,'Logout must not send another OTP automatically');
         console.log('PASS: '+label+' logout, cookie removal and no automatic OTP');
-        adminAllowed=true;await enter();await ready();assert.equal(otpRequests,2);
+        adminAllowed=true;await enter();await ready();assert.equal(otpRequests,3);
         await ctx.close();
         console.log('PASS: Coach Desk Neon browser '+label+' restore, reopen, outage retry, authorization denial and logout OTP count (mocked provider).');
       }finally{try{await instance.close();}finally{clearTimeout(watchdog);}}
