@@ -1,3 +1,4 @@
+import {runCoachDraftAudit} from "./coach-email-draft-cron.mjs";
 import {nativeStart} from "./native-app-email.mjs";
 import { runAppEmailCron } from './app-email-cron.mjs';
 import { handleAppEmailUnsubscribe } from './app-email-unsubscribe.mjs';
@@ -108,6 +109,11 @@ export default {async scheduled(controller,env){
  const result=await runAppEmailCron(env,(query,params)=>sql(env,query,params));
  // Only aggregate counts; no customer addresses, unsubscribe tokens or payloads.
  console.log("SLG app email cron",JSON.stringify(result));
+ // Coach draft audit must never prevent delivery of free-app mail or write data.
+ try {
+  const coachAudit=await runCoachDraftAudit(env,(query,params)=>sql(env,query,params));
+  if(coachAudit.mode!=="disabled")console.log("SLG coach draft audit",JSON.stringify(coachAudit));
+ }catch{console.log("SLG coach draft audit",JSON.stringify({mode:"error",code:"audit_query_failed"}));}
 },async fetch(req,env){
  const path=new URL(req.url).pathname;
  if(path==="/apps/email/unsubscribe")return handleAppEmailUnsubscribe(req,env,(q,p)=>sql(env,q,p));

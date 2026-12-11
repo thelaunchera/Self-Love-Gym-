@@ -1,0 +1,34 @@
+name: SLG Coach Desk scheduled audit no-send QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/slg-api/worker.js'
+      - 'cloudflare/slg-api/coach-email-draft-*.mjs'
+      - '.github/workflows/slg-coach-draft-cron-audit.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare/slg-api/worker.js'
+      - 'cloudflare/slg-api/coach-email-draft-*.mjs'
+      - '.github/workflows/slg-coach-draft-cron-audit.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify existing draft planner, persistence and independent audit
+        run: |
+          node --test cloudflare/slg-api/coach-email-draft-plan.test.mjs cloudflare/slg-api/coach-email-draft-persistence.test.mjs cloudflare/slg-api/coach-email-draft-cron.test.mjs
+          node --test cloudflare/slg-api/app-email-cron.test.mjs cloudflare/slg-api/app-email-unsubscribe.test.mjs
+          node qa/qa-cloudflare-worker-mocked.mjs
+      - name: Scope
+        run: echo "No live credentials, database writes, approval, or real sends. Audit remains disabled unless independently configured." >> "$GITHUB_STEP_SUMMARY"
