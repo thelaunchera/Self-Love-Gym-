@@ -1,4 +1,4 @@
-import {createCoachAuth} from "./auth-gateway";
+import {createCoachAuth,MediaAuthUnavailable} from "./auth-gateway";
 import {createNeonRepository} from "./neon-repository";
 import {validateMedia,privateMediaKey} from "./storage";
 import {writeVerifiedObject,matchesObject,type PrivateBucket} from "./r2-binding";
@@ -56,7 +56,7 @@ export async function privateMediaRequest(request:Request,env:Env,deps:Dependenc
  if(body.action==="r2_prepare"){
  if(Object.keys(body).some(k=>!["action","kind","file_name","mime_type","size_bytes","sha256"].includes(k)))return json({error:"Unexpected field"},400);
  let m;try{m=validateMedia(body as never)}catch{return json({error:"Invalid metadata"},400)}
- const row=await repo.reserve(subject,m);
+ let row;try{row=await repo.reserve(subject,m);}catch{console.warn("SLG private media failure",JSON.stringify({stage:"reservation"}));return json({error:"Private media reservation unavailable",code:"reservation"},503);}
  if(row.coachId!==coach||row.sha256!==m.sha256||row.file_name!==m.file_name||row.mime_type!==m.mime_type||row.kind!==m.kind||row.size_bytes!==m.size_bytes)return json({error:"Reservation conflict"},409);
  if(row.status==="completed"&&row.verified)return done(row.id);
  if(row.status!=="pending")return json({error:"Not pending"},409);
@@ -88,7 +88,7 @@ export async function privateMediaRequest(request:Request,env:Env,deps:Dependenc
  return done(row.id);
  }
  return json({error:"Unsupported action"},400);
- }catch{return json({error:"Private media request unavailable"},503)}
+ }catch(e){const code=e instanceof MediaAuthUnavailable?e.stage:"storage_operation";console.warn("SLG private media failure",JSON.stringify({stage:code}));return json({error:"Private media request unavailable",code},503)}
 }
 // Candidate integration only: explicit release gate, no production activation.
 export default {fetch:(request:Request,env:Env)=>privateMediaRequest(request,env)};
