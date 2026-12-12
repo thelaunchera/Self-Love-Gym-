@@ -1,36 +1,23 @@
-/** Server-only JWT verification boundary for SLG Coach Desk.
- * The trusted issuer, audience and JWKS URL MUST be configured server-side.
- * Do not substitute the Better Auth session cookie for a signed access JWT.
- * Deployed worker should import jose and call this before resolving coach IDs.
- */
-import {createRemoteJWKSet,jwtVerify} from "jose";
+import {decodeProtectedHeader, importJWK, jwtVerify} from "jose";
 import {resolveCoachIdentity,type IdentityLookup,type CoachIdentity} from "./identity-resolver";
 export type AuthConfig={issuer:string;audience:string;jwksUrl:string};
+const issuer="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const cache=new Map<string,ReturnType<typeof createRemoteJWKSet>>();
+export class MediaAuthUnavailable extends Error {constructor(readonly stage:"verification_key"|"identity_lookup"){super("Media authorization unavailable");}}
 export function createCoachAuth(config:AuthConfig,lookup:IdentityLookup){
- const base=new URL(config.issuer);
- const jwks=new URL(config.jwksUrl);
- if(base.protocol!=="https:"||jwks.protocol!=="https:"||!config.audience||
-  base.username||base.password||jwks.username||jwks.password||jwks.origin!==base.origin||
-  !jwks.pathname.endsWith("/.well-known/jwks.json"))throw new Error("Invalid Neon Auth verification configuration");
- const cacheKey=jwks.href;
- let keyset=cache.get(cacheKey);
- if(!keyset){keyset=createRemoteJWKSet(jwks,{timeoutDuration:5000,cooldownDuration:30000,cacheMaxAge:300000});cache.set(cacheKey,keyset);}
+ if(config.issuer!==issuer||config.audience!==issuer||config.jwksUrl!==issuer+"/neondb/auth/.well-known/jwks.json")throw Error("Invalid production auth configuration");
  return async function authenticate(request:Request):Promise<CoachIdentity|null>{
-  const auth=request.headers.get("authorization")||"";
-  const match=/^Bearer ([A-Za-z0-9_\-.]+)$/.exec(auth);
+  const match=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(request.headers.get("authorization")||"");
   if(!match||match[1].length>8192)return null;
-  try{
-   const {payload}=await jwtVerify(match[1],keyset!,{
-    issuer:config.issuer,audience:config.audience,clockTolerance:5,
-    algorithms:["EdDSA"],requiredClaims:["iss","aud","sub","iat","exp"],maxTokenAge:"16m"
-   });
-   if(typeof payload.sub!=="string"||!uuid.test(payload.sub)||typeof payload.exp!=="number"||
-    typeof payload.iat!=="number"||payload.iat>Date.now()/1000+5)return null;
-   return await resolveCoachIdentity(
-    {sub:payload.sub,issuer:payload.iss!,audience:payload.aud!},
-    lookup,config.issuer,config.audience);
-  }catch{return null;}
+  let header;try{header=decodeProtectedHeader(match[1]);}catch{return null;}
+  if(header.alg!=="EdDSA"||typeof header.kid!=="string"||!uuid.test(header.kid)||header.crit!==undefined)return null;
+  // Match existing production Gym verifier: resolve only current public key from pinned Neon.
+  let rows;try{rows=(await lookup.query("select public_key from slg_media_api.verification_key($1::uuid)",[header.kid])).rows as unknown as {public_key:{kty:string;crv:string;x:string}}[];}catch{throw new MediaAuthUnavailable("verification_key");}
+  if(rows.length!==1)return null;
+  const key=rows[0].public_key;
+  if(!key||key.kty!=="OKP"||key.crv!=="Ed25519"||!/^[A-Za-z0-9_-]{43}$/.test(key.x))throw new MediaAuthUnavailable("verification_key");
+  let payload;try{({payload}=await jwtVerify(match[1],await importJWK({kty:"OKP",crv:"Ed25519",x:key.x},"EdDSA"),{issuer,audience:issuer,algorithms:["EdDSA"],requiredClaims:["iss","aud","sub","exp"]}));}catch{return null;}
+  if(typeof payload.sub!=="string"||!uuid.test(payload.sub))return null;
+  try{return await resolveCoachIdentity({sub:payload.sub,issuer:payload.iss!,audience:payload.aud!},lookup,issuer,issuer);}catch{throw new MediaAuthUnavailable("identity_lookup");}
  };
 }

@@ -470,7 +470,7 @@ async function coachR2Request(path: string, method: 'POST' | 'PUT', body: BodyIn
     method, body, headers: { Authorization: 'Bearer ' + token, 'Content-Type': type },
     credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
   });
-  if (!response.ok) throw new Error('Private storage request failed (' + response.status + ').');
+  if (!response.ok) { let code='';try{const data=await response.json();if(['verification_key','identity_lookup','reservation','storage_operation'].includes(data?.code))code=data.code;}catch{} throw new Error('Private storage request failed (' + response.status + ') '+code); }
   return binary ? response.blob() : response.json();
 }
 async function uploadCoachMediaR2(file: File, kind: 'photo' | 'video' | 'document', onProgress?: (percent:number)=>void): Promise<CoachMediaReceipt> {
