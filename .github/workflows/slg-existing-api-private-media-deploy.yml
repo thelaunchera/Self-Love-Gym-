@@ -1,5 +1,6 @@
 name: SLG existing API private media deployment
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
@@ -12,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
+    if: github.repository == 'thelaunchera/Self-Love-Gym-' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -63,6 +65,19 @@ jobs:
           (cd "$work/baseline" && npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/baseline.mjs")
           cmp -s "$work/baseline.mjs" "$work/active.mjs" || { echo "::error::Active Worker bytes differ from certified baseline; no deployment."; exit 1; }
           echo "Active code matches certified baseline; native-only delivery and schedule confirmed."
+          # Confirm the exact first-party route against the already-certified active Worker.
+          # Route provisioning is intentionally separate from Worker deployment: the
+          # existing account-scoped Worker token need not have zone-wide route permissions.
+          download_probe() {
+            local status
+            status=$(curl -sS --max-time 20 -o "$work/download-probe.txt" -w '%{http_code}' "https://gym.thelaunchera.com/coach/workout/download/invalid") || return 1
+            [[ "$status" == 404 ]] && grep -Fxq 'This private download is unavailable or expired.' "$work/download-probe.txt"
+          }
+          if ! download_probe; then
+            echo "::error::First-party download route is not certified. Configure only gym.thelaunchera.com/coach/workout/download/* to slg-api in Cloudflare, then retry this workflow. No Worker deployment attempted."
+            exit 1
+          fi
+          echo "Existing first-party download route verified before uploading any candidate."
           node qa/qa-cloudflare-worker-mocked.mjs
           node --test cloudflare/slg-api/studio-first-party-auth.test.mjs cloudflare/slg-api/app-email-cron.test.mjs cloudflare/slg-api/app-email-unsubscribe.test.mjs
           node --test cloudflare/slg-api/coach-email-draft-plan.test.mjs cloudflare/slg-api/coach-email-draft-persistence.test.mjs cloudflare/slg-api/coach-email-draft-cron.test.mjs
@@ -209,22 +224,7 @@ jobs:
           jq -e --arg id "$candidate" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/final.json" >/dev/null || { echo "::error::Active candidate changed during probes."; exit 1; }
           curl -fsS --max-time 30 -H "$auth" "$base/schedules" > "$work/schedules-after.json"
           jq -n -e --slurpfile a "$work/schedules.json" --slurpfile b "$work/schedules-after.json" '$a[0].result==$b[0].result' >/dev/null || { echo "::error::Cron schedule changed."; exit 1; }
-          # Add only the exact first-party download route. Preserve DNS and existing routes.
-          api="https://api.cloudflare.com/client/v4"
-          curl -fsS --max-time 25 -H "$auth" "$api/zones?name=thelaunchera.com&account.id=$account" > "$work/zone.json"
-          zone=$(jq -er 'select(.success==true)|.result|map(select(.name=="thelaunchera.com" and .status=="active"))|select(length==1)|.[0].id' "$work/zone.json")
-          curl -fsS --max-time 25 -H "$auth" "$api/zones/$zone/workers/routes" > "$work/routes.json"
-          pattern="gym.thelaunchera.com/coach/workout/download/*"
-          count=$(jq -er --arg p "$pattern" '[.result[]|select(.pattern==$p)]|length' "$work/routes.json")
-          if [[ "$count" == 0 ]]; then
-            jq -n --arg p "$pattern" '{pattern:$p,script:"slg-api"}' > "$work/route-payload.json"
-            curl -fsS --max-time 25 -H "$auth" -H 'Content-Type: application/json' -X POST --data-binary @"$work/route-payload.json" "$api/zones/$zone/workers/routes" > "$work/route-created.json"
-            jq -e '.success==true' "$work/route-created.json" >/dev/null
-          else
-            jq -e --arg p "$pattern" '[.result[]|select(.pattern==$p and .script=="slg-api")]|length==1' "$work/routes.json" >/dev/null
-          fi
-          status=$(curl -sS --max-time 20 -o "$work/download-probe.txt" -w '%{http_code}' "https://gym.thelaunchera.com/coach/workout/download/invalid")
-          [[ "$status" == 404 ]] && grep -Fq 'This private download is unavailable or expired.' "$work/download-probe.txt"
+          download_probe || { echo "::error::First-party download route changed after deployment; rollback."; exit 1; }
           echo "First-party download route verified; no customer token accessed."
           echo "Production endpoint and unchanged Cron verified."
           echo "Production Worker deployed: $candidate. Private workout download links enabled. Explicit workout send, existing private R2 binding, all prior bindings, free-app delivery and Cron preserved. No media transfer or test email." | tee -a "$GITHUB_STEP_SUMMARY"
