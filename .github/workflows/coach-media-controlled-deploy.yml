@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/coach-media-controlled-deploy.yml'
+      - 'workers/slg-coach-media/**'
   workflow_dispatch:
     inputs:
       deploy:
@@ -70,7 +71,7 @@ jobs:
           if [[ "$worker_status" == 200 ]] && jq -e '.success == true' "$RUNNER_TEMP/cf-worker-probe.json" >/dev/null; then
             echo "Existing slg-coach-media Worker found; controlled update is possible."
           elif [[ "$worker_status" == 404 ]]; then
-            echo "slg-coach-media Worker is not deployed yet; first deployment will create it."
+            echo '::error::Existing Worker missing; refusing to create a replacement'; exit 1
           else
             jq -r '.errors[]? | "Cloudflare error code: \\(.code)"' "$RUNNER_TEMP/cf-worker-probe.json"
             echo "::error::Cannot verify Worker deployment state (HTTP $worker_status)"
@@ -88,5 +89,24 @@ jobs:
           [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]] || { echo "::error::Invalid Cloudflare account ID"; exit 1; }
           echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
           grep -Fx 'SLG_MEDIA_ENABLED = "false"' wrangler.toml
+          umask 077
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/slg-coach-media"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          before="$(mktemp)"
+          after="$(mktemp)"
+          trap 'rm -f "$before" "$after"' EXIT
+          curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$before"
+          jq -e '.success and (.result.bindings as $b | all(["NEON_DATABASE_URL","NEON_AUTH_ISSUER","NEON_AUTH_AUDIENCE","NEON_AUTH_JWKS_URL"][]; . as $n| any($b[];.name==$n)) and any($b[];.name=="COACH_MEDIA" and .type=="r2_bucket" and .bucket_name=="slg-coach-media") and any($b[];.name=="SLG_MEDIA_ENABLED" and .text=="false"))' "$before" >/dev/null
           npx wrangler deploy --keep-vars --var SLG_MEDIA_ENABLED:false
+          curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$after"
+          jq -e --slurpfile before "$before" '.success and ((.result.bindings|map({name,type})|sort_by(.name))==($before[0].result.bindings|map({name,type})|sort_by(.name))) and any(.result.bindings[];.name=="SLG_MEDIA_ENABLED" and .text=="false") and any(.result.bindings[];.name=="COACH_MEDIA" and .bucket_name=="slg-coach-media")' "$after" >/dev/null
+          origin='https://gym.thelaunchera.com'
+          url='https://slg-coach-media.thelaunchera.workers.dev/api/private-media'
+          status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H "Origin: $origin" "$url/auth-check")
+          test "$status" = 401
+          status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H "Origin: $origin" "$url")
+          test "$status" = 503
+          status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://invalid.example' "$url/auth-check")
+          test "$status" = 403
+          echo 'PASS: existing media Worker updated, required bindings retained, unauthorized and foreign-origin requests denied, uploads remain disabled.'
           npx wrangler deployments list --name slg-coach-media
