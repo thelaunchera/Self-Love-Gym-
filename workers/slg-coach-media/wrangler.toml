@@ -2,7 +2,7 @@ name = "slg-coach-media"
 main = "index.ts"
 compatibility_date = "2026-12-07"
 [vars]
-SLG_MEDIA_ENABLED = "false"
+SLG_MEDIA_ENABLED = "true"
 [[r2_buckets]]
 binding = "COACH_MEDIA"
 bucket_name = "slg-coach-media"

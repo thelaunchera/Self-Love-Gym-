@@ -524,18 +524,19 @@ function LegacyCoachApp() {
     return language === 'es' ? 'Esperando almacenamiento privado…' : 'Waiting for private storage…';
   }
   const [mediaBusy, setMediaBusy] = useState(false);
+  const [mediaProgress,setMediaProgress]=useState(0);
   const mediaLock = useRef(false);
   async function addWorkoutMedia(file: File, kind: 'photo' | 'video') {
     if (mode !== 'account' || mediaLock.current) return;
-    mediaLock.current = true; setMediaBusy(true);
+    mediaLock.current = true; setMediaBusy(true);setMediaProgress(0);setActivityNotice('');
     try {
       const owner = mediaOwner;
-      const receipt = await uploadCoachWorkoutMedia(file, kind);
+      const receipt = await uploadCoachWorkoutMedia(file, kind, percent=>{if(mediaOwnerRef.current===owner)setMediaProgress(percent);});
       if (mediaOwnerRef.current !== owner) return;
       setMediaReceipts(previous => ({ ...previous, [receipt.request_id]: previous[receipt.request_id] === 'completed' ? 'completed' : receipt.status }));
       setWorkoutMedia(items => items.some(item => item.request_id === receipt.request_id) ? items : [...items, {request_id: receipt.request_id, name: file.name, kind, status: receipt.status}]);
       setActivityNotice(receipt.status === 'completed' ? (language === 'es' ? 'Archivo guardado en almacenamiento privado.' : 'File saved in private storage.') : (language === 'es' ? 'Archivo recibido. Esperando confirmación del almacenamiento privado.' : 'File received. Waiting for private storage confirmation.'));
-    } catch (error) { setActivityNotice((language === 'es' ? 'No se pudo subir: ' : 'Upload failed: ') + (error instanceof Error ? error.message : 'Storage unavailable')); }
+    } catch (error) { const message=error instanceof Error?error.message:'';const es=language==='es';setActivityNotice(/Maximum file size/.test(message)?(es?'El archivo supera el tamaño permitido.':'The file exceeds the size limit.'):/2 minutes/.test(message)?(es?'El video debe durar dos minutos o menos.':'The video must be two minutes or shorter.'):/format|duration/.test(message)?(es?'No se pudo leer el archivo. Comprueba su formato.':'Could not read the file. Check its format.'):(es?'No se pudo guardar el archivo. Inténtalo de nuevo.':'Could not save the file. Please try again.')); }
     finally { mediaLock.current = false; setMediaBusy(false); }
   }
   const [callTitle, setCallTitle] = useState('');
@@ -1853,11 +1854,11 @@ function LegacyCoachApp() {
                     <label>{language === 'es' ? 'Asignar a' : 'Assign to'}<select value={workoutTarget} onChange={e => setWorkoutTarget(e.target.value)}><option value="group">{language === 'es' ? 'Todos los clientes activos' : 'All active clients'}</option>{workspace.clients.filter(c => c.status === 'Active').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
                     <div className="coach-extra-form">
                       <label>{language === 'es' ? 'Añadir foto' : 'Add photo'}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={mode !== 'account' || mediaBusy} onChange={e => { const file=e.target.files?.[0]; e.target.value=''; if(file) void addWorkoutMedia(file,'photo'); }}/></label>
-                      <label>{language === 'es' ? 'Video corto de bienvenida' : 'Short welcome video'}<input type="file" accept="video/mp4,video/quicktime,video/webm" disabled={mode !== 'account' || mediaBusy} onChange={e => { const file=e.target.files?.[0]; e.target.value=''; if(file) void addWorkoutMedia(file,'video'); }}/></label>
-                      <small>{language === 'es' ? 'Video de bienvenida: hasta 2 minutos, comprimido a 2.9 MB. Archivo privado.' : 'Welcome clip: up to 2 minutes, compressed to 2.9 MB. Private file.'}</small>
+                      <label>{language === 'es' ? 'Video corto de bienvenida' : 'Short welcome video'}<input type="file" accept="video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm" disabled={mode !== 'account' || mediaBusy} onChange={e => { const file=e.target.files?.[0]; e.target.value=''; if(file) void addWorkoutMedia(file,'video'); }}/></label>
+                      <small>{language === 'es' ? (import.meta.env.VITE_SLG_R2_MEDIA_ENABLED==='true'?'Hasta 2 minutos · Máx. 100 MiB · Archivo privado. MOV, MP4 o WebM.':'Hasta 2 minutos · Máx. 2.9 MB.') : (import.meta.env.VITE_SLG_R2_MEDIA_ENABLED==='true'?'Up to 2 minutes · Max. 100 MiB · Private upload. MOV, MP4 or WebM.':'Up to 2 minutes · Max. 2.9 MB.')}</small>
                        <label>{language === 'es' ? 'Enlace al workout completo (video largo)' : 'Full workout link (long video)'}<input type="url" inputMode="url" placeholder="https://www.youtube.com/watch?v=…" value={workoutVideoLink} onChange={e=>setWorkoutVideoLink(e.target.value)} /></label>
                        <small>{language === 'es' ? 'Comparte rutinas completas con un enlace de YouTube, sin subir archivos pesados.' : 'Share full workouts with a YouTube link instead of uploading large files.'}</small>
-                      {mediaBusy && <p role="status">{language === 'es' ? 'Subiendo…' : 'Uploading…'}</p>}
+                      {mediaBusy && <div role="status" aria-live="polite"><p>{language==='es'?'Subiendo archivo':'Uploading file'} · {mediaProgress}%</p><progress value={mediaProgress} max={100} style={{width:'100%',accentColor:'#c83f8c'}}/></div>}
                       {workoutMedia.map(media => <div className="workout-media-row" key={media.request_id}><span className="workout-media-name" title={media.name}>{media.name}</span><small role="status">{mediaLabel(mediaReceipts[media.request_id])}</small> <button type="button" className="secondary-button" onClick={async () => { try { await refreshWorkoutMedia(media.request_id); } catch {setActivityNotice(language==='es'?'No se pudo consultar el estado.':'Could not refresh status.');} }}>{language==='es'?'Actualizar':'Refresh'}</button>{import.meta.env.VITE_SLG_R2_MEDIA_ENABLED==='true' && ((mediaReceipts[media.request_id] ?? media.status))==='completed' && <button type="button" className="secondary-button" onClick={async()=>{try{await downloadCoachPrivateMedia(media.request_id,media.name);}catch{setActivityNotice(language==='es'?'No se pudo descargar el archivo.':'Could not download file.');}}}>{language==='es'?'Descargar':'Download'}</button>}</div>)}
                     </div>
                     <button className="primary-button" type="submit" disabled={mediaBusy}><Send size={16}/>{language === 'es' ? 'Guardar rutina' : 'Save workout'}</button>
@@ -2186,7 +2187,7 @@ function LegacyCoachApp() {
                         <div className="field">
                           <label>{language==='es'?'Guardar foto en almacenamiento privado':'Store photo in private storage'}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={mode!=='account'||emailStorageBusy} onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void storeEmailFile(file,'photo');}}/></label>
                           <label>{language==='es'?'Guardar documento PDF en almacenamiento privado':'Store PDF in private storage'}<input type="file" accept="application/pdf" disabled={mode!=='account'||emailStorageBusy} onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void storeEmailFile(file,'document');}}/></label>
-                          <small>{language==='es'?'Máximo 2.9 MB. Para enviar archivos adjuntos, utiliza el envío desde Rutinas.':'Maximum 2.9 MB. To send attachments, use the email option in Workouts.'}</small>
+                          <small>{language==='es'?(import.meta.env.VITE_SLG_R2_MEDIA_ENABLED==='true'?'Máximo 100 MiB.':'Máximo 2.9 MB.')+' Para enviar archivos adjuntos, utiliza el envío desde Rutinas.':(import.meta.env.VITE_SLG_R2_MEDIA_ENABLED==='true'?'Maximum 100 MiB.':'Maximum 2.9 MB.')+' To send attachments, use the email option in Workouts.'}</small>
                           {emailStorageBusy&&<p role="status">{language==='es'?'Guardando…':'Storing…'}</p>}
                           {emailStoredFiles.map(file=><div key={file.request_id}><span>{file.name} · {file.status}</span><button type="button" className="secondary-button" onClick={async()=>{try{const receipt=await getCoachWorkoutMediaStatus(file.request_id);setEmailStoredFiles(items=>items.map(item=>item.request_id===file.request_id?{...item,status:receipt.status}:item));}catch{setEmailVideoError(language==='es'?'No se pudo consultar el estado.':'Could not refresh status.');}}}>{language==='es'?'Actualizar':'Refresh'}</button>{import.meta.env.VITE_SLG_R2_MEDIA_ENABLED==='true' && (file.status)==='completed' && <button type="button" className="secondary-button" onClick={async()=>{try{await downloadCoachPrivateMedia(file.request_id,file.name);}catch{setEmailVideoError(language==='es'?'No se pudo descargar el archivo.':'Could not download file.');}}}>{language==='es'?'Descargar':'Download'}</button>}</div>)}
                         </div>
