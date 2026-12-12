@@ -47,6 +47,7 @@ jobs:
           # Never release the upload UI until the existing production worker is enabled.
           for attempt in $(seq 1 20); do
             status=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://gym.thelaunchera.com' "$media_url" || true)
+            echo "Private media authorization gate: HTTP $status (attempt $attempt)"
             if [[ "$status" == 401 ]]; then
               export VITE_SLG_R2_MEDIA_ENABLED=true
               break

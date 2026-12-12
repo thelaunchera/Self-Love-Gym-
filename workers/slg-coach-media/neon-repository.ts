@@ -5,6 +5,8 @@ import type {Repository,Receipt} from "./media-controller";
 // Never accept coach_id from client-side JSON. Callers must authenticate first.
 export function createNeonRepository(url:string):Repository & {query:(sql:string,values:unknown[])=>Promise<{rows:Array<{historical_coach_id:string}>}>}{
  if(!url||!url.startsWith("postgresql://"))throw Error("Missing private Neon connection");
+ const target=new URL(url);
+ if(target.hostname.replace("-pooler.",".")!=="ep-soft-rice-beei6dq0.c-9.us-east-2.aws.neon.tech"||target.pathname!=="/neondb"||decodeURIComponent(target.username)!=="slg_media_worker"||!target.password||target.hash)throw Error("Invalid private Neon connection");
  const sql=neon(url,{fullResults:true});
  const query=async (statement:string,values:unknown[])=>{
   const result=await sql.query(statement,values);

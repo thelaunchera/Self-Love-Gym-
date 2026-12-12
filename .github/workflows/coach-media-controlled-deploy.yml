@@ -102,11 +102,18 @@ jobs:
           jq -e --slurpfile before "$before" '.success and ((.result.bindings|map({name,type})|sort_by(.name))==($before[0].result.bindings|map({name,type})|sort_by(.name))) and any(.result.bindings[];.name=="SLG_MEDIA_ENABLED" and .text=="true") and any(.result.bindings[];.name=="COACH_MEDIA" and .bucket_name=="slg-coach-media")' "$after" >/dev/null
           origin='https://gym.thelaunchera.com'
           url='https://slg-coach-media.thelaunchera.workers.dev/api/private-media'
-          status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H "Origin: $origin" "$url/auth-check")
-          test "$status" = 401
-          status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H "Origin: $origin" "$url")
-          test "$status" = 401
-          status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://invalid.example' "$url/auth-check")
-          test "$status" = 403
+          probe() {
+            local target="$1" origin_header="$2" expected="$3" actual
+            for attempt in $(seq 1 12); do
+              actual=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -X POST -H "Origin: $origin_header" "$target" || true)
+              echo "Authorization probe: expected=$expected actual=$actual attempt=$attempt"
+              [[ "$actual" == "$expected" ]] && return 0
+              sleep 3
+            done
+            return 1
+          }
+          probe "$url/auth-check" "$origin" 401
+          probe "$url" "$origin" 401
+          probe "$url/auth-check" 'https://invalid.example' 403
           echo 'PASS: existing media Worker updated, required bindings retained, unauthorized and foreign-origin requests denied, uploads enabled behind authentication.'
           npx wrangler deployments list --name slg-coach-media
