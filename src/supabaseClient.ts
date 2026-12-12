@@ -466,7 +466,7 @@ async function coachR2Request(path: string, method: 'POST' | 'PUT', body: BodyIn
   // Fixed deployed Gym Worker origin; never accept a server-supplied destination.
   if (window.location.origin !== 'https://gym.thelaunchera.com' ||
       !/^\/api\/private-media(?:\/[0-9a-f-]{36})?$/.test(path)) throw new Error('Invalid private storage route.');
-  const response = await fetch(new URL(path, 'https://slg-coach-media.thelaunchera.workers.dev'), {
+  const response = await fetch(new URL(path, 'https://slg-api.thelaunchera.workers.dev'), {
     method, body, headers: { Authorization: 'Bearer ' + token, 'Content-Type': type },
     credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
   });
@@ -498,7 +498,7 @@ async function uploadCoachMediaR2(file: File, kind: 'photo' | 'video' | 'documen
     receipt = await new Promise<any>((resolve,reject)=>{
       if(window.location.origin!=='https://gym.thelaunchera.com'||!/^\/api\/private-media\/[0-9a-f-]{36}$/.test(path)){reject(Error('Invalid private storage route.'));return;}
       const xhr=new XMLHttpRequest();
-      xhr.open('PUT','https://slg-coach-media.thelaunchera.workers.dev'+path);
+      xhr.open('PUT','https://slg-api.thelaunchera.workers.dev'+path);
       xhr.withCredentials=false; xhr.timeout=180000;
       xhr.setRequestHeader('Authorization','Bearer '+token);xhr.setRequestHeader('Content-Type',file.type);
       xhr.upload.onprogress=e=>{if(e.lengthComputable&&e.total>0)onProgress?.(Math.min(99,Math.floor(e.loaded/e.total*100)));};
