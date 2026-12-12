@@ -31,18 +31,19 @@ export async function privateMediaRequest(request:Request,env:Env,deps:Dependenc
  const auth=deps.auth({issuer:env.NEON_AUTH_ISSUER,audience:env.NEON_AUTH_AUDIENCE,jwksUrl:env.NEON_AUTH_JWKS_URL},repo);
  const identity=await auth(request);
  if(!identity?.approved)return json({error:"Unauthorized"},401);
- const coach=identity.coachId;
+ const coach=identity.coachId,subject=identity.neonUserId;
+ if(!uuid.test(subject)||!uuid.test(coach))return json({error:"Unauthorized"},401);
  const done=(id:string)=>json({request_id:id,status:"completed",verified:true});
  if(upload){
   const id=upload[1].toLowerCase();
   if(!uuid.test(id))return json({error:"Invalid request"},400);
-  const row=await repo.findOwned(coach,id);
+  const row=await repo.findOwned(subject,id);
   if(!row||row.coachId!==coach)return json({error:"Not found"},404);
   if(row.status==="completed"&&row.verified)return done(id);
   if(row.status!=="pending")return json({error:"Not pending"},409);
   let key:string;
   try{key=await writeVerifiedObject(env.COACH_MEDIA,coach,id,row,request)}catch{return json({error:"Upload integrity check failed"},409)}
-  const saved=await repo.completeOwned(coach,id,key);
+  const saved=await repo.completeOwned(subject,id,key);
   if(saved.id!==id||saved.coachId!==coach||!saved.verified)return json({error:"Confirmation unavailable"},503);
   return done(id);
  }
@@ -55,7 +56,7 @@ export async function privateMediaRequest(request:Request,env:Env,deps:Dependenc
  if(body.action==="r2_prepare"){
  if(Object.keys(body).some(k=>!["action","kind","file_name","mime_type","size_bytes","sha256"].includes(k)))return json({error:"Unexpected field"},400);
  let m;try{m=validateMedia(body as never)}catch{return json({error:"Invalid metadata"},400)}
- const row=await repo.reserve(coach,m);
+ const row=await repo.reserve(subject,m);
  if(row.coachId!==coach||row.sha256!==m.sha256||row.file_name!==m.file_name||row.mime_type!==m.mime_type||row.kind!==m.kind||row.size_bytes!==m.size_bytes)return json({error:"Reservation conflict"},409);
  if(row.status==="completed"&&row.verified)return done(row.id);
  if(row.status!=="pending")return json({error:"Not pending"},409);
@@ -63,7 +64,7 @@ export async function privateMediaRequest(request:Request,env:Env,deps:Dependenc
  }
  if(body.action==="r2_status"||body.action==="r2_download"){
  if(Object.keys(body).some(k=>!["action","request_id"].includes(k))||typeof body.request_id!=="string"||!uuid.test(body.request_id))return json({error:"Invalid request"},400);
- const row=await repo.findOwned(coach,body.request_id.toLowerCase());
+ const row=await repo.findOwned(subject,body.request_id.toLowerCase());
  if(!row||row.coachId!==coach)return json({error:"Not found"},404);
  if(row.status!=="completed"||!row.verified)return body.action==="r2_status"?json({request_id:row.id,status:"pending",verified:false}):json({error:"File not verified"},409);
  const key=privateMediaKey(coach,row.id,row.sha256);
@@ -77,12 +78,12 @@ export async function privateMediaRequest(request:Request,env:Env,deps:Dependenc
  }
  if(body.action==="r2_confirm"){
  if(Object.keys(body).some(k=>!["action","request_id"].includes(k))||typeof body.request_id!=="string"||!uuid.test(body.request_id))return json({error:"Invalid request"},400);
- const row=await repo.findOwned(coach,body.request_id);
+ const row=await repo.findOwned(subject,body.request_id);
  if(!row||row.coachId!==coach)return json({error:"Not found"},404);
  if(row.status==="completed"&&row.verified)return done(row.id);
  const key=privateMediaKey(coach,row.id,row.sha256);
  if(!matchesObject(await env.COACH_MEDIA.head(key),row))return json({error:"File not verified"},409);
- const saved=await repo.completeOwned(coach,row.id,key);
+ const saved=await repo.completeOwned(subject,row.id,key);
  if(saved.id!==row.id||saved.coachId!==coach||!saved.verified)return json({error:"Confirmation unavailable"},503);
  return done(row.id);
  }
