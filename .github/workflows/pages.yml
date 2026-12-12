@@ -43,7 +43,7 @@ jobs:
           VITE_SLG_NEON_LOGIN_ENABLED: "true"
         run: |
           set -euo pipefail
-          media_url='https://slg-coach-media.thelaunchera.workers.dev/api/private-media'
+          media_url='https://slg-api.thelaunchera.workers.dev/api/private-media'
           # Never release the upload UI until the existing production worker is enabled.
           for attempt in $(seq 1 20); do
             status=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://gym.thelaunchera.com' "$media_url" || true)

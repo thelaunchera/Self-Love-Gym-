@@ -1,0 +1,24 @@
+name: SLG existing production media route QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloudflare/slg-api/coach-private-media-route*'
+      - 'cloudflare/slg-api/worker.js'
+      - 'workers/slg-coach-media/transport-core.ts'
+      - '.github/workflows/slg-coach-private-media-qa.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npx --yes tsx --test cloudflare/slg-api/coach-private-media-route.test.mjs
+      - run: npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile=/tmp/slg-worker.mjs
+      - run: node --test cloudflare/slg-api/studio-first-party-auth.test.mjs cloudflare/slg-api/legacy-media-import-route.test.mjs cloudflare/slg-api/coach-workout-route.test.mjs
