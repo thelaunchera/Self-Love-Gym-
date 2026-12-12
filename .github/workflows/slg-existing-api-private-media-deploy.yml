@@ -1,6 +1,11 @@
 name: SLG existing API private media deployment
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/slg-existing-api-private-media-deploy.yml'
+      - 'cloudflare/slg-api/coach-workout-download.mjs'
   push:
     branches: [main]
     paths:
@@ -9,10 +14,58 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: slg-cloudflare-preflight
+  group: ${{ github.event_name == 'pull_request' && format('slg-download-preflight-pr-{0}', github.event.pull_request.number) || 'slg-cloudflare-preflight' }}
   cancel-in-progress: false
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate deploy script and private-download regressions (no secrets)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          source = Path(".github/workflows/slg-existing-api-private-media-deploy.yml").read_text()
+          marker = "      - name: Deploy existing API with version lease and rollback\n        shell: bash\n        run: |\n"
+          script = source.split(marker, 1)[1]
+          script = "\n".join(line[10:] if line.startswith("          ") else line for line in script.splitlines())
+          subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+          assert script.index("if ! download_probe; then") < script.index("upload_status=")
+          assert script.index("trap rollback EXIT") < script.index('echo "Deployment API accepted candidate')
+          assert script.rindex("download_probe ||") > script.index("verified=false")
+          assert "/zones/" not in script and "/zones?" not in script
+          print("Deployment syntax, preflight, and rollback guards verified.")
+          PY
+          node --test cloudflare/slg-api/coach-workout-delivery-plan.test.mjs cloudflare/slg-api/coach-workout-native-send.test.mjs cloudflare/slg-api/coach-workout-route.test.mjs
+          node qa/qa-coach-confirmations.mjs
+  verify-route:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify existing branded download route (invalid token only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          body=$(mktemp)
+          trap 'rm -f "$body"' EXIT
+          status=$(curl -sS --max-time 20 -o "$body" -w '%{http_code}' https://gym.thelaunchera.com/coach/workout/download/invalid)
+          echo "Branded download route HTTP $status"
+          if [[ "$status" != 404 ]] || ! grep -Fxq 'This private download is unavailable or expired.' "$body"; then
+            echo "::error::Cloudflare route not certified. No credentials, deployment or customer data used."
+            exit 1
+          fi
   deploy:
+    needs: validate
     if: github.repository == 'thelaunchera/Self-Love-Gym-' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
