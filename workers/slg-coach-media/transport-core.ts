@@ -1,7 +1,7 @@
-import {validateMedia,privateMediaKey} from "./storage";
-import {writeVerifiedObject,matchesObject,type PrivateBucket} from "./r2-binding";
+import {validateMedia,privateMediaKey} from "./storage.ts";
+import {writeVerifiedObject,matchesObject,type PrivateBucket} from "./r2-binding.ts";
 import type {Repository} from "./media-controller";
-export class MediaAuthUnavailable extends Error {constructor(readonly stage:string){super("Media authorization unavailable");}}
+export class MediaAuthUnavailable extends Error {readonly stage:string;constructor(stage:string){super("Media authorization unavailable");this.stage=stage;}}
 export type Env={NEON_DATABASE_URL:string;NEON_AUTH_ISSUER:string;NEON_AUTH_AUDIENCE:string;NEON_AUTH_JWKS_URL:string;SLG_MEDIA_ENABLED?:string;COACH_MEDIA:PrivateBucket};
 const cors={"Access-Control-Allow-Origin":"https://gym.thelaunchera.com","Vary":"Origin","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Allow-Methods":"POST, PUT, OPTIONS","Cache-Control":"no-store"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
