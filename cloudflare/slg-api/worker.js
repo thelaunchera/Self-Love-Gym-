@@ -1,3 +1,4 @@
+import {handleWorkoutDownload} from "./coach-workout-download.mjs";
 import { handleCoachPrivateMedia } from "./coach-private-media-route.mjs";
 import { handleLegacyMediaImport } from "./legacy-media-import-route.mjs";
 import { handleCoachWorkoutRoute } from "./coach-workout-route.mjs";
@@ -250,6 +251,7 @@ export default {async scheduled(controller,env){
   },
   query:(q,p)=>sql(env,q,p)
  });
+ if(path.startsWith("/coach/workout/download/"))return handleWorkoutDownload(req,env,(q,p)=>sql(env,q,p));
  if(path==="/coach/workout/send")return handleCoachWorkoutRoute(req,env,{
   authenticate:async request=>{
    const {authBase,production}=appAuthRuntime(env);

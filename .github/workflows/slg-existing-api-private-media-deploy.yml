@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/slg-existing-api-private-media-deploy.yml'
-      - 'cloudflare/slg-api/coach-private-media-route.mjs'
+      - 'cloudflare/slg-api/coach-workout-download.mjs'
 permissions:
   contents: read
 concurrency:
@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          baseline=4a079d46956556fe42f98138c1e2be7bb82b9571
+          baseline=bca8f3387deda878a6bbed40108b32c40a914c0c
           account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
           [[ "$account" =~ ^[a-f0-9]{32}$ ]]
           test -n "$CLOUDFLARE_API_TOKEN"
@@ -59,7 +59,7 @@ jobs:
           jq -e --arg id "$active" '.success and .result.id==$id and (.result.modules|length)==1' "$work/code.json" >/dev/null
           jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/active.mjs"
           mkdir -p "$work/baseline"
-          git archive "$baseline" cloudflare/slg-api | tar -x -C "$work/baseline"
+          git archive "$baseline" cloudflare/slg-api workers/slg-coach-media | tar -x -C "$work/baseline"
           (cd "$work/baseline" && npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/baseline.mjs")
           cmp -s "$work/baseline.mjs" "$work/active.mjs" || { echo "::error::Active Worker bytes differ from certified baseline; no deployment."; exit 1; }
           echo "Active code matches certified baseline; native-only delivery and schedule confirmed."
@@ -71,7 +71,7 @@ jobs:
           node --test cloudflare/slg-api/legacy-media-import-route.test.mjs
           npx --yes tsx --test cloudflare/slg-api/coach-private-media-route.test.mjs
           npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/worker.mjs"
-          jq -n --arg active "$active" --slurpfile a "$work/active.json" --slurpfile s "$work/settings.json" --rawfile code "$work/worker.mjs" '{main_module:"worker.mjs",modules:[{name:"worker.mjs",content_type:"application/javascript+module",content_base64:($code|@base64)}],bindings:(($a[0].result.resources.bindings|map(select(.name!="ENABLE_COACH_PRIVATE_MEDIA")|{name,type:"inherit",version_id:$active}))+[{name:"ENABLE_COACH_PRIVATE_MEDIA",type:"plain_text",text:"true"}])} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/metadata.json"
+          jq -n --arg active "$active" --slurpfile a "$work/active.json" --slurpfile s "$work/settings.json" --rawfile code "$work/worker.mjs" '{main_module:"worker.mjs",modules:[{name:"worker.mjs",content_type:"application/javascript+module",content_base64:($code|@base64)}],bindings:(($a[0].result.resources.bindings|map(select(.name!="ENABLE_COACH_WORKOUT_LINKS")|{name,type:"inherit",version_id:$active}))+[{name:"ENABLE_COACH_WORKOUT_LINKS",type:"plain_text",text:"true"}])} + (if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end) + (if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/metadata.json"
           ! cmp -s "$work/active.mjs" "$work/worker.mjs" || { echo "::error::Expected new route; code identical."; exit 1; }
           upload_status=$(curl -sS --max-time 60 -o "$work/upload.json" -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/metadata.json" "$modules")
           echo "Candidate upload HTTP $upload_status"
@@ -100,7 +100,7 @@ jobs:
             return 1
           }
           read_candidate "candidate bindings" "$base/versions/$candidate" "$work/candidate.json"
-          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/candidate.json" 'def safe: map(if .type=="plain_text" then {name,type,text} elif .type=="r2_bucket" then {name,type,bucket_name} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|map(select(.name!="ENABLE_COACH_PRIVATE_MEDIA"))|safe)==($b[0].result.resources.bindings|map(select(.name!="ENABLE_COACH_PRIVATE_MEDIA"))|safe) and ([ $b[0].result.resources.bindings[]|select(.name=="ENABLE_COACH_PRIVATE_MEDIA" and .type=="plain_text" and .text=="true") ]|length)==1' >/dev/null
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/candidate.json" 'def safe: map(if .type=="plain_text" then {name,type,text} elif .type=="r2_bucket" then {name,type,bucket_name} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|map(select(.name!="ENABLE_COACH_WORKOUT_LINKS"))|safe)==($b[0].result.resources.bindings|map(select(.name!="ENABLE_COACH_WORKOUT_LINKS"))|safe) and ([ $b[0].result.resources.bindings[]|select(.name=="ENABLE_COACH_WORKOUT_LINKS" and .type=="plain_text" and .text=="true") ]|length)==1' >/dev/null
           read_candidate "candidate modules" "$modules/$candidate?include=modules" "$work/candidate-code.json"
           jq -er '.result.modules[0].content_base64' "$work/candidate-code.json" | base64 -d > "$work/candidate.mjs"
           cmp -s "$work/worker.mjs" "$work/candidate.mjs"
@@ -210,4 +210,4 @@ jobs:
           curl -fsS --max-time 30 -H "$auth" "$base/schedules" > "$work/schedules-after.json"
           jq -n -e --slurpfile a "$work/schedules.json" --slurpfile b "$work/schedules-after.json" '$a[0].result==$b[0].result' >/dev/null || { echo "::error::Cron schedule changed."; exit 1; }
           echo "Production endpoint and unchanged Cron verified."
-          echo "Production Worker deployed: $candidate. Authenticated private media route enabled. Explicit workout send, existing private R2 binding, all prior bindings, free-app delivery and Cron preserved. No media transfer or test email." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Production Worker deployed: $candidate. Private workout download links enabled. Explicit workout send, existing private R2 binding, all prior bindings, free-app delivery and Cron preserved. No media transfer or test email." | tee -a "$GITHUB_STEP_SUMMARY"
