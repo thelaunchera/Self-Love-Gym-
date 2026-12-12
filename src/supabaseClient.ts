@@ -473,7 +473,7 @@ async function coachR2Request(path: string, method: 'POST' | 'PUT', body: BodyIn
   if (!response.ok) throw new Error('Private storage request failed (' + response.status + ').');
   return binary ? response.blob() : response.json();
 }
-async function uploadCoachMediaR2(file: File, kind: 'photo' | 'video' | 'document'): Promise<CoachMediaReceipt> {
+async function uploadCoachMediaR2(file: File, kind: 'photo' | 'video' | 'document', onProgress?: (percent:number)=>void): Promise<CoachMediaReceipt> {
   const owner = neonLoginEnabled ? await neonCoachAuth.getUser() : null;
   if(neonLoginEnabled && !owner)throw Error('Verified Coach Desk session required.');
   const session = neonLoginEnabled ? await coachSessionRequest() : await fetch(configuredNeonAuth().href.replace(/\/$/, '') + '/get-session', {
@@ -495,20 +495,34 @@ async function uploadCoachMediaR2(file: File, kind: 'photo' | 'video' | 'documen
   let receipt = prepared;
   if (prepared.status !== 'completed' || prepared.verified !== true) {
     if (prepared.status !== 'pending' || prepared.upload_path !== path) throw new Error('Invalid private storage destination.');
-    receipt = await coachR2Request(path, 'PUT', file, file.type, token);
+    receipt = await new Promise<any>((resolve,reject)=>{
+      if(window.location.origin!=='https://gym.thelaunchera.com'||!/^\/api\/private-media\/[0-9a-f-]{36}$/.test(path)){reject(Error('Invalid private storage route.'));return;}
+      const xhr=new XMLHttpRequest();
+      xhr.open('PUT','https://slg-coach-media.thelaunchera.workers.dev'+path);
+      xhr.withCredentials=false; xhr.timeout=180000;
+      xhr.setRequestHeader('Authorization','Bearer '+token);xhr.setRequestHeader('Content-Type',file.type);
+      xhr.upload.onprogress=e=>{if(e.lengthComputable&&e.total>0)onProgress?.(Math.min(99,Math.floor(e.loaded/e.total*100)));};
+      xhr.onerror=()=>reject(Error('Upload interrupted.'));
+      xhr.ontimeout=()=>reject(Error('Upload timed out.'));
+      xhr.onabort=()=>reject(Error('Upload interrupted.'));
+      xhr.onload=()=>{if(xhr.status<200||xhr.status>=300){reject(Error('Private storage request failed ('+xhr.status+').'));return;}try{resolve(JSON.parse(xhr.responseText));}catch{reject(Error('Private storage confirmation unavailable.'));}};
+      xhr.send(file);
+    });
   }
   if (receipt?.request_id !== id || receipt.status !== 'completed' || receipt.verified !== true) throw new Error('Private storage confirmation unavailable.');
+  onProgress?.(100);
   return { request_id: id, status: 'completed' };
 }
-export async function uploadCoachWorkoutMedia(file: File, kind: 'photo' | 'video' | 'document') {
+export async function uploadCoachWorkoutMedia(file: File, kind: 'photo' | 'video' | 'document', onProgress?: (percent:number)=>void) {
   const r2 = coachR2Enabled();
   const maxBytes = r2 ? 100 * 1024 * 1024 : 3 * 1024 * 1024 - 4096;
   if (r2 && (file.size < 12 || file.size > maxBytes)) throw new Error('Maximum file size: 100 MiB.');
   if (!r2 && (!file.size || file.size > maxBytes)) throw new Error(kind === 'video' ? 'Use a compressed clip under 2.9 MB or share a full workout link.' : 'Maximum file size: 2.9 MB.');
   if (kind === 'video') { const url = URL.createObjectURL(file); try { const duration = await new Promise<number>((resolve, reject) => { const video = document.createElement('video'); video.preload = 'metadata'; video.onloadedmetadata = () => resolve(video.duration); video.onerror = () => reject(new Error('Could not read video duration.')); video.src = url; }); if (!Number.isFinite(duration) || duration <= 0 || duration > 120) throw new Error('Videos must be 2 minutes or shorter.'); } finally { URL.revokeObjectURL(url); } }
+  if(!file.type&&kind==='video'&&/\.(mov|mp4|webm)$/i.test(file.name)){const ext=file.name.split('.').pop()?.toLowerCase();file=new File([file],file.name,{type:ext==='mov'?'video/quicktime':ext==='webm'?'video/webm':'video/mp4',lastModified:file.lastModified});}
   const allowed = kind === 'photo' ? ['image/png','image/jpeg','image/webp'] : kind === 'document' ? ['application/pdf'] : ['video/mp4','video/quicktime','video/webm'];
   if (!allowed.includes(file.type)) throw new Error('Unsupported file format.');
-  if (r2) return uploadCoachMediaR2(file, kind);
+  if (r2) return uploadCoachMediaR2(file, kind, onProgress);
   const content_base64 = await new Promise<string>((resolve,reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read file.'));
