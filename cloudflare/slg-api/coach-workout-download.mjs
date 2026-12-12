@@ -3,7 +3,7 @@ const tokenPattern=/^[a-f0-9]{64}$/;
 const hex=b=>Array.from(b,x=>x.toString(16).padStart(2,"0")).join("");
 export const hashToken=async token=>hex(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))));
 export async function createWorkoutLinks(files){
- return Promise.all(files.map(async f=>{const token=hex(crypto.getRandomValues(new Uint8Array(32)));return {mediaId:f.id,name:f.name,tokenHash:await hashToken(token),url:"https://slg-api.thelaunchera.workers.dev/coach/workout/download/"+token};}));
+ return Promise.all(files.map(async f=>{const token=hex(crypto.getRandomValues(new Uint8Array(32)));return {mediaId:f.id,name:f.name,tokenHash:await hashToken(token),url:"https://gym.thelaunchera.com/coach/workout/download/"+token};}));
 }
 export const insertLinksSql=`WITH claim AS (
  SELECT id,coach_id FROM slg_private.coach_email_deliveries WHERE id=$1::uuid AND status='processing' AND attempt_count=1 AND resend_id IS NULL

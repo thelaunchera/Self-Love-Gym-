@@ -1900,3 +1900,14 @@ body{background:#fff7fb;color:var(--slg-ink)}
 .shell button:focus-visible,.shell a:focus-visible{outline:2px solid #89527d;outline-offset:3px}
 @media(max-width:800px){.shell .row-actions{gap:6px}.shell .panel-heading,.shell .list-toolbar{flex-wrap:wrap}.shell .email-preferences-grid>*{min-width:0}.shell .email-draft-row{overflow-wrap:anywhere}}
 @media(prefers-reduced-motion:reduce){.shell .nav-item,.shell .primary-button,.shell .secondary-button{transition:none}}
+
+/* Consistent, compact Coach Desk confirmation and transient feedback. */
+.slg-confirm-backdrop{position:fixed;inset:0;z-index:1600;display:grid;place-items:center;background:rgba(25,20,30,.38);padding:20px;box-sizing:border-box;}
+.slg-confirm-dialog{width:min(100%,320px);background:#fff;border-radius:20px;box-shadow:0 16px 50px #24172c25;text-align:center;overflow:hidden;padding:20px 0 0;color:#24172c;font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;}
+.slg-confirm-dialog h2{font-size:18px;line-height:1.25;font-weight:650;letter-spacing:-.3px;margin:0 20px 8px;}
+.slg-confirm-dialog p{font-size:14px;line-height:1.45;margin:0 20px 20px;color:#615967;}
+.slg-confirm-actions{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #e9e4eb;}
+.slg-confirm-actions button{appearance:none;background:transparent;box-shadow:none;border:0;border-radius:0;min-height:46px;font:inherit;font-size:15px;color:#773c8a;padding:11px;}
+.slg-confirm-actions button+button{border-left:1px solid #e9e4eb;}.slg-confirm-actions .is-primary{font-weight:650;}.slg-confirm-actions .is-destructive{color:#ba3450;font-weight:650;}
+.slg-compact-toast{position:fixed;z-index:290;top:calc(env(safe-area-inset-top,0px) + 12px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(82vw,320px);display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid #e7dfea;border-radius:14px;background:#fff;color:#392a38;box-shadow:0 4px 20px #24172c18;font:500 13px/1.35 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;pointer-events:auto;}
+.slg-compact-toast button{border:0;background:transparent;box-shadow:none;padding:4px;min-width:24px;min-height:24px;color:#75687c;display:grid;place-items:center;}
