@@ -24,3 +24,14 @@ test('LIVE authorization requires explicit production callback and fresh state',
  assert.equal(stripeLiveAuthorization(base+'&redirect_uri=https://evil.invalid',state,cb),null);
  assert.equal(stripeLiveAuthorization(base,'bad',cb),null);
 });
+
+test('external channel authorization preserves the exact Stripe path and binds fresh state',()=>{
+ const channel=base.replace('/oauth/v2/authorize','/oauth/v2/chnlink_SyntheticChannel123/authorize');
+ const u=new URL(stripeExternalTestAuthorization(channel,state));
+ assert.equal(u.pathname,'/oauth/v2/chnlink_SyntheticChannel123/authorize');
+ assert.equal(u.searchParams.get('client_id'),'ca_synthetic123');
+ assert.equal(u.searchParams.get('state'),state);
+ assert.equal(u.searchParams.get('redirect_uri'),'https://slg-api-oauth-staging.thelaunchera.workers.dev/stripe/oauth/callback');
+ for(const bad of [channel.replace('chnlink_','other_'),channel.replace('/authorize','/authorize/extra'),channel.replace('marketplace.stripe.com','evil.invalid'),channel+'&state=bad',channel+'&redirect_uri=https://evil.invalid',channel+'&client_id=ca_duplicate123'])assert.equal(stripeExternalTestConfig(bad),null);
+ assert.equal(stripeLiveAuthorization(channel,state,'https://gym.thelaunchera.com/stripe/oauth/callback'),null);
+});

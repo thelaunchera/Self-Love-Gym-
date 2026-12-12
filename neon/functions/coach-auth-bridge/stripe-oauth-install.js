@@ -4,7 +4,7 @@ export function stripeExternalTestConfig(raw){
  if(typeof raw!=='string'||!raw)return null;
  try{
   const u=new URL(raw);
-  if(u.origin!=='https://marketplace.stripe.com'||u.pathname!=='/oauth/v2/authorize'||u.username||u.password||u.hash)return null;
+  if(u.origin!=='https://marketplace.stripe.com'||!(u.pathname==='/oauth/v2/authorize'||/^\/oauth\/v2\/chnlink_[A-Za-z0-9]{8,256}\/authorize$/.test(u.pathname))||u.username||u.password||u.hash)return null;
   const ids=u.searchParams.getAll('client_id'), redirects=u.searchParams.getAll('redirect_uri');
   if(ids.length!==1||!/^ca_[A-Za-z0-9_]{8,256}$/.test(ids[0]))return null;
   if(redirects.length>1||(redirects.length===1&&redirects[0]!==callback))return null;
