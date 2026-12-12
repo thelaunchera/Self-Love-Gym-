@@ -85,6 +85,12 @@ jobs:
           print("Registration icon verified: PNG 300x300.")
           PY
           cd "$RUNNER_TEMP/slg-stripe-app"
+          # This OAuth-only app has no UI bundle or runtime npm dependencies.
+          # Stripe CLI still requires a package-manager lockfile for packaging.
+          printf '%s\n' '{"name":"self-love-gym-coach-desk-stripe-app","version":"0.0.1","private":true}' > package.json
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --offline
+          test -s package-lock.json
+          jq -e '.name == "self-love-gym-coach-desk-stripe-app" and .version == "0.0.1" and .lockfileVersion >= 2' package-lock.json >/dev/null
           jq -e '.id == "com.thelaunchera.selflovegym" and .version == "0.0.1" and .distribution_type == "public" and .stripe_api_access_type == "oauth" and ([.permissions[].permission] | sort) == (["connected_account_read","payment_links_write","product_write","plan_write","checkout_session_read","invoice_read","subscription_read","charge_read"] | sort)' stripe-app.json >/dev/null
       - name: Register version 0.0.1 in dedicated LIVE developer account
         env:
