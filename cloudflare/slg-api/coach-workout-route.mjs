@@ -1,4 +1,5 @@
 // Production-only route, closed unless independent release and existing private R2 binding are present.
+import {persistWorkoutLinks} from "./coach-workout-download.mjs";
 import {planCoachWorkoutDelivery} from "./coach-workout-delivery-plan.mjs";
 import {createWorkoutDeliveryStore} from "./coach-workout-delivery-store.mjs";
 import {deliverNativeWorkout} from "./coach-workout-native-send.mjs";
@@ -55,7 +56,7 @@ export async function handleCoachWorkoutRoute(req,env,{authenticate,query,delive
   let attempted=0,blocked=null;
   for(const recipient of plan.recipients.slice(0,5)){
    if(attempted>0&&now()-started>8000)break;
-   const result=await deliver(env,{plan,recipient,replyTo:owner.replyTo,brand,signature,revision:body.revision,store,head:key=>env.COACH_MEDIA.head(key),get:key=>env.COACH_MEDIA.get(key)});
+   const result=await deliver(env,{plan,recipient,replyTo:owner.replyTo,brand,signature,revision:body.revision,store,persistLinks:(claim,links)=>persistWorkoutLinks(query,claim,links),head:key=>env.COACH_MEDIA.head(key),get:key=>env.COACH_MEDIA.get(key)});
    attempted++;
    if(!["sent","needs_review","not_claimed"].includes(result.status)){blocked=result.status;break}
   }
