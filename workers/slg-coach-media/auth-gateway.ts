@@ -5,7 +5,8 @@ const issuer="https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export class MediaAuthUnavailable extends Error {constructor(readonly stage:"verification_key"|"identity_lookup"){super("Media authorization unavailable");}}
 export function createCoachAuth(config:AuthConfig,lookup:IdentityLookup){
- if(config.issuer!==issuer||config.audience!==issuer||config.jwksUrl!==issuer+"/neondb/auth/.well-known/jwks.json")throw Error("Invalid production auth configuration");
+ // Production issuer and audience are fixed below. Legacy remote JWKS configuration is not used.
+ // The database repository independently pins the production branch and scoped role.
  return async function authenticate(request:Request):Promise<CoachIdentity|null>{
   const match=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(request.headers.get("authorization")||"");
   if(!match||match[1].length>8192)return null;

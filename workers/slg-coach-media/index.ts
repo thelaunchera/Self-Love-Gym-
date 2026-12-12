@@ -6,6 +6,7 @@ export type Env={NEON_DATABASE_URL:string;NEON_AUTH_ISSUER:string;NEON_AUTH_AUDI
 const cors={"Access-Control-Allow-Origin":"https://gym.thelaunchera.com","Vary":"Origin","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Allow-Methods":"POST, PUT, OPTIONS","Cache-Control":"no-store"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const tokenPresent=(request:Request)=>/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(request.headers.get("authorization")||"");
 type Dependencies={repository:typeof createNeonRepository;auth:typeof createCoachAuth};
 export async function privateMediaRequest(request:Request,env:Env,deps:Dependencies={repository:createNeonRepository,auth:createCoachAuth}):Promise<Response>{
  const path=new URL(request.url).pathname;
@@ -16,6 +17,7 @@ export async function privateMediaRequest(request:Request,env:Env,deps:Dependenc
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
  if(diagnostic){
   if(request.method!=="POST")return json({error:"Method not allowed"},405);
+  if(!tokenPresent(request))return json({error:"Unauthorized"},401);
   try{
    const repo=deps.repository(env.NEON_DATABASE_URL);
    const auth=deps.auth({issuer:env.NEON_AUTH_ISSUER,audience:env.NEON_AUTH_AUDIENCE,jwksUrl:env.NEON_AUTH_JWKS_URL},repo);
@@ -26,6 +28,7 @@ export async function privateMediaRequest(request:Request,env:Env,deps:Dependenc
  }
  if(env.SLG_MEDIA_ENABLED!=="true"||!env.COACH_MEDIA)return json({error:"Private media uploads not enabled"},503);
  if((upload&&request.method!=="PUT")||(!upload&&request.method!=="POST"))return json({error:"Method not allowed"},405);
+ if(!tokenPresent(request))return json({error:"Unauthorized"},401);
  try{
  const repo=deps.repository(env.NEON_DATABASE_URL);
  const auth=deps.auth({issuer:env.NEON_AUTH_ISSUER,audience:env.NEON_AUTH_AUDIENCE,jwksUrl:env.NEON_AUTH_JWKS_URL},repo);
