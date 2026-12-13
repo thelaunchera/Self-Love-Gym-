@@ -17,4 +17,4 @@ CREATE TABLE IF NOT EXISTS slg_private.studio_email_assets (
 );
 REVOKE ALL ON slg_private.studio_email_branding FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON slg_private.studio_email_assets FROM PUBLIC, anon, authenticated;
-COMMENT ON TABLE slg_private.studio_email_assets IS 'Only assets intentionally uploaded for public email rendering; private Coach Desk media never uses this prefix.';
+COMMENT ON TABLE slg_private.studio_email_assets IS 'Only intentional public email images from Studio, isolated from private Coach Desk media.';
