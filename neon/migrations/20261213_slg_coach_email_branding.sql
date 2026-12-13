@@ -1,8 +1,10 @@
 -- Coach-specific branding, independent from Studio administrator defaults.
 CREATE TABLE IF NOT EXISTS slg_private.coach_email_branding (
- coach_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE RESTRICT,
+ coach_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
+ template_key text NOT NULL CHECK (template_key = 'default'),
  settings jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(settings)='object'),
- updated_at timestamptz NOT NULL DEFAULT now()
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(coach_id,template_key)
 );
 CREATE TABLE IF NOT EXISTS slg_private.coach_email_assets (
  id uuid PRIMARY KEY,
