@@ -30,6 +30,8 @@ const claim=await store.claim();assert.ok(claim?.id);
 assert.equal(await store.claim(),null);
 const row=await store.read(claim);assert.equal(row.status,"sending");assert.equal(row.attempt_count,1);assert.equal(row.reply_to,"coach@example.invalid");
 assert.equal(await store.revalidate(row),true);
+assert.equal(row.approved_design_snapshot.accent,"#123456");
+assert.equal(await store.revalidate({...row,approved_design_snapshot:{accent:"#654321"}}),false);
 run("UPDATE public.coach_workspaces SET workspace=jsonb_set(workspace,'{clients,0,status}','\"Paused\"'::jsonb);");
 assert.equal(await store.revalidate(row),false);
 run("UPDATE public.coach_workspaces SET workspace=jsonb_set(workspace,'{clients,0,status}','\"Active\"'::jsonb);");
