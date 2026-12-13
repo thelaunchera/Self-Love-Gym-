@@ -11,7 +11,8 @@ export async function approveCoachNewClientDraft(sql,owner,data,{enabled=false}=
  // attempts, cancelled drafts, or drafts whose client or membership has changed.
  const rows=await sql`
  UPDATE public.coach_email_queue q
- SET status='pending',approved_at=now(),approved_by=q.coach_id,next_attempt_at=greatest(now(),q.scheduled_at),last_error=NULL
+ SET status='pending',approved_at=now(),approved_by=q.coach_id,next_attempt_at=greatest(now(),q.scheduled_at),last_error=NULL,
+ approved_design_snapshot=(SELECT settings FROM slg_private.coach_email_branding WHERE coach_id=q.coach_id AND template_key='default')
  WHERE q.coach_id=${owner}::uuid AND q.id=${data.id}::uuid
  AND q.event_type='new_client' AND q.status='needs_review'
  AND q.approved_at IS NULL AND q.approved_by IS NULL AND q.attempt_count=0
