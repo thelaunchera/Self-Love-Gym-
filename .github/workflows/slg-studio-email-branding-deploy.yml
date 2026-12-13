@@ -1,0 +1,152 @@
+name: SLG Studio Email Branding guarded production deploy
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/slg-studio-email-branding-deploy.yml'
+      - 'cloudflare/slg-api/worker.js'
+      - 'cloudflare/slg-api/studio-email-design.mjs'
+      - 'cloudflare/slg-api/studio-email-design.test.mjs'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/slg-studio-email-branding-deploy.yml'
+      - 'cloudflare/slg-api/worker.js'
+      - 'cloudflare/slg-api/studio-email-design.mjs'
+      - 'cloudflare/slg-api/studio-email-design.test.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: slg-api-production-email-design
+  cancel-in-progress: false
+jobs:
+  no-send-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Email rendering, receipt security and Studio regression
+        run: |
+          set -eu
+          node --test cloudflare/slg-api/studio-email-design.test.mjs
+          node qa/qa-cloudflare-worker-mocked.mjs
+          node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
+  deploy:
+    needs: no-send-qa
+    if: github.ref == 'refs/heads/main' && github.repository == 'thelaunchera/Self-Love-Gym-'
+    runs-on: ubuntu-latest
+    timeout-minutes: 17
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Preserve existing production Worker bindings, verify receipt endpoints, and rollback on failure
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          account="$(printf %s "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]' | sed -E 's#^https://dash\.cloudflare\.com/([a-fA-F0-9]{32})(/.*)?$#\1#' | tr A-F a-f)"
+          [[ "$account" =~ ^[a-f0-9]{32}$ ]]
+          test -n "$CLOUDFLARE_API_TOKEN"
+          base="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts/slg-api"
+          versions="https://api.cloudflare.com/client/v4/accounts/$account/workers/workers/slg-api/versions"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/lease.json"
+          active=$(jq -er 'select(.success==true)|.result.deployments[0].versions|select(length==1 and .[0].percentage==100)|.[0].version_id' "$work/lease.json")
+          [[ "$active" =~ ^[a-f0-9-]{36}$ ]]
+          curl -fsS --max-time 30 -H "$auth" "$base/versions/$active" > "$work/active.json"
+          curl -fsS --max-time 30 -H "$auth" "$base/settings" > "$work/settings.json"
+          curl -fsS --max-time 30 -H "$auth" "$base/schedules" > "$work/schedules.json"
+          jq -e '.success and ((.result|if type=="array" then . else .schedules end)|map(.cron))==["*/2 * * * *"]' "$work/schedules.json" >/dev/null
+          jq -e '.success and (.result.resources.bindings as $b | 
+            ([ $b[]|select(.name=="COACH_MEDIA" and .type=="r2_bucket" and .bucket_name=="slg-coach-media") ]|length)==1
+            and all(["DATABASE_URL","RESEND_API_KEY"][]; . as $n | any($b[]; .name==$n and .type=="secret_text"))
+            and all([["SLG_APP_AUTH_RUNTIME","production"],["ENABLE_STUDIO_AUTH","true"],["ENABLE_STUDIO_CORE_PRODUCTION","true"],["ENABLE_STUDIO_EMAIL_PRODUCTION","true"],["ENABLE_APP_EMAIL_CRON","native-send"]][]; . as $v | any($b[]; .name==$v[0] and .type=="plain_text" and .text==$v[1]))
+            and all($b[];.name!="STAGING_DATABASE_URL"))' "$work/active.json" >/dev/null || { echo "::error::Required live account settings differ; no deployment."; exit 1; }
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/settings.json" 'def safe: map(if .type=="plain_text" then {name,type,text} elif .type=="r2_bucket" then {name,type,bucket_name} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe)==($b[0].result.bindings|safe)' >/dev/null || { echo "::error::Worker binding drift; no deployment."; exit 1; }
+          curl -fsS --max-time 30 -H "$auth" "$versions/$active?include=modules" > "$work/code.json"
+          jq -e --arg id "$active" '.success and .result.id==$id and (.result.modules|length)==1' "$work/code.json" >/dev/null
+          jq -er '.result.modules[0].content_base64' "$work/code.json" | base64 -d > "$work/active.mjs"
+          mkdir -p "$work/previous"
+          git archive "$GITHUB_SHA^" cloudflare/slg-api workers/slg-coach-media | tar -x -C "$work/previous"
+          (cd "$work/previous" && npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/previous.mjs")
+          cmp -s "$work/previous.mjs" "$work/active.mjs" || { echo "::error::Deployed Worker differs from previous main source; stop rather than overwrite another agent."; exit 1; }
+          npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/candidate.mjs"
+          ! cmp -s "$work/active.mjs" "$work/candidate.mjs" || { echo "::error::No production Worker change to deploy."; exit 1; }
+          jq -n --arg active "$active" --slurpfile a "$work/active.json" --slurpfile s "$work/settings.json" --rawfile code "$work/candidate.mjs" '{main_module:"worker.mjs",modules:[{name:"worker.mjs",content_type:"application/javascript+module",content_base64:($code|@base64)}],bindings:($a[0].result.resources.bindings|map({name,type:"inherit",version_id:$active}))}+(if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end)+(if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/upload.json"
+          http=$(curl -sS --max-time 60 -o "$work/created.json" -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/upload.json" "$versions")
+          [[ "$http" == 200 || "$http" == 201 ]] || { echo "::error::Cloudflare refused candidate (HTTP $http)."; exit 1; }
+          candidate=$(jq -er 'select(.success==true)|.result.id' "$work/created.json")
+          [[ "$candidate" =~ ^[a-f0-9-]{36}$ ]]
+          for attempt in 1 2 3 4 5 6 7 8; do
+            http=$(curl -sS --max-time 30 -H "$auth" -o "$work/verify.json" -w '%{http_code}' "$base/versions/$candidate") || http=000
+            [[ "$http" == 200 ]] && break
+            [[ "$attempt" == 8 ]] && { echo "::error::Candidate version unreadable."; exit 1; }
+            sleep 5
+          done
+          jq -e --arg id "$candidate" '.success and .result.id==$id' "$work/verify.json" >/dev/null
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile b "$work/verify.json" 'def safe: map(if .type=="plain_text" then {name,type,text} elif .type=="r2_bucket" then {name,type,bucket_name} else {name,type} end)|sort_by(.name); ($a[0].result.resources.bindings|safe)==($b[0].result.resources.bindings|safe)' >/dev/null || { echo "::error::Candidate altered live bindings."; exit 1; }
+          curl -fsS --max-time 30 -H "$auth" "$versions/$candidate?include=modules" > "$work/code-candidate.json"
+          jq -er '.result.modules[0].content_base64' "$work/code-candidate.json" | base64 -d > "$work/bundle.mjs"
+          cmp -s "$work/bundle.mjs" "$work/candidate.mjs"
+          probe(){
+            local url="$1" status route
+            for route in studio/email/branding studio/email/status studio/email studio/session; do
+              status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$url/$route" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
+              [[ "$status" == 401 ]] || { echo "::error::$route anonymous access HTTP $status"; return 1; }
+              status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$url/$route" -H 'Origin: https://invalid.example' -H 'Content-Type: application/json' --data '{}')
+              [[ "$status" == 403 ]] || { echo "::error::$route foreign origin HTTP $status"; return 1; }
+            done
+            status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$url/studio/email/asset/00000000-0000-4000-8000-000000000000")
+            [[ "$status" == 404 ]] || { echo "::error::Unknown email image HTTP $status"; return 1; }
+            status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$url/apps/access" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
+            [[ "$status" == 401 ]] || { echo "::error::Existing free app auth HTTP $status"; return 1; }
+          }
+          preview="https://$(printf %s "$candidate" | cut -c1-8)-slg-api.thelaunchera.workers.dev"
+          probe "$preview" || { echo "::error::Candidate preview checks failed; no deployment."; exit 1; }
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/before.json"
+          jq -n -e --slurpfile a "$work/lease.json" --slurpfile b "$work/before.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null || { echo "::error::Concurrent Worker deployment; stop."; exit 1; }
+          rollback(){
+            local result=$?
+            trap - EXIT
+            if [[ "$result" != 0 ]] && curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/current.json" && jq -e --arg id "$candidate" '.result.deployments[0].versions|length==1 and .[0].version_id==$id and .[0].percentage==100' "$work/current.json" >/dev/null; then
+              jq -n --arg id "$active" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/rollback.json"
+              curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/rollback.json" "$base/deployments" > "$work/restored.json"
+              jq -e '.success==true' "$work/restored.json" >/dev/null && echo "Previous production Worker restored."
+            fi
+            rm -rf "$work"
+            exit "$result"
+          }
+          trap rollback EXIT
+          jq -n --arg id "$candidate" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deploy.json"
+          curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deploy.json" "$base/deployments" > "$work/deployed.json"
+          jq -e '.success==true' "$work/deployed.json" >/dev/null
+          verified=false
+          for attempt in 1 2 3 4 5 6 7 8; do
+            curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
+            if jq -e --arg id "$candidate" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/after.json" >/dev/null; then
+              if probe "https://slg-api.thelaunchera.workers.dev"; then verified=true;break;fi
+            elif ! jq -e --arg id "$active" '.success and (.result.deployments[0].versions|length==1) and .result.deployments[0].versions[0].version_id==$id and .result.deployments[0].versions[0].percentage==100' "$work/after.json" >/dev/null; then
+              echo "::error::Unexpected deployment state.";exit 1
+            fi
+            [[ "$attempt" == 8 ]] || sleep 8
+          done
+          [[ "$verified" == true ]] || { echo "::error::Production email endpoint probes failed."; exit 1; }
+          curl -fsS --max-time 30 -H "$auth" "$base/schedules" > "$work/schedules-after.json"
+          jq -n -e --slurpfile a "$work/schedules.json" --slurpfile b "$work/schedules-after.json" '$a[0].result==$b[0].result' >/dev/null || { echo "::error::Cron schedule drift."; exit 1; }
+          echo "Deployed production Worker version $candidate with previous secrets, R2, Cron and routes preserved; anonymous requests denied; no email sent." | tee -a "$GITHUB_STEP_SUMMARY"
