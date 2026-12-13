@@ -1,4 +1,5 @@
-import {normalizeDesign,emailDesignDefaults,assetUrl} from "./studio-email-design.mjs";
+import {normalizeDesign,emailDesignDefaults} from "./studio-email-design.mjs";
+const assetUrl=id=>id?"https://slg-api.thelaunchera.workers.dev/coach/email/asset/"+id:null;
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // Design must be supplied from an authenticated coach-scoped registry, never from recipient input.
 export function renderCoachEmail(row,design){
