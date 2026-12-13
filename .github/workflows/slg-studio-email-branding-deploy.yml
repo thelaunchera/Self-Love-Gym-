@@ -7,6 +7,8 @@ on:
       - 'cloudflare/slg-api/worker.js'
       - 'cloudflare/slg-api/studio-email-design.mjs'
       - 'cloudflare/slg-api/studio-email-design.test.mjs'
+      - 'cloudflare/slg-api/app-email-cron.mjs'
+      - 'cloudflare/slg-api/app-email-cron.test.mjs'
   push:
     branches: [main]
     paths:
@@ -14,6 +16,8 @@ on:
       - 'cloudflare/slg-api/worker.js'
       - 'cloudflare/slg-api/studio-email-design.mjs'
       - 'cloudflare/slg-api/studio-email-design.test.mjs'
+      - 'cloudflare/slg-api/app-email-cron.mjs'
+      - 'cloudflare/slg-api/app-email-cron.test.mjs'
 permissions:
   contents: read
 concurrency:
@@ -34,6 +38,7 @@ jobs:
         run: |
           set -eu
           node --test cloudflare/slg-api/studio-email-design.test.mjs
+          node --test cloudflare/slg-api/app-email-cron.test.mjs
           node qa/qa-cloudflare-worker-mocked.mjs
           node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
   deploy:
