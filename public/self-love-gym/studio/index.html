@@ -1120,7 +1120,7 @@ async function studioNeonCall(route,body={}){
  if(response.status===401){try{await refreshStudioNeonSession();response=await fetch(STUDIO_NEON_WORKER+route,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json","Authorization":"Bearer "+studioNeonJwt},body:JSON.stringify(body)})}catch(error){if(error.sessionMissing)await studioNeonReauth();throw error;}}
  const result=await response.json().catch(()=>({}));
  if(response.status===401){throw Error("Studio session authorization unavailable. Retry before requesting another code.");}
- if(response.status===403){studioNeonJwt=null;studioNeonSession=null;ownerReady=false;activeUser=null;studioTrail=[];$("app").hidden=true;$("signin").hidden=false;studioNeonOtpStep(false);const message=studioLang==="es"?"Acceso administrativo no autorizado. Verifica los permisos de tu cuenta antes de solicitar otro código.":"Administrator access denied. Check your account permissions before requesting another code.";setError("login-error",message);throw Error(message);}
+ if(response.status===403){studioNeonJwt=null;studioNeonSession=null;ownerReady=false;activeUser=null;studioTrail=[];$("app").hidden=true;$("signin").hidden=false;studioNeonOtpStep(false);const message=studioLang==="es"?"Acceso administrativo no autorizado. Verifica los permisos de tu cuenta antes de solicitar otro código.":"Studio administrator access denied. Check your account permissions before requesting another code.";setError("login-error",message);throw Error(message);}
  if(!response.ok||!result?.ok)throw Error(result?.error||"Studio API unavailable (HTTP "+response.status+").");
  return result;
 }
