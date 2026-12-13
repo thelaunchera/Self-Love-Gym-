@@ -26,6 +26,23 @@ function fixture(row=candidate,providerStatus=202){
  return {query,send,records,calls:()=>calls};
 }
 test("only released pristine events, verified consent, receipt recorded once",async()=>{const f=fixture();const result=await runAppEmailCron(ready,f.query,f.send);assert.equal(result.accepted,1);assert.deepEqual(f.records,[[id,"accepted","synthetic-receipt"]]);assert.equal((await runAppEmailCron(ready,f.query,f.send)).claimed,0);assert.equal(f.calls(),1)});
+test("saved Studio-wide design brands app email without changing recipient or unsubscribe",async()=>{
+ const f=fixture();
+ const design={background:"#101820",card:"#ffffff",accent:"#f2d85b",text:"#191919",button:"#f2d85b",
+  logo_asset_id:"11111111-1111-4111-8111-111111111111",
+  hero_asset_id:"22222222-2222-4222-8222-222222222222",logo_visible:true,hero_visible:true};
+ const query=async(q,p)=>q.startsWith("SELECT settings FROM slg_private.studio_email_branding")?[{settings:design}]:f.query(q,p);
+ const send=async(url,options)=>{
+  const mail=JSON.parse(options.body);
+  assert.match(mail.html,/#101820/);
+  assert.match(mail.html,/studio\/email\/asset\/11111111-1111-4111-8111-111111111111/);
+  assert.match(mail.html,/studio\/email\/asset\/22222222-2222-4222-8222-222222222222/);
+  assert.match(mail.html,/email-preferences\//);
+  return f.send(url,options);
+ };
+ assert.equal((await runAppEmailCron(ready,query,send)).accepted,1);
+ assert.equal(f.calls(),1);
+});
 test("revoked consent after claim cancels without outbound call",async()=>{const f=fixture(null);assert.equal((await runAppEmailCron(ready,f.query,never)).cancelled,1);assert.deepEqual(f.records,[[id,"cancelled",null]])});
 test("ambiguous provider response requires review, never retried",async()=>{const f=fixture(candidate,502);assert.equal((await runAppEmailCron(ready,f.query,f.send)).needsReview,1);assert.equal((await runAppEmailCron(ready,f.query,f.send)).claimed,0);assert.deepEqual(f.records,[[id,"needs_review",null]]);assert.equal(f.calls(),1)});
 

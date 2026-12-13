@@ -141,7 +141,8 @@ try {
       if(query.includes("INSERT INTO public.web_push_queue")){assert.deepEqual(params.slice(0,2),[deviceId,owner]);if(claimed)return Response.json({rows:[]});claimed=true;return Response.json({rows:[{id:deviceId}]});}
       if(query.includes("UPDATE public.web_push_queue SET status=$2")){assert.equal(params[0],deviceId);receiptStatus=params[1];return Response.json({rows:[]});}
       if(query.includes("SELECT id,email,full_name,locale,topic FROM public.slg_inquiries")){assert.deepEqual(params,[inquiryId]);return Response.json({rows:[{id:inquiryId,email:"test@example.invalid",full_name:"Synthetic Owner",locale:"en",topic:"Help"}]});}
-      if(query.includes("INSERT INTO slg_private.studio_email_attempts")){assert.deepEqual(params.slice(0,4),[owner,requestId,inquiryId,"reply"]);if(!emailAttempt)emailAttempt={payload_hash:params[4],provider_id:null};return Response.json({rows:[]});}
+      if(query.includes("SELECT template_key,settings FROM slg_private.studio_email_branding")){assert.deepEqual(params,[owner,"inquiry_reply"]);return Response.json({rows:[]});}
+       if(query.includes("INSERT INTO slg_private.studio_email_attempts")){assert.deepEqual(params.slice(0,4),[owner,requestId,inquiryId,"reply"]);if(!emailAttempt)emailAttempt={payload_hash:params[4],provider_id:null};return Response.json({rows:[]});}
       if(query.includes("SELECT payload_hash,provider_id")){assert.deepEqual(params,[owner,requestId]);return Response.json({rows:[{...emailAttempt,retry_allowed:emailRetryAllowed}]});}
       if(query.includes("WITH accepted AS (UPDATE slg_private.studio_email_attempts")){assert.equal(params[0],owner);assert.equal(params[1],requestId);assert.equal(params[2],"synthetic-studio-receipt");assert.equal(params[3],emailAttempt.payload_hash);emailAttempt.provider_id=params[2];emailSaved++;return Response.json({rows:[{id:inquiryId}]});}
       throw Error("Unexpected query");
