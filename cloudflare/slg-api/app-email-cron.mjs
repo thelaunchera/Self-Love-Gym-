@@ -1,4 +1,5 @@
 import {nativeIsolationReady,nativeStart,nativeAuditSql,nativeClaimSql,nativeReadSql,nativeFinishSql} from "./native-app-email.mjs";
+import {emailDesignDefaults,normalizeDesign,assetUrl} from "./studio-email-design.mjs";
 // Preserve the existing EN/ES Workout and Better Eating templates, ported from
 // supabase/functions/slg-app-email-worker/index.ts. No provider access in audit mode.
 const esc=(v)=>v.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -19,16 +20,20 @@ function copy(appId,eventType,locale) {
  if(eventType==="followup_day_2")return es?{subject:"Un entrenamiento corto también cuenta",title:"Cinco minutos siguen siendo cinco minutos para ti.",body:"No necesitas un día perfecto ni una rutina larga. Elige un entrenamiento suave, muévete a tu ritmo y para si algo no se siente bien.",cta:"ELEGIR UN ENTRENAMIENTO"}:{subject:"A short workout still counts",title:"Five minutes are still five minutes for you.",body:"You don't need a perfect day or a long routine. Choose a gentle workout, move at your own pace and stop if something doesn't feel right.",cta:"PICK A WORKOUT"};
  return es?{subject:"¿Cómo te has sentido esta semana?",title:"Cada pequeño paso merece reconocimiento.",body:"Vuelve a revisar tus entrenamientos, observa qué te hizo sentir bien y elige un próximo paso que encaje con tu semana real.",cta:"VOLVER A SELF LOVE GYM"}:{subject:"How has your week been feeling?",title:"Every small step deserves a little credit.",body:"Take another look at your workouts, notice what felt good and choose a next step that fits your real week.",cta:"RETURN TO SELF LOVE GYM"};
 }
-function emailMarkup(app,event,prefs,locale,native=false) {
+function emailMarkup(app,event,prefs,locale,native=false,branding=null) {
  const better=event.app_id==="better-eating";
   const c=copy(event.app_id,event.event_type,locale),name=String(app.name||"Self Love Gym"),url=event.app_id==="self-love-gym-free"?"https://gym.thelaunchera.com/workout/":event.app_id==="better-eating"?"https://gym.thelaunchera.com/eating/":String(app.app_url),unsubscribe="https://gym.thelaunchera.com/email-preferences/"+(native?"native/":"")+"?token="+encodeURIComponent(String(prefs.unsubscribe_token));
  const isFollowup=event.event_type!=="welcome";
  const greeting=locale==="es"?"Hola":"Hi";
  const footer=locale==="es"?(isFollowup?"Recibes estos consejos porque aceptaste recibir seguimientos de esta aplicación gratuita. Puedes darte de baja cuando quieras.":"Este es el correo de bienvenida de tu cuenta. Puedes administrar tus preferencias de correo aquí."):(isFollowup?"You're receiving these tips because you opted in to follow-up emails from this free app. You can unsubscribe at any time.":"This is your account welcome email. You can manage your email preferences here.");
  const photo=better?(event.event_type==="welcome"?"eating-2026.jpeg":event.event_type==="followup_day_2"?"contact-2026.png":"hero-2026.jpeg"):(event.event_type==="welcome"?"workouts-2026.jpeg":event.event_type==="followup_day_2"?"hero-2026.jpeg":"coach-2026.jpeg");
- const accent=better?"#35634b":"#9b365b",soft=better?"#e4eddf":"#f5dce5",page=better?"#f5f7f1":"#fbf8fc";
-  const foodHero='<div style="width:100%;max-height:260px;overflow:hidden;background:'+soft+'"><img src="https://gym.thelaunchera.com/self-love-gym/photos/'+photo+'" alt="'+(better?'Fresh meal planning inspiration':'Beginner-friendly workout inspiration')+'" width="580" style="display:block;width:100%;height:auto;max-height:260px;object-fit:cover"></div>';
- const html='<div style="margin:0;padding:28px 14px;background:'+page+';font-family:Arial,Helvetica,sans-serif;color:#242321"><div style="max-width:580px;margin:0 auto;background:#fffefa;border:1px solid #e5dfd6;border-radius:18px;overflow:hidden">'+foodHero+'<div style="padding:28px 28px 12px"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px"><tr><td valign="middle" width="72" style="padding:0 12px 0 0"><img src="https://gym.thelaunchera.com/self-love-gym/photos/0A23A1F3-5229-43C2-AECF-26A5D28A9E3F.png" alt="Self Love Gym" width="72" height="72" style="display:block;width:72px;height:72px;border:0;outline:none;text-decoration:none"></td><td valign="middle" style="font-size:11px;font-weight:bold;letter-spacing:2px;color:#a85e70">'+esc(name.toUpperCase())+'</td></tr></table><p style="margin:0 0 10px;color:#77716a;font-size:14px">'+greeting+',</p><h1 style="margin:0 0 16px;font-size:28px;line-height:1.2;font-weight:600">'+esc(c.title)+'</h1><p style="margin:0;color:#514c46;font-size:15px;line-height:1.75">'+esc(c.body)+'</p><p style="margin:28px 0"><a href="'+esc(url)+'" style="display:inline-block;padding:14px 22px;background:'+accent+';color:#fff;border-radius:999px;text-decoration:none;font-weight:bold;font-size:12px;letter-spacing:.5px">'+esc(c.cta)+'</a></p><p style="margin:0 0 24px;color:#77716a;font-size:13px;line-height:1.6">'+(locale==="es"?"Con cariño,":"With care,")+'<br><strong>'+esc(name)+'</strong></p></div><div style="border-top:1px solid #e5dfd6;padding:18px 28px;background:'+page+'"><p style="margin:0;color:#77716a;font-size:11px;line-height:1.6">'+esc(footer)+' <a href="'+esc(unsubscribe)+'" style="color:'+accent+'"> '+(locale==="es"?"Administrar preferencias":"Manage preferences")+'</a></p></div></div></div>';
+ const accent=branding?.accent||(better?"#35634b":"#9b365b"),soft=better?"#e4eddf":"#f5dce5",page=branding?.background||(better?"#f5f7f1":"#fbf8fc");
+ const cardColor=branding?.card||"#fffefa",textColor=branding?.text||"#514c46",buttonColor=branding?.button||accent;
+ const heroUrl=branding?.hero_asset_id?assetUrl(branding.hero_asset_id):"https://gym.thelaunchera.com/self-love-gym/photos/"+photo;
+ const logoUrl=branding?.logo_asset_id?assetUrl(branding.logo_asset_id):"https://gym.thelaunchera.com/self-love-gym/photos/0A23A1F3-5229-43C2-AECF-26A5D28A9E3F.png";
+ const logoMarkup=branding?(branding.logo_asset_id&&branding.logo_visible?'<img src="'+esc(logoUrl)+'" alt="Self Love Gym" width="72" height="72" style="display:block;width:72px;height:auto;border:0">':'<strong style="color:'+accent+';font-size:13px">SLG</strong>'):'<img src="'+logoUrl+'" alt="Self Love Gym" width="72" height="72" style="display:block;width:72px;height:72px;border:0;outline:none;text-decoration:none">';
+  const foodHero=branding?.hero_visible===false?"":'<div style="width:100%;max-height:260px;overflow:hidden;background:'+soft+'"><img src="'+esc(heroUrl)+'" alt="'+(better?'Fresh meal planning inspiration':'Beginner-friendly workout inspiration')+'" width="580" style="display:block;width:100%;height:auto;max-height:260px;object-fit:cover"></div>';
+ const html='<div style="margin:0;padding:28px 14px;background:'+page+';font-family:Arial,Helvetica,sans-serif;color:#242321"><div style="max-width:580px;margin:0 auto;background:'+cardColor+';border:1px solid #e5dfd6;border-radius:18px;overflow:hidden">'+foodHero+'<div style="padding:28px 28px 12px"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px"><tr><td valign="middle" width="72" style="padding:0 12px 0 0">'+logoMarkup+'</td><td valign="middle" style="font-size:11px;font-weight:bold;letter-spacing:2px;color:#a85e70">'+esc(name.toUpperCase())+'</td></tr></table><p style="margin:0 0 10px;color:#77716a;font-size:14px">'+greeting+',</p><h1 style="margin:0 0 16px;font-size:28px;line-height:1.2;font-weight:600">'+esc(c.title)+'</h1><p style="margin:0;color:'+textColor+';font-size:15px;line-height:1.75">'+esc(c.body)+'</p><p style="margin:28px 0"><a href="'+esc(url)+'" style="display:inline-block;padding:14px 22px;background:'+buttonColor+';color:#fff;border-radius:999px;text-decoration:none;font-weight:bold;font-size:12px;letter-spacing:.5px">'+esc(c.cta)+'</a></p><p style="margin:0 0 24px;color:#77716a;font-size:13px;line-height:1.6">'+(locale==="es"?"Con cariño,":"With care,")+'<br><strong>'+esc(name)+'</strong></p></div><div style="border-top:1px solid #e5dfd6;padding:18px 28px;background:'+page+'"><p style="margin:0;color:#77716a;font-size:11px;line-height:1.6">'+esc(footer)+' <a href="'+esc(unsubscribe)+'" style="color:'+accent+'"> '+(locale==="es"?"Administrar preferencias":"Manage preferences")+'</a></p></div></div></div>';
  const textBody=c.title+"\n\n"+c.body+"\n\n"+c.cta+": "+url+"\n\n"+footer+"\n"+unsubscribe;
  return {subject:c.subject,html,text:textBody,unsubscribe};
 }
@@ -77,8 +82,17 @@ const finishSql=`WITH finished AS (UPDATE slg_private.app_email_release SET stat
  provider_message_id=CASE WHEN $2='accepted' THEN $3 ELSE e.provider_message_id END,
  locked_at=NULL,last_error=CASE WHEN $2='accepted' THEN NULL ELSE $2 END
  FROM finished f WHERE e.id=f.event_id AND e.status='sending' RETURNING e.id`;
-async function deliverAppEmail(env,e,send,native=false){
- const content=emailMarkup({name:e.name,app_url:e.app_url},e,e,e.locale==="es"?"es":"en",native);
+// A saved Studio-wide design is optional; missing settings or a query outage
+// must never interrupt previously approved welcome or follow-up delivery.
+async function activeGymEmailBranding(query){
+ try{
+  const rows=await query("SELECT settings FROM slg_private.studio_email_branding WHERE template_key='default' ORDER BY updated_at DESC LIMIT 2",[]);
+  if(rows.length!==1)return null;
+  return {...emailDesignDefaults,...normalizeDesign(rows[0].settings)};
+ }catch{return null}
+}
+async function deliverAppEmail(env,e,send,native=false,branding=null){
+ const content=emailMarkup({name:e.name,app_url:e.app_url},e,e,e.locale==="es"?"es":"en",native,branding);
  let receipt=null;
  try{
   const response=await send("https://api.resend.com/emails",{method:"POST",redirect:"manual",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json","Idempotency-Key":e.idempotency_key},body:JSON.stringify({from:"Self Love Gym <hello@thelaunchera.com>",to:[e.recipient_email],reply_to:"hello@thelaunchera.com",subject:content.subject,html:content.html,text:content.text,headers:{"List-Unsubscribe":"<"+content.unsubscribe+">"}})});
@@ -87,7 +101,7 @@ async function deliverAppEmail(env,e,send,native=false){
  }catch{}
  return receipt;
 }
-async function runNativeQueue(env,query,send,start){
+async function runNativeQueue(env,query,send,start,branding){
  let claimed=0,accepted=0,cancelled=0,needsReview=0;
  for(let i=0;i<10;i++){
   const rows=await query(nativeClaimSql,[start]);
@@ -101,7 +115,7 @@ async function runNativeQueue(env,query,send,start){
    if(result.length!==1)throw Error("Native cancellation not confirmed");
    cancelled++;continue;
   }
-  const receipt=await deliverAppEmail(env,e,send,true);
+  const receipt=await deliverAppEmail(env,e,send,true,branding);
   const result=await query(nativeFinishSql,[id,receipt?"accepted":"needs_review",receipt]);
   if(result.length!==1)throw Error("Native provider result not recorded; manual reconciliation required");
   if(receipt)accepted++;else needsReview++;
@@ -121,12 +135,14 @@ export async function runAppEmailCron(env,query,send=fetch){
  if(mode==="native-send"){
   const start=nativeStart(env);
   if(!nativeIsolationReady(env)||!start||!env.RESEND_API_KEY)return {mode:"blocked",sent:0};
-  const native=await runNativeQueue(env,query,send,start);
+  const branding=await activeGymEmailBranding(query);
+  const native=await runNativeQueue(env,query,send,start,branding);
   return {mode:"native-send",native};
  }
  // Activation requires a separate verified legacy cutover and functioning Neon unsubscribe.
  // Both flags remain absent until those checks are certified. Historical rows are never approved here.
  if(env.APP_EMAIL_LEGACY_RETIRED!=="true"||env.APP_EMAIL_NEON_UNSUBSCRIBE_VERIFIED!=="true"||!env.RESEND_API_KEY)return {mode:"blocked",sent:0};
+ const branding=await activeGymEmailBranding(query);
  let claimed=0,accepted=0,cancelled=0,needsReview=0;
  for(let i=0;i<10;i++){
   const rows=await query(claimSql,[]);
@@ -145,13 +161,13 @@ export async function runAppEmailCron(env,query,send=fetch){
    if(result.length!==1)throw Error("Cancellation not confirmed");
    cancelled++;continue;
   }
-  const receipt=await deliverAppEmail(env,e,send);
+  const receipt=await deliverAppEmail(env,e,send,false,branding);
   // Never auto-retry ambiguous provider results, including a crash after acceptance.
   const result=await query(finishSql,[id,receipt?"accepted":"needs_review",receipt]);
   if(result.length!==1)throw Error("Provider result not recorded; manual reconciliation required");
   if(receipt)accepted++;else needsReview++;
  }
  const start=nativeStart(env);
- const native=start?await runNativeQueue(env,query,send,start):null;
+ const native=start?await runNativeQueue(env,query,send,start,branding):null;
  return {mode:"send",claimed,accepted,cancelled,needsReview,...(native?{native}:{})};
 }
