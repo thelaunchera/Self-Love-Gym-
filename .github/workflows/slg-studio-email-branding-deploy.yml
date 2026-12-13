@@ -27,7 +27,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: slg-api-production-email-design
+  group: slg-cloudflare-preflight
   cancel-in-progress: false
 jobs:
   no-send-qa:
