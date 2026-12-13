@@ -922,20 +922,20 @@ function createStudioEmailDesignPanel(initialTemplate="default"){
  }
  panel.append(fields);
  const images=make("div","");images.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:10px 0";
- const assetIds={logo_asset_id:null,hero_asset_id:null},previews={};
+ const assetIds={logo_asset_id:null,hero_asset_id:null},visible={logo_visible:true,hero_visible:true},previews={};
  for(const [key,title] of [["logo_asset_id",studioLang==="es"?"Logo":"Logo"],["hero_asset_id",studioLang==="es"?"Foto del correo":"Email photo"]]){
   const area=make("label","field");area.append(make("span","",title));
   const file=make("input");file.type="file";file.accept="image/png,image/jpeg,image/webp";file.setAttribute("aria-label",title);
   const preview=make("img");preview.alt=title;preview.hidden=true;preview.style.cssText="max-width:100%;max-height:120px;object-fit:contain";
   const remove=make("button","btn small ghost",studioLang==="es"?"Quitar imagen":"Remove image");remove.type="button";
-  remove.addEventListener("click",()=>{assetIds[key]=null;preview.hidden=true;file.value="";updatePreview()});
+  remove.addEventListener("click",()=>{assetIds[key]=null;visible[key==="logo_asset_id"?"logo_visible":"hero_visible"]=false;preview.hidden=true;file.value="";updatePreview()});
   file.addEventListener("change",async()=>{const original=file.files?.[0];if(!original)return;const status=panel.querySelector("[data-email-design-status]");status.textContent=studioLang==="es"?"Subiendo imagen…":"Uploading image…";
    try{
     const blob=await prepareStudioEmailImage(original);
     const encoded=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=reject;reader.readAsDataURL(blob)});
     const result=await studioNeonCall("/studio/email/branding",{action:"upload",mime:blob.type,data:encoded});
     if(!result?.asset_id)throw Error("Image upload was not confirmed");
-    assetIds[key]=result.asset_id;preview.src=result.url;preview.hidden=false;status.textContent=studioLang==="es"?"Imagen subida; guarda el diseño para aplicarla.":"Image uploaded. Save the design to apply it.";updatePreview();
+    assetIds[key]=result.asset_id;visible[key==="logo_asset_id"?"logo_visible":"hero_visible"]=true;preview.src=result.url;preview.hidden=false;status.textContent=studioLang==="es"?"Imagen subida; guarda el diseño para aplicarla.":"Image uploaded. Save the design to apply it.";updatePreview();
    }catch(e){status.textContent=studioLang==="es"?"La imagen no se pudo subir. Usa PNG, JPG o WebP de hasta 1 MB.":"Image upload failed. Use PNG, JPG or WebP under 1 MB."}finally{file.value=""}
   });
   previews[key]=preview;area.append(file,preview,remove);images.append(area);
@@ -943,19 +943,19 @@ function createStudioEmailDesignPanel(initialTemplate="default"){
  panel.append(images);
  const sample=make("div","");sample.style.cssText="padding:14px;border-radius:12px;border:1px solid #ddd;margin:10px 0";
  const sampleCard=make("div","");sampleCard.style.cssText="padding:16px;border-radius:10px";
- const sampleText=make("p","",studioLang==="es"?"Hola, este es un ejemplo de tu mensaje personalizado.":"Hi, this is a preview of your branded message.");
+ const sampleLogo=make("img");sampleLogo.alt="Self Love Gym logo";sampleLogo.style.cssText="display:block;max-width:140px;max-height:110px;object-fit:contain;margin:0 auto 12px";const sampleBrand=make("strong","","SELF LOVE GYM");sampleBrand.style.cssText="display:block;text-align:center;letter-spacing:3px;margin:0 0 12px";const sampleHero=make("img");sampleHero.alt="Email photo";sampleHero.style.cssText="display:block;width:100%;max-height:170px;object-fit:cover;margin:0 0 12px";const sampleText=make("p","",studioLang==="es"?"Hola, este es un ejemplo de tu mensaje personalizado.":"Hi, this is a preview of your branded message.");
  const sampleLink=make("strong","",studioLang==="es"?"SELF LOVE GYM · Ver detalles":"SELF LOVE GYM · View details");
- sampleCard.append(sampleText,sampleLink);sample.append(sampleCard);panel.append(sample);
+ sampleCard.append(sampleLogo,sampleBrand,sampleHero,sampleText,sampleLink);sample.append(sampleCard);panel.append(sample);
  const actions=make("div","action-row"),save=make("button","btn pink",studioLang==="es"?"Guardar diseño":"Save design"),status=make("div","mini-note");
  save.type="button";status.setAttribute("data-email-design-status","");status.setAttribute("role","status");actions.append(save);panel.append(actions,status);
  const imageUrl=id=>id?"https://slg-api.thelaunchera.workers.dev/studio/email/asset/"+id:null;
  function updatePreview(){
-  sample.style.background=inputs.background.value;sampleCard.style.background=inputs.card.value;sampleText.style.color=inputs.text.value;sampleLink.style.color=inputs.button.value;sampleCard.style.borderTop="4px solid "+inputs.accent.value;
+  sample.style.background=inputs.background.value;sampleCard.style.background=inputs.card.value;sampleText.style.color=inputs.text.value;sampleLink.style.color=inputs.button.value;sampleBrand.style.color=inputs.accent.value;sampleCard.style.borderTop="4px solid "+inputs.accent.value;sampleLogo.hidden=!assetIds.logo_asset_id||!visible.logo_visible;sampleBrand.hidden=!sampleLogo.hidden;sampleHero.hidden=!visible.hero_visible;if(!sampleLogo.hidden)sampleLogo.src=imageUrl(assetIds.logo_asset_id);if(!sampleHero.hidden)sampleHero.src=imageUrl(assetIds.hero_asset_id)||"https://gym.thelaunchera.com/self-love-gym/photos/contact.png";
  }
  for(const input of Object.values(inputs))input.addEventListener("input",updatePreview);
  function fill(design){
   for(const [key,input]of Object.entries(inputs))input.value=design[key]||"#ffffff";
-  for(const key of Object.keys(assetIds)){assetIds[key]=design[key]||null;previews[key].hidden=!assetIds[key];if(assetIds[key])previews[key].src=imageUrl(assetIds[key]);}
+  for(const key of Object.keys(assetIds)){assetIds[key]=design[key]||null;visible[key==="logo_asset_id"?"logo_visible":"hero_visible"]=design[key==="logo_asset_id"?"logo_visible":"hero_visible"]!==false;previews[key].hidden=!assetIds[key];if(assetIds[key])previews[key].src=imageUrl(assetIds[key]);}
   updatePreview();
  }
  let loaded=false;
@@ -970,7 +970,7 @@ function createStudioEmailDesignPanel(initialTemplate="default"){
  save.addEventListener("click",async()=>{
   if(!loaded){status.textContent=studioLang==="es"?"Abre y carga el diseño primero.":"Load the design first.";return}
   save.disabled=true;status.textContent=studioLang==="es"?"Guardando…":"Saving…";
-  const settings={...Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value])),...assetIds,logo_visible:true,hero_visible:true};
+  const settings={...Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value])),...assetIds,...visible};
   try{const result=await studioNeonCall("/studio/email/branding",{action:"save",template_key:template.value,settings});fill(result.design);status.textContent=studioLang==="es"?"Diseño guardado en Neon. Se aplicará a los próximos mensajes.":"Design saved in Neon for future messages."}
   catch{status.textContent=studioLang==="es"?"No se pudo guardar. Comprueba tu sesión.":"Save failed. Check your session."}
   finally{save.disabled=false}
