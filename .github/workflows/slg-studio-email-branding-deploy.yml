@@ -43,6 +43,9 @@ jobs:
       - name: Email rendering, receipt security and Studio regression
         run: |
           set -eu
+          npx --yes wrangler@4.50.0 versions deploy --help > "$RUNNER_TEMP/slg-wrangler-help.txt"
+          grep -q -- "--dry-run" "$RUNNER_TEMP/slg-wrangler-help.txt"
+          grep -q -- "--yes" "$RUNNER_TEMP/slg-wrangler-help.txt"
           node --test cloudflare/slg-api/coach-email-design.test.mjs
           node --test cloudflare/slg-api/coach-resend-delivery.test.mjs
           node --test cloudflare/slg-api/studio-email-design.test.mjs
@@ -193,9 +196,13 @@ jobs:
             exit "$result"
           }
           trap rollback EXIT
-          jq -n --arg id "$candidate" '{strategy:"percentage",versions:[{percentage:100,version_id:$id}]}' > "$work/deploy.json"
-          curl -fsS --max-time 45 -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/deploy.json" "$base/deployments" > "$work/deployed.json"
-          jq -e '.success==true' "$work/deployed.json" >/dev/null
+          # Promote only the already verified version. Never run wrangler deploy or triggers deploy.
+          printf 'name = "slg-api"\n' > "$work/wrangler.toml"
+          export CLOUDFLARE_ACCOUNT_ID="$account" WRANGLER_SEND_METRICS=false
+          npx --yes wrangler@4.50.0 versions deploy "$candidate@100%" --config "$work/wrangler.toml" --yes --dry-run > "$work/wrangler-preflight.log" 2>&1 || { echo "::error::Wrangler promotion dry-run failed."; exit 1; }
+          curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/before-wrangler.json"
+          jq -n -e --slurpfile a "$work/lease.json" --slurpfile b "$work/before-wrangler.json" '($a[0].result.deployments[0]|{id,versions})==($b[0].result.deployments[0]|{id,versions})' >/dev/null || { echo "::error::Concurrent Worker deployment; stop."; exit 1; }
+          npx --yes wrangler@4.50.0 versions deploy "$candidate@100%" --config "$work/wrangler.toml" --yes > "$work/wrangler-deploy.log" 2>&1 || { echo "::error::Wrangler promotion failed."; exit 1; }
           verified=false
           for attempt in 1 2 3 4 5 6 7 8; do
             curl -fsS --max-time 30 -H "$auth" "$base/deployments" > "$work/after.json"
