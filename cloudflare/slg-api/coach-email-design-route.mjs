@@ -21,7 +21,13 @@ export async function coachEmailDesignRoute(req,env,{authenticate,query}){
  if(!subject)return json({error:"Unauthorized"},401);
  const owners=await query(workoutOwnerSql,[subject]);
  if(owners.length!==1)return json({error:"Forbidden"},403);
- const result=await studioEmailDesignAction({request:req,env:scopedEnv(env),query:scopedQuery(query),ownerId:owners[0].ownerId});
+ const raw=await req.text();
+ if(raw.length>1700000)return json({error:"Image too large"},413);
+ let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid request"},400)}
+ if(!body||typeof body!=="object"||Array.isArray(body)||!["read","save","upload"].includes(body.action)|| (body.template_key!==undefined&&body.template_key!=="default"))return json({error:"Invalid design action"},422);
+ if(body.action==="save")body.template_key="default";
+ const request=new Request(req.url,{method:"POST",headers:req.headers,body:JSON.stringify(body)});
+ const result=await studioEmailDesignAction({request,env:scopedEnv(env),query:scopedQuery(query),ownerId:owners[0].ownerId});
  const data=await result.json();
  if(data.url)data.url=data.url.replace("/studio/email/asset/","/coach/email/asset/");
  return json(data,result.status);
