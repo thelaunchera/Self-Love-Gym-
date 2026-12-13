@@ -343,8 +343,8 @@ export default {async scheduled(controller,env){
    const row=rows[0],to=String(row.email||"").trim().toLowerCase();
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))return json({error:"Invalid inquiry email"},422);
    const esc=(v)=>v.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
-   const displayName=String(row.full_name||"there").split(/\\s+/)[0];
-   const safeName=esc(displayName),safeMessage=esc(message).replaceAll("\\n","<br>");
+   const displayName=String(row.full_name||"there").split(/\s+/)[0];
+   const safeName=esc(displayName),safeMessage=esc(message).replaceAll("\n","<br>");
    const emailSubject=mailSubject||(mode==="follow_up"?"Following up — Self Love Gym":"Re: "+String(row.topic||"Self Love Gym inquiry"));
    const locale=String(row.locale||"en")==="es"?"es":"en";
    const design=await readDesign(queryDb,admin[0].ownerId,mode==="follow_up"?"inquiry_follow_up":"inquiry_reply");
