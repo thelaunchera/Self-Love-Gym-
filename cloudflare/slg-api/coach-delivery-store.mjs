@@ -31,7 +31,7 @@ const cohort=`q.event_type='new_client' AND q.created_at >= $1::timestamptz
  AND q.scheduled_at<=now() AND q.next_attempt_at<=now()`;
 const snapshot=`q.id::text AS id,q.coach_id::text AS coach_id,q.event_type,q.status,q.attempt_count,
  q.approved_by::text AS approved_by,q.approved_at::text AS approved_at,q.locked_at::text AS locked_at,
- q.sent_at::text AS sent_at,q.provider_message_id,q.recipient,q.subject,q.body,q.locale,
+ q.sent_at::text AS sent_at,q.provider_message_id,q.recipient,q.subject,q.body,q.locale,q.approved_design_snapshot,
  lower(btrim(a.email)) AS reply_to,a.raw_user_meta_data->'coach_business_profile'->>'name' AS brand,
  c.client_created_at`;
 const joins=`JOIN auth.users a ON a.id=q.coach_id
@@ -82,7 +82,7 @@ export function createCoachDeliveryStore(query,start){
  return {
   async claim(){const rows=await query(coachDeliveryClaimSql,[start]);if(rows.length===0)return null;if(rows.length!==1)throw Error('Unexpected delivery claim');params(rows[0]);return rows[0]},
   read,
-  async revalidate(row){const current=await read(row);return !!current&&comparable.every(k=>current[k]===row[k]);},
+  async revalidate(row){const current=await read(row);return !!current&&comparable.every(k=>current[k]===row[k])&&JSON.stringify(current.approved_design_snapshot??null)===JSON.stringify(row.approved_design_snapshot??null);},
   async finish(claim,result){
    const accepted=result?.state==='accepted',held=result?.state==='needs_review';
    if(!accepted&&!held)throw Error('Invalid terminal result');

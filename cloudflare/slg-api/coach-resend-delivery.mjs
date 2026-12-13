@@ -1,3 +1,4 @@
+import {renderCoachEmail} from "./coach-email-render.mjs";
 // Isolated direct delivery transport. No scheduling or database mutations here.
 // The private dispatcher atomically claims and revalidates the exact approved
 // draft. Automatic mode requires authoritative inbound lookup; independently
@@ -11,7 +12,7 @@ function validClaim(row){
 }
 export function coachResendPayload(row){
  if(!validClaim(row))throw Error("Invalid coach delivery claim");
- return {from:row.brand.trim()+" <hello@thelaunchera.com>",to:[row.recipient],reply_to:row.reply_to,subject:row.subject,text:row.body,html:'<div lang="'+row.locale+'" style="font-family:Arial,sans-serif;color:#242321;max-width:580px;margin:auto"><p style="font-size:14px;font-weight:bold">'+esc(row.brand.trim())+'</p><div style="white-space:pre-wrap;line-height:1.7">'+esc(row.body)+'</div></div>'};
+ return {from:row.brand.trim()+" <hello@thelaunchera.com>",to:[row.recipient],reply_to:row.reply_to,subject:row.subject,text:row.body,html:row.approved_design_snapshot!=null?renderCoachEmail(row,row.approved_design_snapshot):'<div lang="'+row.locale+'" style="font-family:Arial,sans-serif;color:#242321;max-width:580px;margin:auto"><p style="font-size:14px;font-weight:bold">'+esc(row.brand.trim())+'</p><div style="white-space:pre-wrap;line-height:1.7">'+esc(row.body)+'</div></div>'};
 }
 const hold=reason=>({state:"needs_review",reason});
 export async function deliverCoachClaim(env,row,{verifyInbound,revalidate,send=fetch,now=Date.now}={}){

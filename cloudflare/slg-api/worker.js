@@ -1,3 +1,4 @@
+import {coachEmailDesignRoute,coachEmailAsset} from "./coach-email-design-route.mjs";
 import {studioEmailAsset,studioEmailDesignAction,studioEmailStatusAction,readDesign,renderInquiryEmail} from "./studio-email-design.mjs";
 import {handleWorkoutDownload} from "./coach-workout-download.mjs";
 import { handleCoachPrivateMedia } from "./coach-private-media-route.mjs";
@@ -245,6 +246,15 @@ export default {async scheduled(controller,env){
   query:(q,p)=>sql(env,q,p)
  });
  if(path==="/coach/media/legacy-import"||path.startsWith("/coach/media/legacy-import/"))return handleLegacyMediaImport(req,env,{
+  authenticate:async request=>{
+   const {authBase,production}=appAuthRuntime(env);
+   if(!production||env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER!==new URL(authBase).origin)return null;
+   return validateJwt(request,env,true);
+  },
+  query:(q,p)=>sql(env,q,p)
+ });
+ if(path.startsWith("/coach/email/asset/"))return coachEmailAsset(req,env,(q,p)=>sql(env,q,p));
+ if(path==="/coach/email/branding")return coachEmailDesignRoute(req,env,{
   authenticate:async request=>{
    const {authBase,production}=appAuthRuntime(env);
    if(!production||env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER!==new URL(authBase).origin)return null;

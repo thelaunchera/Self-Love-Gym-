@@ -1,5 +1,6 @@
 import "./qa-coach-email-draft-persistence-sql.mjs";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {approveCoachNewClientDraft} from "../neon/functions/coach-auth-bridge/coach-draft-approval.js";
 // The imported fixture enforces disposable localhost PostgreSQL and no live credentials.
@@ -7,6 +8,10 @@ const run=sql=>{const p=spawnSync("psql",["-X","-q","-A","-t","-v","ON_ERROR_STO
 const quote=v=>"'"+String(v).replaceAll("'","''")+"'";
 run("ALTER TABLE public.coach_email_queue ADD COLUMN locked_at timestamptz, ADD COLUMN sent_at timestamptz, ADD COLUMN provider_message_id text, ADD COLUMN last_error text; UPDATE public.coach_subscriptions SET checkout_verified=true;");
 const owner="11111111-1111-4111-8111-111111111111",other="33333333-3333-4333-8333-333333333333";
+run("CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;");
+for(const name of ["20261213_slg_coach_email_branding.sql","20261213_slg_coach_email_approved_design.sql"])run(readFileSync(new URL("../neon/migrations/"+name,import.meta.url),"utf8"));
+assert.equal(run("SELECT has_table_privilege('anon','slg_private.coach_email_branding','SELECT') OR has_table_privilege('authenticated','slg_private.coach_email_branding','SELECT');"),"f");
+run("INSERT INTO slg_private.coach_email_branding(coach_id,template_key,settings) VALUES ('"+owner+"','default',jsonb_build_object('accent','#123456'));");
 const draft=JSON.parse(run("SELECT row_to_json(s) FROM (SELECT id,recipient,subject,body,locale FROM public.coach_email_queue) s;"));
 const sql=async(strings,...args)=>{
  const q=strings.reduce((out,s,i)=>out+s+(i<args.length?quote(args[i]):""),"");
@@ -27,6 +32,9 @@ assert.equal((await approveCoachNewClientDraft(sql,owner,draft,opts))[0],409);
 run("UPDATE public.coach_workspaces SET workspace=jsonb_set(workspace,'{clients,0,status}','\"Active\"'::jsonb);");
 assert.equal(run("SELECT status FROM public.coach_email_queue;"),"needs_review");
 assert.equal((await approveCoachNewClientDraft(sql,owner,draft,opts))[0],200);
+assert.equal(run("SELECT approved_design_snapshot->>'accent' FROM public.coach_email_queue;"),"#123456");
+run("UPDATE slg_private.coach_email_branding SET settings=jsonb_build_object('accent','#654321');");
+assert.equal(run("SELECT approved_design_snapshot->>'accent' FROM public.coach_email_queue;"),"#123456");
 assert.equal(run("SELECT status||':'||attempt_count||':'||(approved_by=coach_id)::text||':'||(provider_message_id IS NULL)::text FROM public.coach_email_queue;"),"pending:0:true:true");
 assert.equal((await approveCoachNewClientDraft(sql,owner,draft,opts))[0],409);
 console.log("PostgreSQL approval: gate, cross-owner rejection, stale snapshot, revocation, membership, exact approval and replay guard passed.");
