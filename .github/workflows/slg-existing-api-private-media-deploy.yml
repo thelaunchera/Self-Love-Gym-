@@ -1,6 +1,12 @@
 name: SLG existing API private media deployment
 on:
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'Explicit legacy private-download recovery release (not routine CI)'
+        type: boolean
+        required: true
+        default: false
   pull_request:
     branches: [main]
     paths:
@@ -66,7 +72,7 @@ jobs:
           fi
   deploy:
     needs: validate
-    if: github.repository == 'thelaunchera/Self-Love-Gym-' && github.ref == 'refs/heads/main'
+    if: github.repository == 'thelaunchera/Self-Love-Gym-' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy == true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
