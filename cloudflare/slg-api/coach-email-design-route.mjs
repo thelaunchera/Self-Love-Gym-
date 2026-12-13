@@ -25,12 +25,14 @@ export async function coachEmailDesignRoute(req,env,{authenticate,query}){
  if(raw.length>1700000)return json({error:"Image too large"},413);
  let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid request"},400)}
  if(!body||typeof body!=="object"||Array.isArray(body)||!["read","save","upload"].includes(body.action)|| (body.template_key!==undefined&&body.template_key!=="default"))return json({error:"Invalid design action"},422);
+ if(body.expectedOwnerId!==owners[0].ownerId)return json({error:"Forbidden"},403);
+ delete body.expectedOwnerId;
  if(body.action==="save")body.template_key="default";
  const request=new Request(req.url,{method:"POST",headers:req.headers,body:JSON.stringify(body)});
  const result=await studioEmailDesignAction({request,env:scopedEnv(env),query:scopedQuery(query),ownerId:owners[0].ownerId});
  const data=await result.json();
  if(data.url)data.url=data.url.replace("/studio/email/asset/","/coach/email/asset/");
- return json(data,result.status);
+ return json({...data,ownerId:owners[0].ownerId},result.status);
  }catch{return json({error:"Design unavailable"},503)}
 }
 export async function coachEmailAsset(req,env,query){
