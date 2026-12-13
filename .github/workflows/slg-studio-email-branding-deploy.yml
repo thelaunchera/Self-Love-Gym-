@@ -150,7 +150,10 @@ jobs:
           (cd "$work/previous" && npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/previous.mjs")
           cmp -s "$work/previous.mjs" "$work/active.mjs" || { echo "::error::Deployed Worker differs from previous main source; stop rather than overwrite another agent."; exit 1; }
           npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/candidate.mjs"
-          ! cmp -s "$work/active.mjs" "$work/candidate.mjs" || { echo "::error::No production Worker change to deploy."; exit 1; }
+          if cmp -s "$work/active.mjs" "$work/candidate.mjs"; then
+            echo "No Worker source changes; production configuration verified, deployment skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           jq -n --arg active "$active" --slurpfile a "$work/active.json" --slurpfile s "$work/settings.json" --rawfile code "$work/candidate.mjs" '{main_module:"worker.mjs",modules:[{name:"worker.mjs",content_type:"application/javascript+module",content_base64:($code|@base64)}],bindings:($a[0].result.resources.bindings|map({name,type:"inherit",version_id:$active}))}+(if $s[0].result.compatibility_date then {compatibility_date:$s[0].result.compatibility_date} else {} end)+(if ($s[0].result.compatibility_flags|type)=="array" then {compatibility_flags:$s[0].result.compatibility_flags} else {} end)' > "$work/upload.json"
           http=$(curl -sS --max-time 60 -o "$work/created.json" -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @"$work/upload.json" "$versions")
           [[ "$http" == 200 || "$http" == 201 ]] || { echo "::error::Cloudflare refused candidate (HTTP $http)."; exit 1; }
