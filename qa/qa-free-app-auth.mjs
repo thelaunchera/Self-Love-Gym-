@@ -181,3 +181,14 @@ const analyticsSource=readFileSync("public/self-love-gym/analytics.js","utf8");
 new Script(analyticsSource,{filename:"analytics.js"});
 assert(analyticsSource.includes("https://slg-api.thelaunchera.workers.dev/analytics/events")&&!/supabase\.co|sb_publishable_|apikey/.test(analyticsSource),"Analytics must send only to the existing Gym Worker");
 for(const page of [workout,eating,readFileSync("public/self-love-gym/index.html","utf8")])assert(page.includes("analytics.js?v=20261214-neon"),"Public Gym pages must load the new Analytics version");
+
+// Mini Planner uses its existing protected issuer, never a duplicate Gym email delivery.
+{
+ const landing=readFileSync("public/self-love-gym/index.html","utf8");
+ const link=landing.match(/<a\b[^>]*id="slg-mini-planner-link"[^>]*>/g)||[];
+ assert.equal(link.length,1);
+ assert(link[0].includes('href="https://thelaunchera.com/pop-and-peel/planners/mini/?lang=en"'));
+ assert(!/target=|download=/.test(link[0]));
+ assert(landing.includes('plannerLink.href="https://thelaunchera.com/pop-and-peel/planners/mini/?lang="+(v==="es"?"es":"en")'));
+ assert(!landing.includes('freebie_key:"mini_planner"'));
+}
