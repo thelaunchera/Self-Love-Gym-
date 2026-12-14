@@ -1,8 +1,7 @@
 (()=>{"use strict";
-const endpoint="https://atrkarecooxkzmpkxrdu.supabase.co/rest/v1/slg_usage_events";
-const key="sb_publishable_1gFrwfVfMlw1JkA1DRGb6g_eSLokc7H";
+const endpoint="https://slg-api.thelaunchera.workers.dev/analytics/events";
 const host=location.hostname.toLowerCase();
-if(!["gym.thelaunchera.com","thelaunchera.com","www.thelaunchera.com","app.thelaunchera.com"].includes(host))return;
+if(!["gym.thelaunchera.com"].includes(host))return;
 const path=location.pathname;
 if(path.startsWith("/self-love-gym/studio/"))return;
 const bot=/bot|crawler|spider|headless|lighthouse|pagespeed|playwright|puppeteer|selenium|webdriver|monitor|uptime|facebookexternalhit|whatsapp|slackbot|discordbot|twitterbot/i;
@@ -28,8 +27,8 @@ const language=(document.documentElement.lang||navigator.language||"en").toLower
 let surface=path.startsWith("/workout/")||path.startsWith("/eating/")||path.includes("free-workout")||path.includes("free-app")||host==="app.thelaunchera.com"?"free_app":path.startsWith("/apps/self-love-gym/")||path.startsWith("/self-love-gym/coach")?"coach_panel":"landing";
 function track(eventType,meta={}){
  try{
-  fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json","apikey":key,"Authorization":"Bearer "+key,"Prefer":"return=minimal"},keepalive:true,credentials:"omit",
-   body:JSON.stringify({visitor_id:visitorId,session_id:sessionId,event_type:eventType,surface,created_at:new Date().toISOString(),page_path:path,referrer_host:referrer,traffic_source:source,traffic_medium:utm.medium,traffic_campaign:utm.campaign,device_category:device,language,event_meta:meta})
+  fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},keepalive:true,credentials:"omit",
+   body:JSON.stringify({visitor_id:visitorId,session_id:sessionId,event_type:eventType,surface,created_at:new Date().toISOString(),page_path:path,referrer_host:referrer,traffic_source:source,traffic_medium:utm.medium,traffic_campaign:utm.campaign,device_category:device,language,event_meta:Object.fromEntries(Object.entries(meta).filter(([k])=>["percent","app","action","destination","entry_path"].includes(k)))})
   }).catch(()=>{});
  }catch{}
 }
