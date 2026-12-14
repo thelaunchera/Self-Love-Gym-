@@ -43,6 +43,10 @@ globalThis.fetch = async (url, options) => {
       assert.equal(JSON.parse(params[0]).id,"evt_SyntheticQA123");
       return Response.json({rows:[{result:commercialResult}]});
     }
+    if(query.includes("SELECT 1 AS found FROM public.slg_inquiries"))return Response.json({rows:[]});
+    if(query.includes("INSERT INTO public.slg_inquiries"))return Response.json({rows:[{id:"11111111-1111-4111-8111-111111111111"}]});
+    if(query.includes("UPDATE public.slg_inquiries SET ack_attempt_at"))return Response.json({rows:[{id:"11111111-1111-4111-8111-111111111111"}]});
+    if(query.includes("UPDATE public.slg_inquiries SET ack_status"))return Response.json({rows:[]});
     if (query.includes("INSERT INTO public.slg_freebie_orders")) {
       return Response.json({ rows: deliveryLimit ? [] : [{ id: "synthetic-queue-row" }] });
     }
@@ -103,6 +107,23 @@ try {
   assert.equal(invalidOrigin.status, 403);
   assert.equal(requests.length, 0);
 
+
+  {
+    const inquiry={submission_id:"22222222-2222-4222-8222-222222222222",name:"QA <synthetic>",email:"qa@example.invalid",message:"Synthetic contact request",topic:"general",locale:"es"};
+    const call=(payload,o=origin)=>inspect(new Request("https://worker.example.invalid/inquiries",{method:"POST",headers:{Origin:o,"Content-Type":"application/json"},body:JSON.stringify(payload)}),{...env,ENABLE_STUDIO_CORE_PRODUCTION:"true"});
+    requests=[];
+    assert.equal((await call(inquiry,"https://invalid.example")).status,403);
+    assert.equal((await call({...inquiry,email:"bad"})).status,422);
+    assert.equal((await call({...inquiry,website:"bot"})).status,200);
+    assert.equal(requests.length,0);
+    assert.equal((await call(inquiry)).body.ok,true);
+    assert.equal(requests.length,5);
+    const mail=requests.find(x=>x.address==="https://api.resend.com/emails");
+    assert.match(mail.options.headers["Idempotency-Key"],/^slg-inquiry-/);
+    assert.deepEqual(JSON.parse(mail.options.body).to,[inquiry.email]);
+    assert.match(requests.at(-1).options.body,/ack_provider_id/);
+    requests=[];
+  }
 
   // Real Ed25519 signatures, simulated SQL only; never call a real Auth/Stripe provider.
   {
