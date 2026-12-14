@@ -180,6 +180,10 @@ jobs:
           cmp -s "$work/bundle.mjs" "$work/candidate.mjs"
           probe(){
             local url="$1" status route
+            status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$url/inquiries" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
+            [[ "$status" == 422 ]] || { echo "::error::Public inquiry validation HTTP $status"; return 1; }
+            status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$url/inquiries" -H 'Origin: https://invalid.example' -H 'Content-Type: application/json' --data '{}')
+            [[ "$status" == 403 ]] || { echo "::error::Public inquiry foreign origin HTTP $status"; return 1; }
             for route in apps/email/unsubscribe apps/email/unsubscribe-native; do
               status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X OPTIONS "$url/$route" -H 'Origin: https://gym.thelaunchera.com' -H 'Access-Control-Request-Method: POST')
               [[ "$status" == 204 ]] || { echo "::error::$route preflight HTTP $status"; return 1; }
