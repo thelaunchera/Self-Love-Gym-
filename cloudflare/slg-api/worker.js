@@ -151,6 +151,37 @@ export default {async scheduled(controller,env){
  const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"content-type, apikey, authorization","Cache-Control":"no-store","Vary":"Origin"};
  const json=(body,status=200)=>Response.json(body,{status,headers});
  if(path==="/"&&req.method==="GET")return json({service:"Self Love Gym API",version:"1.1.1"});
+ // Commercial checkout is deliberately fail-closed until the live receiver and dedicated key are certified.
+ if(path==="/stripe/commercial/checkout"){
+  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+  if(req.method!=="POST")return json({error:"Method not allowed"},405);
+  let body;
+  try{const raw=await req.text();if(raw.length>4096)return json({error:"Request too large"},413);body=JSON.parse(raw);}catch{return json({error:"Invalid request"},400);}
+  if(!body||typeof body!=="object"||Array.isArray(body)||!["config","create"].includes(body.action))return json({error:"Invalid request"},422);
+  if(body.action==="create"&&!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(body.requestId||""))return json({error:"Invalid request"},422);
+  try{
+   const runtime=appAuthRuntime(env);
+   if(!runtime.production)return json({error:"Billing unavailable"},503);
+   const rows=await runtime.queryDb("SELECT s.active_price_id,s.currency,s.trial_period_days,s.allow_promotion_codes,p.amount,p.currency AS price_currency,p.billing_interval,p.status FROM public.slg_billing_settings s JOIN public.slg_billing_prices p ON p.stripe_price_id=s.active_price_id WHERE s.singleton=true",[]);
+   if(rows.length!==1)return json({error:"Billing unavailable"},503);
+   const s=rows[0],amount=Number(s.amount),trial=Number(s.trial_period_days);
+   if(s.status!=="active"||s.billing_interval!=="month"||s.currency!=="usd"||s.price_currency!=="usd"||!Number.isSafeInteger(amount)||amount<=0||!Number.isSafeInteger(trial)||trial<0||trial>730||typeof s.allow_promotion_codes!=="boolean"||!/^price_[A-Za-z0-9]+$/.test(s.active_price_id))return json({error:"Billing unavailable"},503);
+   const ready=env.SLG_COMMERCIAL_CHECKOUT_ENABLED==="true"&&env.SLG_COMMERCIAL_WEBHOOK_ENABLED==="true"&&env.SLG_BILLING_WEBHOOK_SECRET?.startsWith("whsec_")&&env.SLG_BILLING_STRIPE_SECRET_KEY?.startsWith("sk_live_");
+   if(body.action==="config")return json({ok:true,amount,currency:s.currency,interval:s.billing_interval,trialPeriodDays:trial,allowPromotionCodes:s.allow_promotion_codes,checkoutReady:!!ready});
+   if(!ready)return json({error:"Secure checkout temporarily unavailable"},503);
+   const price=s.active_price_id,base="https://gym.thelaunchera.com/self-love-gym/";
+   const p=new URLSearchParams({"mode":"subscription","line_items[0][price]":price,"line_items[0][quantity]":"1","success_url":base+"thanks.html?session_id={CHECKOUT_SESSION_ID}","cancel_url":base+"#coach","automatic_tax[enabled]":"true","allow_promotion_codes":String(s.allow_promotion_codes),"payment_method_collection":"always","metadata[product_code]":"slg_coach_desk_monthly","metadata[price_id]":price,"metadata[trial_period_days]":String(trial),"subscription_data[metadata][product_code]":"slg_coach_desk_monthly","subscription_data[metadata][price_id]":price,"subscription_data[trial_settings][end_behavior][missing_payment_method]":"create_invoice"});
+   if(trial>0)p.set("subscription_data[trial_period_days]",String(trial));
+   const response=await fetch("https://api.stripe.com/v1/checkout/sessions",{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+env.SLG_BILLING_STRIPE_SECRET_KEY,"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":"slg-checkout-"+body.requestId.toLowerCase()},body:p.toString()});
+   if(!response.ok)return json({error:"Secure checkout temporarily unavailable"},503);
+   const session=await response.json();
+   if(!/^cs_live_[A-Za-z0-9]+$/.test(session.id||"")||session.livemode!==true||typeof session.url!=="string")return json({error:"Secure checkout temporarily unavailable"},503);
+   const url=new URL(session.url);
+   if(url.origin!=="https://checkout.stripe.com"||url.username||url.password)return json({error:"Secure checkout temporarily unavailable"},503);
+   return json({ok:true,url:url.href,sessionId:session.id});
+  }catch{return json({error:"Secure checkout temporarily unavailable"},503);}
+ }
  // Commercial Stripe webhook: independent from coach Stripe Apps OAuth.
  // Read-only, authenticated operational probe. Never expose role names or credentials.
  if(path==="/internal/commercial-readiness"){
