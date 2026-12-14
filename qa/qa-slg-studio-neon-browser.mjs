@@ -34,7 +34,7 @@ async function run(engine,options,label){
  const browser=await engine.launch({headless:true});
  const context=await browser.newContext(options);
  const page=await context.newPage(),errors=[],unintended=[];
- let loggedIn=false,adminAllowed=true,financeAllowed=true,financeUnavailable=false,logouts=0,studioCalls=0,financeCalls=0,otpRequests=0;
+ let loggedIn=false,adminAllowed=true,financeAllowed=true,financeUnavailable=false,logouts=0,studioCalls=0,financeCalls=0,analyticsCalls=0,otpRequests=0;
  const financeSummary={currency:'USD',grossCents:'998',refundCents:'150',netCents:'848',activeSubscriptions:1,paidInvoices:2,pendingAttribution:1};
  page.on('pageerror',e=>errors.push(String(e)));
  page.on('request',r=>{
@@ -71,6 +71,14 @@ async function run(engine,options,label){
    if(!adminAllowed||!financeAllowed)return r.fulfill({status:403,headers:cors,body:'{"error":"Forbidden"}'});
    if(financeUnavailable)return r.fulfill({status:503,headers:cors,body:'{"error":"Unavailable"}'});
    data.summary={...financeSummary};
+  }
+  else if(pathname==='/studio/analytics'){
+   analyticsCalls++;
+   assert.equal(r.request().method(),'POST');
+   const {days}=JSON.parse(r.request().postData()||'{}');
+   assert([7,30,90,365].includes(days));
+   if(!adminAllowed)return r.fulfill({status:403,headers:cors,body:'{"error":"Forbidden"}'});
+   data.data={range_days:days,totals:{visitors_all_time:0,visitors_7d:0,visitors_period:0,page_views_period:0,sessions_period:0},daily:[],pages:[],sources:[],devices:[],languages:[],events:[]};
   }
   else if(pathname==='/studio/inquiries')data.inquiries=[];
   else if(pathname==='/studio/freebies')data.freebies=[];
@@ -110,6 +118,14 @@ async function run(engine,options,label){
   for(const section of ['inquiries','products','freebies','notifications','editorial','analytics','integrations']){
    await page.evaluate(name=>document.querySelector('button[data-page="'+name+'"]').click(),section);
    await page.waitForFunction(name=>document.querySelector('#page-'+name)?.hidden===false,section);
+   if(section==='analytics'){
+    await page.waitForFunction(()=>document.querySelector('#analytics-summary .metric strong')?.textContent==='0');
+    assert(analyticsCalls>0,'Analytics must call the authenticated Worker');
+    const previous=analyticsCalls;
+    await page.locator('#analytics-range').selectOption('7');
+    await page.waitForFunction(()=>/Updated|Actualizado/.test(document.querySelector('#analytics-updated')?.textContent||''));
+    assert(analyticsCalls>previous,'Period selection must query Neon again');
+   }
   }
   await page.evaluate(()=>document.querySelector('button[data-page="products"]').click());
   await page.waitForFunction(()=>document.querySelector('#commercial-net')?.textContent?.includes('8.48'));
