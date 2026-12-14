@@ -1317,24 +1317,12 @@ const safeText=(tag,cls,txt)=>make(tag,cls,txt);
 let analyticsDays=30;
 const tr=(en,es)=>studioLang==="es"?es:en;
 function renderAnalyticsOwnerFilter(){
- if(STUDIO_NEON_ENABLED)return;
  const target=$("analytics-owner-filter");if(!target)return;target.replaceChildren();
  let excluded=false;try{excluded=localStorage.getItem("slgAnalyticsOptOut")==="1"}catch{}
  const note=make("p","mini-note",excluded?tr("This device is excluded from public traffic counts.","Este dispositivo está excluido de las estadísticas del sitio público.") :tr("Your visits from this device may be included in public traffic counts.","Las visitas desde este dispositivo podrían incluirse en las estadísticas del sitio público."));
  const toggle=make("button","btn small ghost",excluded?tr("Include my visits","Incluir mis visitas"):tr("Exclude my visits from analytics","Excluir mis visitas de las estadísticas"));
  toggle.type="button";toggle.addEventListener("click",()=>{try{if(excluded)localStorage.removeItem("slgAnalyticsOptOut");else localStorage.setItem("slgAnalyticsOptOut","1")}catch{}renderAnalyticsOwnerFilter()});
  target.append(note,toggle);
- const id=localStorage.getItem("slg-analytics-visitor-v1");
- if(!id||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)){target.append(make("p","mini-note",tr("No historical visitor ID on this browser.","Este navegador no tiene identificador histórico.")));return;}
- const status=make("p","mini-note",tr("Checking history…","Comprobando historial…"));target.append(status);
- (async()=>{try{
- const result=await client.from("analytics_excluded_devices").select("visitor_id").eq("visitor_id",id).maybeSingle();if(result.error)throw result.error;
- if(!status.isConnected)return;
- const saved=!!result.data;status.textContent=saved?tr("Browser history excluded.","Historial de este navegador excluido."):tr("Browser history not excluded.","Historial de este navegador no excluido.");
- const action=make("button","btn small ghost",saved?tr("Restore browser history","Restaurar historial de este dispositivo"):tr("Exclude browser history","Excluir historial de este dispositivo"));action.type="button";
- action.addEventListener("click",async()=>{if(!confirm(tr("Change historical traffic exclusion? Original records are preserved.","¿Cambiar la exclusión histórica? Se conservan los registros originales.")))return;action.disabled=true;try{const write=saved?await client.from("analytics_excluded_devices").delete().eq("visitor_id",id):await client.from("analytics_excluded_devices").insert({visitor_id:id});if(write.error)throw write.error;if(!saved)localStorage.setItem("slgAnalyticsOptOut","1");await loadAnalytics()}catch(e){status.textContent=e.message||tr("Could not save","No se pudo guardar");action.disabled=false}});
- target.append(action);
- }catch(e){status.textContent=tr("History status unavailable.","Estado del historial no disponible.")}})();
 }
 function metricCard(value,label){const card=make("div","metric");card.append(make("strong","",String(value)),make("span","",label));return card}
 function analyticsRows(id,items,labelKey,valueKey,formatLabel){
@@ -1342,16 +1330,19 @@ function analyticsRows(id,items,labelKey,valueKey,formatLabel){
  if(!items?.length){target.append(make("p","mini-note",tr("No recorded data for this period.","No hay datos registrados en este período.")));return}
  for(const item of items){const row=make("div","analytics-row");const label=formatLabel?formatLabel(item[labelKey]):String(item[labelKey]||"—");row.append(make("span","",label),make("strong","",Number(item[valueKey]||0).toLocaleString(studioLang==="es"?"es-419":"en-US")));target.append(row)}
 }
+let analyticsRun=0;
 async function loadAnalytics(){
- if(STUDIO_NEON_ENABLED){$("analytics-updated").textContent=tr("Analytics migration pending.","Migración de estadísticas pendiente.");$("analytics-summary").replaceChildren();$("analytics-owner-filter").replaceChildren();return;}
+ const run=++analyticsRun,user=activeUser?.id,days=analyticsDays;
+ const current=()=>run===analyticsRun&&ownerReady&&activeUser?.id===user&&currentPage==="analytics";
+ if(!ownerReady||!STUDIO_NEON_ENABLED)return;
  $("analytics-updated").textContent=tr("Loading live data…","Cargando datos…");
  try{
-  const {data,error}=await client.rpc("slg_studio_analytics",{p_days:analyticsDays});
-  if(error)throw error;
-  if(!data||!data.totals)throw new Error(tr("Analytics response was incomplete.","La respuesta de estadísticas está incompleta."));
+  const {data}=await studioNeonCall("/studio/analytics",{days});
+  if(!current())return;
+  if(!data||!data.totals||Number(data.range_days)!==days)throw Error(tr("Analytics response was incomplete.","La respuesta de estadísticas está incompleta."));
   const t=data.totals,summary=$("analytics-summary");summary.replaceChildren();renderAnalyticsOwnerFilter();
   const cards=[
-   [t.visitors_all_time,tr("Visitors · all time","Visitantes · histórico")],
+   [t.visitors_all_time,tr("Visitors since restart","Visitantes desde el reinicio")],
    [t.visitors_7d,tr("Visitors · 7 days","Visitantes · 7 días")],
    [t.visitors_period,tr("Unique visitors · selected period","Visitantes únicos · período")],
    [t.page_views_period,tr("Page views","Páginas vistas")],
@@ -1368,21 +1359,8 @@ async function loadAnalytics(){
    [t.workouts_completed,tr("Workouts completed","Entrenamientos completados")]
   ];
   cards.forEach(([v,l])=>summary.append(metricCard(v==null||!Number.isFinite(Number(v))?"—":Number(v).toLocaleString(studioLang==="es"?"es-419":"en-US"),l)));
-  let emailPanel=$("analytics-email-snapshot");
-  if(!emailPanel){emailPanel=make("section","");emailPanel.id="analytics-email-snapshot";summary.after(emailPanel);}
-  emailPanel.replaceChildren(make("h2","",tr("Email statistics · historical","Estadísticas de correo · Histórico")),make("p","mini-note",tr("Loading saved data…","Cargando datos guardados…")));
-  const emailLoading=emailPanel.lastChild;
-  void (async()=>{try{
-   const result=await client.from("email_analytics_snapshot").select("synced_at,metrics").eq("id",1).maybeSingle();
-   if(!emailLoading.isConnected)return;
-   if(result.error||!result.data)throw new Error("Unavailable");
-   const row=result.data,m=row.metrics||{},grid=make("div",summary.className);
-   for(const [key,en,es] of [["external","External sends","Envíos externos"],["external_delivered","Delivered","Entregados"],["external_opened","Recorded opens","Aperturas registradas"],["external_clicked","Recorded clicks","Clics registrados"],["external_failed","Failed","Fallidos"],["internal","Internal excluded","Internos excluidos"],["test","Tests excluded","Pruebas excluidas"],["unknown","Unclassified","Sin clasificar"]]){const v=m[key];grid.append(metricCard(typeof v==="number"&&Number.isFinite(v)?v.toLocaleString(studioLang==="es"?"es-419":"en-US"):"—",tr(en,es)));}
-   emailLoading.replaceWith(grid);
-   emailPanel.append(make("p","mini-note",tr("Last sync: ","Última sincronización: ")+new Date(row.synced_at).toLocaleString(studioLang==="es"?"es-419":"en-US",{timeZone:"America/New_York"})+" ET"));
-   if(m.partial)emailPanel.append(make("p","mini-note",tr("Partial coverage: linked application sends only. Opens and clicks reflect observed status.","Cobertura parcial: solo envíos vinculados a la aplicación. Aperturas y clics reflejan el estado observado.")));
-   if(Date.now()-Date.parse(row.synced_at)>36*3600000)emailPanel.append(make("p","mini-note",tr("Sync overdue: showing last available data.","Actualización atrasada: últimos datos disponibles.")));
-  }catch(e){if(emailLoading.isConnected)emailLoading.textContent=tr("Email statistics unavailable.","Estadísticas de correo no disponibles.");}})();
+  // Historical email analytics are not imported into the new traffic dashboard.
+  $("analytics-email-snapshot")?.remove();
   const daily=$("analytics-daily");daily.replaceChildren();
   const dailyRows=data.daily||[];
   if(!dailyRows.length)daily.append(make("p","mini-note",tr("No visits have been recorded in this period yet.","Todavía no hay visitas registradas en este período.")));
@@ -1403,6 +1381,8 @@ async function loadAnalytics(){
   analyticsRows("analytics-events",data.events,"event_type","events",v=>({page_view:tr("Page views","Páginas vistas"),app_open:tr("App opens","Aperturas de la app"),workout_start:tr("Workouts started","Entrenamientos iniciados"),workout_complete:tr("Workouts completed","Entrenamientos completados"),cta_click:tr("CTA clicks","Clics en botones"),form_start:tr("Form starts","Formularios iniciados"),form_submit:tr("Form submissions","Formularios enviados"),contact_submit:tr("Contact submissions","Consultas enviadas"),freebie_request:tr("Free App requests","Solicitudes de la app"),coach_signup_click:tr("Coach Desk sign-up clicks","Clics para suscribirse a Coach Desk"),demo_open:tr("Demo opens","Aperturas de la demo"),navigation_click:tr("Navigation clicks","Clics en navegación"),scroll_depth:tr("Scroll depth events","Eventos de desplazamiento"),session_start:tr("Sessions started","Sesiones iniciadas"),session_end:tr("Sessions ended","Sesiones finalizadas"),external_link_click:tr("External link clicks","Clics en enlaces externos"),download:tr("Downloads","Descargas"),purchase_click:tr("Purchase clicks","Clics de compra")}[v]||v.replaceAll("_"," ")));
   $("analytics-updated").textContent=tr("Updated ","Actualizado ")+new Date().toLocaleTimeString(studioLang==="es"?"es-419":"en-US");
  }catch(e){
+  if(!current())return;
+  for(const id of ["analytics-pages","analytics-sources","analytics-devices","analytics-languages","analytics-events"])$(id).replaceChildren();
   $("analytics-summary").replaceChildren();$("analytics-daily").textContent=tr("Analytics are temporarily unavailable. ","Las estadísticas no están disponibles por el momento. ")+(e.message||"");
   $("analytics-updated").textContent=tr("Could not load","No se pudo cargar");
  }
