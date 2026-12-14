@@ -125,6 +125,40 @@ try {
     requests=[];
   }
 
+  {
+    const savedFetch=globalThis.fetch;
+    let stripeCalls=0;
+    const config={active_price_id:"price_Synthetic",currency:"usd",price_currency:"usd",trial_period_days:0,allow_promotion_codes:true,amount:499,billing_interval:"month",status:"active"};
+    globalThis.fetch=async(url,options)=>{
+      if(String(url)==="https://"+hostname+"/sql")return Response.json({rows:[config]});
+      assert.equal(String(url),"https://api.stripe.com/v1/checkout/sessions");
+      stripeCalls++;
+      const params=new URLSearchParams(options.body);
+      assert.equal(params.get("line_items[0][price]"),config.active_price_id);
+      assert.equal(params.get("mode"),"subscription");
+      assert.equal(params.get("automatic_tax[enabled]"),"true");
+      assert.equal(options.headers["Idempotency-Key"],"slg-checkout-22222222-2222-4222-8222-222222222222");
+      assert.equal(options.headers.Authorization,"Bearer sk_live_synthetic_only");
+      return Response.json({id:"cs_live_Synthetic",livemode:true,url:"https://checkout.stripe.com/c/pay/cs_live_Synthetic"});
+    };
+    const billing={...env,SLG_APP_AUTH_RUNTIME:"production",SLG_COMMERCIAL_CHECKOUT_ENABLED:"true",SLG_COMMERCIAL_WEBHOOK_ENABLED:"true",SLG_BILLING_WEBHOOK_SECRET:"whsec_synthetic",SLG_BILLING_STRIPE_SECRET_KEY:"sk_live_synthetic_only"};
+    const call=(payload,e=billing,o=origin)=>inspect(new Request("https://worker.example.invalid/stripe/commercial/checkout",{method:"POST",headers:{Origin:o,"Content-Type":"application/json"},body:JSON.stringify(payload)}),e);
+    try{
+      assert.equal((await call({action:"config"})).body.amount,499);
+      assert.equal((await call({action:"config"})).body.checkoutReady,true);
+      assert.equal((await call({action:"config"},{...billing,SLG_COMMERCIAL_WEBHOOK_ENABLED:"false"})).body.checkoutReady,false);
+      const create={action:"create",requestId:"22222222-2222-4222-8222-222222222222"};
+      assert.equal((await call(create,{...billing,SLG_COMMERCIAL_WEBHOOK_ENABLED:"false"})).status,503);
+      assert.equal((await call(create,{...billing,SLG_BILLING_STRIPE_SECRET_KEY:"sk_test_synthetic"})).status,503);
+      assert.equal((await call(create,{...billing,SLG_COMMERCIAL_CHECKOUT_ENABLED:"false"})).status,503);
+      assert.equal((await call(create,billing,"https://invalid.example")).status,403);
+      assert.equal((await call({action:"create"})).status,422);
+      assert.equal(stripeCalls,0);
+      assert.equal((await call(create)).body.ok,true);
+      assert.equal(stripeCalls,1);
+    }finally{globalThis.fetch=savedFetch;}
+  }
+
   // Real Ed25519 signatures, simulated SQL only; never call a real Auth/Stripe provider.
   {
     const savedFetch=globalThis.fetch;
