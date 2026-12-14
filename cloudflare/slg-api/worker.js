@@ -1,3 +1,4 @@
+import {handleAnalytics} from "./analytics-route.mjs";
 import {coachEmailDesignRoute,coachEmailAsset} from "./coach-email-design-route.mjs";
 import {studioEmailAsset,studioEmailDesignAction,studioEmailStatusAction,readDesign,renderInquiryEmail} from "./studio-email-design.mjs";
 import {handleWorkoutDownload} from "./coach-workout-download.mjs";
@@ -128,6 +129,10 @@ export default {async scheduled(controller,env){
  }catch{console.log("SLG coach delivery",JSON.stringify({mode:"error",code:"delivery_outcome_requires_review"}));}
 },async fetch(req,env){
  const path=new URL(req.url).pathname;
+ if(path==="/analytics/events"){
+  if(env.SLG_APP_AUTH_RUNTIME==="staging"||env.STAGING_DATABASE_URL)return new Response(null,{status:503});
+  return handleAnalytics(req,(q,p)=>sql(env,q,p));
+ }
  if(path==="/apps/email/unsubscribe")return handleAppEmailUnsubscribe(req,env,(q,p)=>sql(env,q,p));
  if(path==="/apps/email/unsubscribe-native")return handleAppEmailUnsubscribe(req,env,(q,p)=>sql(env,q,p),{nativeOnly:true});
  if(path==="/studio-auth/coach"||path.startsWith("/studio-auth/coach/"))return handleCoachFirstPartyAuth(req,env,{isCoachEmail:async email=>{
