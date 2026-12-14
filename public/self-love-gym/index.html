@@ -893,7 +893,7 @@ contactForm.addEventListener("submit",async e=>{
    website:String(data.get("website")||""),locale:lang
  };
  try{
-   const res=await fetch("https://atrkarecooxkzmpkxrdu.supabase.co/functions/v1/slg-studio-inquiry",{
+   const res=await fetch("https://slg-api.thelaunchera.workers.dev/inquiries",{
      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)
    });
    const out=await res.json().catch(()=>null);
