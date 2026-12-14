@@ -167,7 +167,7 @@ export default {async scheduled(controller,env){
    if(rows.length!==1)return json({error:"Billing unavailable"},503);
    const s=rows[0],amount=Number(s.amount),trial=Number(s.trial_period_days);
    if(s.status!=="active"||s.billing_interval!=="month"||s.currency!=="usd"||s.price_currency!=="usd"||!Number.isSafeInteger(amount)||amount<=0||!Number.isSafeInteger(trial)||trial<0||trial>730||typeof s.allow_promotion_codes!=="boolean"||!/^price_[A-Za-z0-9]+$/.test(s.active_price_id))return json({error:"Billing unavailable"},503);
-   const ready=env.SLG_COMMERCIAL_CHECKOUT_ENABLED==="true"&&env.SLG_COMMERCIAL_WEBHOOK_ENABLED==="true"&&env.SLG_BILLING_WEBHOOK_SECRET?.startsWith("whsec_")&&env.SLG_BILLING_STRIPE_SECRET_KEY?.startsWith("sk_live_");
+   const ready=env.SLG_COMMERCIAL_CHECKOUT_ENABLED==="true"&&env.SLG_COMMERCIAL_WEBHOOK_ENABLED==="true"&&env.SLG_BILLING_WEBHOOK_SECRETO?.startsWith("whsec_")&&env.SLG_BILLING_STRIPE_SECRET_KEY?.startsWith("sk_live_");
    if(body.action==="config")return json({ok:true,amount,currency:s.currency,interval:s.billing_interval,trialPeriodDays:trial,allowPromotionCodes:s.allow_promotion_codes,checkoutReady:!!ready});
    if(!ready)return json({error:"Secure checkout temporarily unavailable"},503);
    const price=s.active_price_id,base="https://gym.thelaunchera.com/self-love-gym/";
@@ -190,7 +190,7 @@ export default {async scheduled(controller,env){
    const rows=await sql(env,`SELECT has_schema_privilege(current_user,'slg_private','USAGE') AS schema_ok, has_function_privilege(current_user,'slg_private.apply_commercial_stripe_event(jsonb)','EXECUTE') AS execute_ok, has_table_privilege(current_user,'slg_private.commercial_paid_invoices','SELECT,INSERT') AS invoices_ok, has_table_privilege(current_user,'slg_private.commercial_refunds','SELECT,INSERT,UPDATE') AS refunds_ok`);
    const v=rows[0];
    const ok=rows.length===1&&v.schema_ok===true&&v.execute_ok===true&&v.invoices_ok===true&&v.refunds_ok===true;
-   return json({ok,webhookDisabled:true,signatureConfigured:!!env.SLG_BILLING_WEBHOOK_SECRET?.startsWith("whsec_")},ok?200:503);
+   return json({ok,webhookDisabled:true,signatureConfigured:!!env.SLG_BILLING_WEBHOOK_SECRETO?.startsWith("whsec_")},ok?200:503);
   }catch{return json({ok:false},503);}
  }
  // Explicit, temporary signature-only mode on the same receiver. No SQL,
@@ -198,7 +198,7 @@ export default {async scheduled(controller,env){
  if(path==="/stripe/commercial/webhook"){
   if(req.method!=="POST")return json({error:"Method not allowed"},405);
   const signatureOnly=env.SLG_COMMERCIAL_WEBHOOK_ENABLED!=="true"&&env.SLG_COMMERCIAL_SIGNATURE_ONLY==="true"&&/^\d{1,12}$/.test(env.SLG_COMMERCIAL_SIGNATURE_EXPIRY||"")&&Number(env.SLG_COMMERCIAL_SIGNATURE_EXPIRY)>Math.floor(Date.now()/1000);
-  if((env.SLG_COMMERCIAL_WEBHOOK_ENABLED!=="true"&&!signatureOnly)||env.SLG_APP_AUTH_RUNTIME==="staging"||env.STAGING_DATABASE_URL||!env.SLG_BILLING_WEBHOOK_SECRET?.startsWith("whsec_"))return json({error:"Billing unavailable"},503);
+  if((env.SLG_COMMERCIAL_WEBHOOK_ENABLED!=="true"&&!signatureOnly)||env.SLG_APP_AUTH_RUNTIME==="staging"||env.STAGING_DATABASE_URL||!env.SLG_BILLING_WEBHOOK_SECRETO?.startsWith("whsec_"))return json({error:"Billing unavailable"},503);
   try{
    const raw=await req.text();
    if(raw.length>1048576)return json({error:"Request too large"},413);
@@ -207,7 +207,7 @@ export default {async scheduled(controller,env){
    const t=timestamps[0];
    if(timestamps.length!==1||!/^\d+$/.test(t)||Math.abs(Date.now()/1000-Number(t))>300)return json({error:"Invalid signature"},400);
    const enc=new TextEncoder();
-   const key=await crypto.subtle.importKey("raw",enc.encode(env.SLG_BILLING_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+   const key=await crypto.subtle.importKey("raw",enc.encode(env.SLG_BILLING_WEBHOOK_SECRETO),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
    let valid=false;
    for(const part of parts.filter(x=>/^v1=[0-9a-f]{64}$/i.test(x))){
     const bytes=Uint8Array.from(part.slice(3).match(/../g),h=>parseInt(h,16));
