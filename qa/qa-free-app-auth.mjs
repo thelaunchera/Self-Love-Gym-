@@ -192,3 +192,10 @@ for(const page of [workout,eating,readFileSync("public/self-love-gym/index.html"
  assert(landing.includes('plannerLink.href="https://thelaunchera.com/pop-and-peel/planners/mini/?lang="+(v==="es"?"es":"en")'));
  assert(!landing.includes('freebie_key:"mini_planner"'));
 }
+
+// Public inquiry intake is now handled exclusively by the certified production Worker.
+{
+ const landing=readFileSync("public/self-love-gym/index.html","utf8");
+ assert(!landing.includes("/functions/v1/slg-studio-inquiry"));
+ assert(landing.includes('fetch("https://slg-api.thelaunchera.workers.dev/inquiries"'));
+}
