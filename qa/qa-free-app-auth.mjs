@@ -141,7 +141,8 @@ console.log("Coach Desk restore-before-OTP source contract verified (runtime bro
  // Exercise the existing public bearer-link page without a real network or account.
  {
   const page=readFileSync("public/email-preferences/index.html","utf8");
-  assert(page.includes('data-email-preferences-provider="legacy"'),"Keep legacy unsubscribe active until the coordinated cutover");
+  assert(page.includes('data-email-preferences-provider="neon"'),"Historical links must use Neon");
+  assert(!/supabase\.co|sb_publishable_|apikey/i.test(page),"No legacy backend dependency in public preferences page");
   assert(page.includes('name="referrer" content="no-referrer"'));
   const source=page.match(/<script>([\s\S]*?)<\/script>/)[1];
   const token="00000000-0000-4000-8000-000000000000";
@@ -154,10 +155,6 @@ console.log("Coach Desk restore-before-OTP source contract verified (runtime bro
    return {requests,elements};
   }
   const ok=()=>({ok:true,status:200,json:async()=>({ok:true})});
-  const legacy=await simulate("legacy","?token="+token,ok);
-  assert.equal(legacy.requests.length,1);
-  assert.match(legacy.requests[0].url,/\.supabase\.co\/functions\/v1\/slg-app-email-unsubscribe$/);
-  assert.equal(legacy.elements.unsubscribe.hidden,true);
   const neon=await simulate("neon","?token="+token+"&provider=legacy",ok,"es");
   assert.equal(neon.requests.length,1);
   assert.equal(neon.requests[0].url,"https://slg-api.thelaunchera.workers.dev/apps/email/unsubscribe");
@@ -172,7 +169,7 @@ console.log("Coach Desk restore-before-OTP source contract verified (runtime bro
    assert.equal(failed.elements.unsubscribe.disabled,false);
    assert.notEqual(failed.elements.unsubscribe.hidden,true);
   }
-  for(const [provider,search] of [["unknown","?token="+token],["neon","?token=invalid"],["legacy",""]]){
+  for(const [provider,search] of [["unknown","?token="+token],["neon","?token=invalid"],["legacy","?token="+token],["neon",""]]){
    const invalid=await simulate(provider,search,ok);
    assert.equal(invalid.requests.length,0);assert.equal(invalid.elements.unsubscribe.disabled,true);
   }
