@@ -39,11 +39,14 @@ jobs:
           # Use the direct endpoint for a consistent logical export.
           if u.hostname == pooler:
               u = u._replace(netloc=u.netloc.replace(pooler, host))
-          params = [(k, v) for k, v in urllib.parse.parse_qsl(u.query, keep_blank_values=True) if k not in ("sslmode", "options")]
-          params.append(("sslmode", "verify-full"))
+          params = [("sslmode", "verify-full"), ("sslrootcert", "system"), ("channel_binding", "require")]
           u = u._replace(query=urllib.parse.urlencode(params))
+          direct = u.geturl()
+          if "\n" in direct or "\r" in direct:
+              raise SystemExit("Invalid connection URL")
+          print("::add-mask::" + direct)
           with open(os.environ["GITHUB_ENV"], "a") as env:
-              env.write("SLG_BACKUP_DIRECT_URL=" + u.geturl() + "\n")
+              env.write("SLG_BACKUP_DIRECT_URL=" + direct + "\n")
           PY
           sudo install -d /usr/share/postgresql-common/pgdg
           curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc >/dev/null
