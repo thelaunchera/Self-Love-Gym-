@@ -180,6 +180,9 @@ jobs:
           cmp -s "$work/bundle.mjs" "$work/candidate.mjs"
           probe(){
             local url="$1" status route
+            status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$url/stripe/commercial/checkout" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
+            [[ "$status" == 422 ]] || { echo "::error::Commercial checkout validation HTTP $status"; return 1; }
+            curl -fsS --max-time 20 -X POST "$url/stripe/commercial/checkout" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{"action":"config"}' | jq -e '.ok==true and .amount==499 and .currency=="usd" and .interval=="month" and (.checkoutReady|type)=="boolean"' >/dev/null || return 1
             status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$url/inquiries" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
             [[ "$status" == 422 ]] || { echo "::error::Public inquiry validation HTTP $status"; return 1; }
             status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$url/inquiries" -H 'Origin: https://invalid.example' -H 'Content-Type: application/json' --data '{}')
