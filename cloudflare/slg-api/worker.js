@@ -1,3 +1,4 @@
+import {readStudioAnalytics} from "./studio-analytics.mjs";
 import {handleAnalytics} from "./analytics-route.mjs";
 import {coachEmailDesignRoute,coachEmailAsset} from "./coach-email-design-route.mjs";
 import {studioEmailAsset,studioEmailDesignAction,studioEmailStatusAction,readDesign,renderInquiryEmail} from "./studio-email-design.mjs";
@@ -576,6 +577,23 @@ export default {async scheduled(controller,env){
    const v=totals[0];const gross=BigInt(v.grossCents),refunds=BigInt(v.refundCents);
    return json({ok:true,summary:{...v,grossCents:String(gross),refundCents:String(refunds),netCents:String(gross-refunds),currency:"USD"}});
   }catch{return json({error:"Commercial finance unavailable"},503);}
+ }
+ if(path==="/studio/analytics"){
+  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+  if(req.method!=="POST")return json({error:"Method not allowed"},405);
+  if(env.ENABLE_STUDIO_AUTH!=="true")return json({error:"Studio unavailable"},503);
+  try{
+   const {authBase,queryDb,production}=appAuthRuntime(env);
+   if(env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER!==new URL(authBase).origin)return json({error:"Studio unavailable"},503);
+   const id=await validateJwt(req,env,production);
+   if(!id)return json({error:"Unauthorized"},401);
+   const rows=await queryDb(`SELECT m.legacy_user_id AS "ownerId" FROM slg_private.auth_identity_map m JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id JOIN public.app_admins adm ON adm.user_id=a.id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(u.email))`,[id]);
+   if(rows.length!==1)return json({error:"Forbidden"},403);
+   if(production&&env.ENABLE_STUDIO_CORE_PRODUCTION!=="true")return json({error:"Studio core production unavailable"},503);
+   const result=await readStudioAnalytics(req,queryDb);
+   return result.status===200?json({ok:true,data:result.data}):json({error:result.error},result.status);
+  }catch{return json({error:"Studio analytics unavailable"},503);}
  }
  if(path==="/studio/overview"){
   if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
