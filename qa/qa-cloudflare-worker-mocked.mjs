@@ -141,7 +141,7 @@ try {
       assert.equal(options.headers.Authorization,"Bearer sk_live_synthetic_only");
       return Response.json({id:"cs_live_Synthetic",livemode:true,url:"https://checkout.stripe.com/c/pay/cs_live_Synthetic"});
     };
-    const billing={...env,SLG_APP_AUTH_RUNTIME:"production",SLG_COMMERCIAL_CHECKOUT_ENABLED:"true",SLG_COMMERCIAL_WEBHOOK_ENABLED:"true",SLG_BILLING_WEBHOOK_SECRET:"whsec_synthetic",SLG_BILLING_STRIPE_SECRET_KEY:"sk_live_synthetic_only"};
+    const billing={...env,SLG_APP_AUTH_RUNTIME:"production",SLG_COMMERCIAL_CHECKOUT_ENABLED:"true",SLG_COMMERCIAL_WEBHOOK_ENABLED:"true",SLG_BILLING_WEBHOOK_SECRETO:"whsec_synthetic",SLG_BILLING_STRIPE_SECRET_KEY:"sk_live_synthetic_only"};
     const call=(payload,e=billing,o=origin)=>inspect(new Request("https://worker.example.invalid/stripe/commercial/checkout",{method:"POST",headers:{Origin:o,"Content-Type":"application/json"},body:JSON.stringify(payload)}),e);
     try{
       assert.equal((await call({action:"config"})).body.amount,499);
@@ -285,10 +285,10 @@ try {
   }
 
   // Commercial Stripe uses a separate synthetic signing secret, never a LIVE key.
-  const billingEnv={...env,SLG_APP_AUTH_RUNTIME:"production",SLG_COMMERCIAL_WEBHOOK_ENABLED:"true",SLG_BILLING_WEBHOOK_SECRET:"whsec_synthetic_qa_only"};
+  const billingEnv={...env,SLG_APP_AUTH_RUNTIME:"production",SLG_COMMERCIAL_WEBHOOK_ENABLED:"true",SLG_BILLING_WEBHOOK_SECRET:"whsec_obsolete_qa_only",SLG_BILLING_WEBHOOK_SECRETO:"whsec_synthetic_qa_only"};
   const event={id:"evt_SyntheticQA123",created:Math.floor(Date.now()/1000),type:"invoice.paid",livemode:true,data:{object:{id:"in_SyntheticQA123"}}};
   const enc=new TextEncoder();
-  const key=await crypto.subtle.importKey("raw",enc.encode(billingEnv.SLG_BILLING_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const key=await crypto.subtle.importKey("raw",enc.encode(billingEnv.SLG_BILLING_WEBHOOK_SECRETO),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   async function billingRequest(payload=event,{timestamp=Math.floor(Date.now()/1000),invalid=false,method="POST",unsigned=false}={}){
     const raw=JSON.stringify(payload);
     const signed=await crypto.subtle.sign("HMAC",key,enc.encode(timestamp+"."+raw));
