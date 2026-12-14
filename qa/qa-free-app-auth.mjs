@@ -178,3 +178,9 @@ console.log("Coach Desk restore-before-OTP source contract verified (runtime bro
   }
   console.log("Email preference page provider isolation, explicit revocation and failure handling QA passed.");
  }
+
+// Analytics migration: prevent old public SDK credentials or ingestion endpoints from returning.
+const analyticsSource=readFileSync("public/self-love-gym/analytics.js","utf8");
+new Script(analyticsSource,{filename:"analytics.js"});
+assert(analyticsSource.includes("https://slg-api.thelaunchera.workers.dev/analytics/events")&&!/supabase\.co|sb_publishable_|apikey/.test(analyticsSource),"Analytics must send only to the existing Gym Worker");
+for(const page of [workout,eating,readFileSync("public/self-love-gym/index.html","utf8")])assert(page.includes("analytics.js?v=20261214-neon"),"Public Gym pages must load the new Analytics version");
