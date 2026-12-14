@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-email-preferences-provider="legacy">
+<html lang="en" data-email-preferences-provider="neon">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -30,14 +30,13 @@ main{width:min(100%,480px);padding:clamp(24px,6vw,38px);background:var(--white);
  const token=new URLSearchParams(location.search).get("token")||"",button=document.getElementById("unsubscribe"),message=document.getElementById("message");
  const provider=document.documentElement.dataset.emailPreferencesProvider;
  // Release selection is deployment-owned, never a URL parameter or an automatic retry.
- if(!["legacy","neon"].includes(provider)){button.disabled=true;message.textContent=es?"Servicio temporalmente no disponible.":"Service temporarily unavailable.";return;}
+ if(provider!=="neon"){button.disabled=true;message.textContent=es?"Servicio temporalmente no disponible.":"Service temporarily unavailable.";return;}
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)){button.disabled=true;message.textContent=es?"Este enlace no es válido.":"This preference link is not valid.";return;}
  button.addEventListener("click",async()=>{
   button.disabled=true;button.textContent=es?"Actualizando…":"Updating…";
   try{
-   const endpoint=provider==="neon"?"https://slg-api.thelaunchera.workers.dev/apps/email/unsubscribe":"https://atrkarecooxkzmpkxrdu.supabase.co/functions/v1/slg-app-email-unsubscribe";
+   const endpoint="https://slg-api.thelaunchera.workers.dev/apps/email/unsubscribe";
    const headers={"Content-Type":"application/json"};
-   if(provider==="legacy")headers.apikey="sb_publishable_1gFrwfVfMlw1JkA1DRGb6g_eSLokc7H";
    // An ambiguous or failed POST is never repeated against a different provider.
    const r=await fetch(endpoint,{method:"POST",headers,body:JSON.stringify({token}),credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",cache:"no-store"});
    const result=await r.json().catch(()=>({}));
