@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   inspect:
-    if: github.repository == 'thelaunchera/Self-Love-Gym-' && (github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'fix/slg-neon-scheduled-app-email-20261211' || github.head_ref == 'fix/slg-commercial-binding-audit-20261214')))
+    if: github.repository == 'thelaunchera/Self-Love-Gym-' && (github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'fix/slg-neon-scheduled-app-email-20261211' || github.head_ref == 'fix/slg-commercial-binding-audit-20261214' || github.head_ref == 'fix/slg-commercial-binding-recheck-20261214')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
