@@ -1,4 +1,4 @@
-name: SLG email cutover read-only preflight
+name: SLG email and commercial cutover read-only preflight
 on:
   pull_request:
     branches: [main]
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   inspect:
-    if: github.repository == 'thelaunchera/Self-Love-Gym-' && (github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/slg-neon-scheduled-app-email-20261211'))
+    if: github.repository == 'thelaunchera/Self-Love-Gym-' && (github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'fix/slg-neon-scheduled-app-email-20261211' || github.head_ref == 'fix/slg-commercial-binding-audit-20261214')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -46,4 +46,5 @@ jobs:
           jq -r '(.result.resources.bindings) as $b | ["ENABLE_APP_EMAIL_CRON","APP_EMAIL_LEGACY_RETIRED","APP_EMAIL_NEON_UNSUBSCRIBE_VERIFIED","ENABLE_APP_EMAIL_UNSUBSCRIBE","RESEND_API_KEY","DATABASE_URL","STAGING_DATABASE_URL"][] as $n | ($b|map(select(.name==$n))) as $v | $n+": "+(if ($v|length)==0 then "absent" elif ($v|length)!=1 then "duplicate" elif $n=="RESEND_API_KEY" or $n=="DATABASE_URL" or $n=="STAGING_DATABASE_URL" then "present ("+$v[0].type+")" elif $v[0].type!="plain_text" then "unexpected type" elif (["true","false","audit","send"]|index($v[0].text))!=null then $v[0].text else "other" end)' "$work/version.json" | tee -a "$GITHUB_STEP_SUMMARY"
           jq -e '(.result|type)=="array" or (.result.schedules|type)=="array"' "$work/schedules.json" >/dev/null
           jq -r '(.result|if type=="array" then . else .schedules end) as $s | "Schedule count: "+($s|length|tostring),($s[]|"Cron: "+(.cron // "unknown"))' "$work/schedules.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -r '(.result.resources.bindings) as $b | ["SLG_BILLING_WEBHOOK_SECRETO","SLG_BILLING_WEBHOOK_SECRET","SLG_BILLING_STRIPE_SECRET_KEY","SLG_COMMERCIAL_WEBHOOK_ENABLED","SLG_COMMERCIAL_CHECKOUT_ENABLED","SLG_COMMERCIAL_SIGNATURE_ONLY"][] as $n | ($b|map(select(.name==$n))) as $v | $n+": "+(if ($v|length)==0 then "absent" elif ($v|length)!=1 then "duplicate" elif ($n|endswith("ENABLED") or endswith("ONLY")) and $v[0].type=="plain_text" and ($v[0].text=="true" or $v[0].text=="false") then $v[0].text else "present ("+$v[0].type+")" end)' "$work/version.json" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Read only: no deployment, schedule mutation, email or database write." | tee -a "$GITHUB_STEP_SUMMARY"
