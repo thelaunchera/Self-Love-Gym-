@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/slg-studio-email-branding-deploy.yml'
       - 'cloudflare/slg-api/worker.js'
+      - 'cloudflare/slg-api/analytics-route*.mjs'
       - 'cloudflare/slg-api/coach-email-*.mjs'
       - 'cloudflare/slg-api/coach-delivery-store.mjs'
       - 'cloudflare/slg-api/coach-resend-delivery.mjs'
@@ -17,6 +18,7 @@ on:
     paths:
       - '.github/workflows/slg-studio-email-branding-deploy.yml'
       - 'cloudflare/slg-api/worker.js'
+      - 'cloudflare/slg-api/analytics-route*.mjs'
       - 'cloudflare/slg-api/coach-email-*.mjs'
       - 'cloudflare/slg-api/coach-delivery-store.mjs'
       - 'cloudflare/slg-api/coach-resend-delivery.mjs'
@@ -50,6 +52,7 @@ jobs:
           node --test cloudflare/slg-api/coach-resend-delivery.test.mjs
           node --test cloudflare/slg-api/studio-email-design.test.mjs
           node --test cloudflare/slg-api/app-email-cron.test.mjs
+          node --test cloudflare/slg-api/analytics-route.test.mjs
           node qa/qa-cloudflare-worker-mocked.mjs
           node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
   production-preflight:
@@ -172,6 +175,13 @@ jobs:
           cmp -s "$work/bundle.mjs" "$work/candidate.mjs"
           probe(){
             local url="$1" status route
+            # Invalid and preflight requests only: never generate analytics rows in QA.
+            status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X OPTIONS "$url/analytics/events" -H 'Origin: https://gym.thelaunchera.com' -H 'Access-Control-Request-Method: POST')
+            [[ "$status" == 204 ]] || { echo "::error::Analytics preflight HTTP $status"; return 1; }
+            status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$url/analytics/events" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
+            [[ "$status" == 400 ]] || { echo "::error::Analytics invalid event HTTP $status"; return 1; }
+            status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$url/analytics/events" -H 'Origin: https://invalid.example' -H 'Content-Type: application/json' --data '{}')
+            [[ "$status" == 403 ]] || { echo "::error::Analytics foreign origin HTTP $status"; return 1; }
             for route in coach/email/branding studio/email/branding studio/email/status studio/email studio/session; do
               status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$url/$route" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
               [[ "$status" == 401 ]] || { echo "::error::$route anonymous access HTTP $status"; return 1; }
