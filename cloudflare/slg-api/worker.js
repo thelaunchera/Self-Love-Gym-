@@ -520,6 +520,52 @@ export default {async scheduled(controller,env){
    return json({ok:true,freebies});
   }catch{return json({error:"Studio freebies unavailable"},503);}
  }
+ if(path==="/inquiries"){
+  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+  if(req.method!=="POST")return json({error:"Method not allowed"},405);
+  let body;
+  try{
+   const raw=await req.text();if(new TextEncoder().encode(raw).length>9000)return json({error:"Payload too large"},413);
+   body=JSON.parse(raw);
+  }catch{return json({error:"Invalid input"},400);}
+  if(!body||typeof body!=="object"||Array.isArray(body))return json({error:"Invalid input"},400);
+  if(typeof body.website==="string"&&body.website.trim())return json({ok:true});
+  const str=k=>typeof body[k]==="string"?body[k].trim():"";
+  const name=str("name"),email=str("email").toLowerCase(),phone=str("phone"),topic=str("topic")||"general",message=str("message"),locale=body.locale==="es"?"es":"en",submission=str("submission_id");
+  if(name.length<2||name.length>120||email.length<6||email.length>180||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||phone.length>50||message.length<10||message.length>2500||!["general","free_workout","coach_desk","billing","other"].includes(topic)||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(submission))return json({error:"Invalid inquiry"},422);
+  try{
+   const runtime=appAuthRuntime(env);
+   if(!runtime.production||env.ENABLE_STUDIO_CORE_PRODUCTION!=="true")return json({error:"Intake unavailable"},503);
+   const query=runtime.queryDb;
+   const existing=await query("SELECT 1 AS found FROM public.slg_inquiries WHERE submission_id=$1::uuid AND email=$2",[submission,email]);
+   if(existing.length)return json({ok:true});
+   const rows=await query("INSERT INTO public.slg_inquiries(submission_id,full_name,email,phone,topic,message,locale,source,ack_status) SELECT $1::uuid,$2,$3,NULLIF($4,''),$5,$6,$7,'self-love-gym-landing','pending' WHERE (SELECT count(*) FROM public.slg_inquiries WHERE email=$3 AND created_at>now()-interval '10 minutes')<3 ON CONFLICT(submission_id) DO NOTHING RETURNING id",[submission,name,email,phone,topic,message,locale]);
+   if(!rows.length){
+    const duplicate=await query("SELECT 1 AS found FROM public.slg_inquiries WHERE submission_id=$1::uuid AND email=$2",[submission,email]);
+    return duplicate.length?json({ok:true}):json({error:"Too many requests"},429);
+   }
+   const id=rows[0].id,es=locale==="es";
+   // Never resend automatically after ambiguous acknowledgement. The inquiry is already saved.
+   if(env.RESEND_API_KEY){
+    try{
+     const claimed=await query("UPDATE public.slg_inquiries SET ack_attempt_at=now() WHERE id=$1::uuid AND ack_status='pending' AND ack_attempt_at IS NULL RETURNING id",[id]);
+     if(claimed.length===1){
+      const safeName=name.split(/\s+/)[0].replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+      const subject=es?"Recibimos tu mensaje — Self Love Gym":"We received your inquiry — Self Love Gym";
+      const messageText=es?"Recibimos tu consulta. La revisaremos y te responderemos por correo.":"We received your inquiry. We’ll review it and reply by email.";
+      const html=renderInquiryEmail({design:{},mode:"acknowledgement",locale,safeName,safeMessage:messageText});
+      const response=await fetch("https://api.resend.com/emails",{method:"POST",redirect:"error",signal:AbortSignal.timeout(12000),headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json","Idempotency-Key":"slg-inquiry-"+id},body:JSON.stringify({from:"Self Love Gym <hello@thelaunchera.com>",to:[email],reply_to:"hello@thelaunchera.com",subject,html,text:messageText})});
+      if(response.ok){
+       const receipt=await response.json();
+       if(typeof receipt.id==="string"&&receipt.id.length>0&&receipt.id.length<=180)await query("UPDATE public.slg_inquiries SET ack_status='accepted',ack_provider_id=$2,updated_at=now() WHERE id=$1::uuid AND ack_provider_id IS NULL",[id,receipt.id]);
+      }
+     }
+    }catch{console.log("SLG inquiry acknowledgement unavailable");}
+   }
+   return json({ok:true});
+  }catch{return json({error:"Contact form unavailable"},503);}
+ }
  if(path==="/studio/inquiries/update"){
   if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
