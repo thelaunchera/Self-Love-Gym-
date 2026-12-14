@@ -33,7 +33,8 @@ const neonStudioAssertions=[
  ["notifications Neon update", /studioNeonCall\("\/studio\/notifications\/read"/],
  ["editorial Neon read", /studioNeonCall\("\/studio\/editorial"\)/],
  ["product draft Neon save", /studioNeonCall\("\/studio\/products",\{action:"save_draft"/],
- ["analytics staging short circuit", /if\(STUDIO_NEON_ENABLED\)\{\$\("analytics-updated"\)/],
+ ["analytics authenticated Neon read", /studioNeonCall\("\/studio\/analytics",\{days\}\)/],
+ ["analytics stale response guard", /if\(!current\(\)\)return;/],
  ["Stripe staging guard", /if\(STUDIO_NEON_ENABLED\)throw Error\("Stripe mutations unavailable in Neon Studio."\)/],
  ["push owner-only explicit test", /if\(STUDIO_NEON_ENABLED\)\{[\s\S]*?request=\{action:"test_push",device_id\}[\s\S]*?studioNeonCall\("\/studio\/push",request\)/],
 ];
@@ -42,6 +43,7 @@ assert.match(html,/const STUDIO_AUTH_TRANSPORT=STUDIO_STAGING\?STUDIO_NEON_AUTH:
 assert.match(html,/if\(!STUDIO_STAGING\)headers\["X-SLG-Studio-Auth"\]="1";/,"First-party CSRF guard");
 assert.match(html,/fetch\(STUDIO_AUTH_TRANSPORT\+path,\{method:body\?"POST":"GET",credentials:STUDIO_STAGING\?"include":"same-origin"/,"Only the isolated staging flow uses cross-origin auth cookies");
 assert.match(html,/await checkJwtLocally\(jwt,data\.user\.id,STUDIO_NEON_AUTH\)/,"JWT issuer must remain Neon, not the transport hostname");
+assert.doesNotMatch(html,/client\.rpc\("slg_studio_analytics"|client\.from\("analytics_excluded_devices"|client\.from\("email_analytics_snapshot"/,"Traffic analytics must not use historical Supabase queries");
 assert.doesNotMatch(html,/id="neon-preview-products"/,"Temporary Studio panel must not be rendered");
 assert.doesNotMatch(html,/panel\.id="neon-preview-products"/,"Temporary Studio panel must not be generated");
 
