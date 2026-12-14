@@ -1,6 +1,6 @@
 importScripts('../shared/slg-push-receiver.js');
 const CACHE_PREFIX='self-love-gym-';
-const CACHE=CACHE_PREFIX+'v21';
+const CACHE=CACHE_PREFIX+'v22';
 const ASSETS=[
   './','./index.html','./style.css?v=7','./presentation.css?v=10','./app.js?v=16','./manifest.webmanifest','../shared/slg-free-notifications.js?v=2','../shared/slg-neon-free-app-client.js?v=2','../shared/slg-free-app-auth.js?v=15',
   './icon.svg','./icon-192.png','./icon-512.png','./greeting-3d.webp',
