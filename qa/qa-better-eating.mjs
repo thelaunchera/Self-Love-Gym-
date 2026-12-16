@@ -78,4 +78,23 @@ let studioScript=(studio.match(/<script type="module">([\s\S]*?)<\/script>/)||[]
 if(!studioScript)throw new Error("Self Love Gym Studio module missing");
 studioScript=studioScript.replace(/^\s*import\s+\{createClient\}.*?;\s*/,"");
 new Script("(async()=>{"+studioScript+"})()",{filename:"self-love-gym-studio-module.js"});
+// Exercise the actual export handlers with synthetic plans; private state must never leave the app.
+const exportDownload=(handler,bindings,filename,expected)=>{
+ let payload,download;
+ const anchor={click(){download=this.download},remove(){}};
+ const sandbox={...bindings,Blob:class{constructor(parts){payload=JSON.parse(parts.join(""))}},URL:{createObjectURL:()=>"blob:fixture",revokeObjectURL(){}},document:{createElement:()=>anchor,body:{append(){}}},setTimeout(){}};
+ new Script(handler,{filename:"everyday-week-export-fixture.js"}).runInNewContext(sandbox);
+ if(download!==filename||JSON.stringify(payload)!==JSON.stringify(expected))throw Error("Everyday calendar export must contain only the selected weekly plan");
+};
+const mealExportStart='$("export-everyday-week").addEventListener("click",()=>{';
+const mealExportEnd='});\nsetLanguage(lang);';
+const mealStart=app.indexOf(mealExportStart),mealEnd=app.indexOf(mealExportEnd,mealStart);
+if(mealStart<0||mealEnd<0)throw Error("Missing Better Eating weekly export handler");
+const mealPlan={breakfast:"fixture-recipe"};
+exportDownload(app.slice(mealStart+mealExportStart.length,mealEnd),{weekDates:()=>["2027-01-04"],iso:d=>d,planFor:()=>mealPlan,recipe:id=>id?{en:"Fixture oats",es:"Avena",privateNote:"NEVER_EXPORT"}:null,lang:"en",state:{portions:{"2027-01-04":{breakfast:2}},token:"NEVER_EXPORT",notes:{private:"NEVER_EXPORT"}}},"better-eating-everyday-week.json",{format:"slg-calendar-week-v1",kind:"meal",entries:[{day:0,slot:"breakfast",title:"Fixture oats · ×2"}]});
+const workoutSource=read("public/workout/app.js"),workoutExportStart="if(target.hasAttribute('data-export-everyday-week')){",workoutExportEnd=";return}if(target.hasAttribute('data-import-progress'))";
+const workoutStart=workoutSource.indexOf(workoutExportStart),workoutEnd=workoutSource.indexOf(workoutExportEnd,workoutStart);
+if(workoutStart<0||workoutEnd<0)throw Error("Missing Workout weekly export handler");
+exportDownload(workoutSource.slice(workoutStart+workoutExportStart.length,workoutEnd+1),{weekIds:()=>["fixture",null,"fixture"],program:id=>id?{name:{en:"Fixture workout"},min:15,privateNote:"NEVER_EXPORT"}:null,state:{lang:"en",logs:[{private:"NEVER_EXPORT"}],token:"NEVER_EXPORT"}},"free-workout-everyday-week.json",{format:"slg-calendar-week-v1",kind:"workout",entries:[{day:0,slot:"workout",title:"Fixture workout · 15 min"},{day:2,slot:"workout",title:"Fixture workout · 15 min"}]});
+console.log("Everyday export QA passed: selected weekly meals and portions, planned workouts, omitted rest days, no credentials or private history.");
 console.log("Better Eating QA passed: standalone free app, current bilingual landing copy, local persistence, weekly grocery scoping, Studio pricing editor, free workout destination, product metadata, RLS migration and JS syntax.");
