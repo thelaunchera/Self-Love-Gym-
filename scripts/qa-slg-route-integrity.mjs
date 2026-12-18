@@ -58,8 +58,8 @@ const assembler = read("scripts/assemble-static-routes.mjs");
 assert(assembler.includes("coach-desk.html") && assembler.includes("apps/self-love-gym"), "Coach Desk must be assembled at its own published route.");
 
 const workout = read("public/workout/index.html");
-assert(workout.includes("../shared/slg-free-app-auth.js?v=17") && workout.includes("../shared/slg-neon-free-app-client.js?v=3") && workout.includes('data-app-id="self-love-gym-free"') && workout.includes('data-auth-provider="neon"') && workout.includes('data-api-base="https://slg-api.thelaunchera.workers.dev/"'), "Workout must use the shared free-app email sign-in gate with Neon and the trusted Gym Worker.");
-assert(read("public/workout/sw.js").includes("../shared/slg-neon-free-app-client.js?v=3"), "Workout offline cache must include the active Neon Auth client.");
+assert(workout.includes("../shared/slg-free-app-auth.js?v=17") && workout.includes("../shared/slg-neon-free-app-client.js?v=4") && workout.includes('data-app-id="self-love-gym-free"') && workout.includes('data-auth-provider="neon"') && workout.includes('data-api-base="https://slg-api.thelaunchera.workers.dev/"'), "Workout must use the shared free-app email sign-in gate with Neon and the trusted Gym Worker.");
+assert(read("public/workout/sw.js").includes("../shared/slg-neon-free-app-client.js?v=4"), "Workout offline cache must include the active Neon Auth client.");
 assert(!/vendor\/supabase\.js/.test(workout), "Workout must not load the unused Supabase browser client while using Neon.");
 assert(read("public/workout/app.js").includes("self-love-gym-v1"), "Workout must preserve its existing local progress storage key.");
 assert(read("public/workout/sw.js").includes("./assets/moves/wall-pushup.webp"), "Workout offline cache must include the movement library.");
@@ -96,7 +96,7 @@ const studio = read("public/self-love-gym/studio/index.html");
 assert(studio.includes("Coach Desk · $4.99") && studio.includes("Better Eating · FREE"), "Private Studio must retain its product and pricing controls.");
 const eating = read("public/eating/index.html");
 assert(eating.includes('data-app-id="better-eating"'), "Better Eating must retain its separate app identity.");
-assert(eating.includes('data-auth-provider="neon"') && eating.includes("../shared/slg-neon-free-app-client.js?v=3") && !/vendor\/supabase\.js/.test(eating), "Better Eating must use Neon without loading the unused Supabase browser client.");
+assert(eating.includes('data-auth-provider="neon"') && eating.includes("../shared/slg-neon-free-app-client.js?v=4") && !/vendor\/supabase\.js/.test(eating), "Better Eating must use Neon without loading the unused Supabase browser client.");
 assert(/slg-free-app-auth\.js\?v=\d+/.test(eating), "Better Eating must load the shared versioned sign-in flow.");
 assert(!/stripe|checkout/i.test(eating), "Better Eating must remain a free app without checkout code.");
 
