@@ -15,9 +15,9 @@ new Script(auth, { filename: "slg-free-app-auth.js" });
 const neonClient=readFileSync("public/shared/slg-neon-free-app-client.js","utf8");
 new Script(neonClient,{filename:"slg-neon-free-app-client.js"});
 assert(auth.includes('script?.dataset.authProvider==="neon"') && auth.includes('state.client.auth.sendOtp(email)'),"Neon OTP must use explicit provider selection and fail closed for other providers");
-assert(workout.includes("../shared/slg-neon-free-app-client.js?v=4") && workout.includes('data-auth-provider="neon"') && workout.includes('data-api-base="https://slg-api.thelaunchera.workers.dev/"'),"Workout must explicitly select Neon and the existing Gym Worker");
-assert(eating.includes("../shared/slg-neon-free-app-client.js?v=4") && eating.includes('data-auth-provider="neon"') && eating.includes('data-api-base="https://slg-api.thelaunchera.workers.dev/"'),"Better Eating uses the existing Neon Auth Worker");
-assert(workoutWorker.includes("slg-neon-free-app-client.js?v=4"),"Workout PWA must cache the current Neon client");
+assert(workout.includes("../shared/slg-neon-free-app-client.js?v=5") && workout.includes('data-auth-provider="neon"') && workout.includes('data-api-base="https://slg-api.thelaunchera.workers.dev/"'),"Workout must explicitly select Neon and the existing Gym Worker");
+assert(eating.includes("../shared/slg-neon-free-app-client.js?v=5") && eating.includes('data-auth-provider="neon"') && eating.includes('data-api-base="https://slg-api.thelaunchera.workers.dev/"'),"Better Eating uses the existing Neon Auth Worker");
+assert(workoutWorker.includes("slg-neon-free-app-client.js?v=5"),"Workout PWA must cache the current Neon client");
 new Script(workoutApp, { filename: "self-love-gym-workout.js" });
 assert(!/supabase\.co|SUPABASE_|window\.supabase|\/functions\/v1\//i.test(auth), "Free-app auth must have no legacy provider or Edge Function fallback");
 assert(!auth.includes("signInWithOtp"), "Free-app sign-in must not use Supabase's built-in OTP email sender");
@@ -26,10 +26,10 @@ assert(auth.includes("COOLDOWN_KEY"), "A per-app cooldown must persist across re
 assert(auth.includes("15*60*1000")&&auth.includes("err?.status===429")&&neonClient.includes("error.status=response.status"), "Neon HTTP 429 must activate the 15-minute cooldown");
 assert(auth.includes("Date.now()+60000"), "Normal requests must activate a 60-second client cooldown");
 assert(auth.includes("state.cooldownUntil-Date.now()+100"), "Persisted cooldown must expire after reload instead of leaving the button disabled");
-assert(workout.includes("../shared/slg-free-app-auth.js?v=17"), "Workout must load the full-name enabled shared auth gate");
+assert(workout.includes("../shared/slg-free-app-auth.js?v=18"), "Workout must load the full-name enabled shared auth gate");
 assert(workout.includes('data-app-id="self-love-gym-free"'), "Workout must retain its own free-app identity");
 for (const page of [workout,eating]) assert(!/vendor\/supabase\.js/.test(page), "Neon free apps must not load the legacy Supabase SDK");
-assert(workout.includes("./app.js?v=18") && workout.includes("./style.css?v=7") && workout.includes("./presentation.css?v=10"), "Workout must load its versioned app and visual assets");
+assert(workout.includes("./app.js?v=19") && workout.includes("./style.css?v=7") && workout.includes("./presentation.css?v=10"), "Workout must load its versioned app and visual assets");
 assert(workout.includes("./manifest.webmanifest"), "Workout must retain its installable PWA manifest");
 assert(workout.includes('rel="canonical" href="https://gym.thelaunchera.com/workout/"') && workout.includes('property="og:url" content="https://gym.thelaunchera.com/workout/"'), "Workout SEO metadata must identify its standalone route, not the marketing landing page");
 assert(workoutApp.includes("const KEY = 'self-love-gym-v1'"), "Workout progress must retain its existing localStorage key");
@@ -39,7 +39,7 @@ for (const asset of ["greeting-3d.webp","icon.svg","icon-192.png","icon-512.png"
   assert(workoutWorker.includes(`'./${asset}'`), `Workout offline cache is missing: ${asset}`);
 }
 assert(!/vendor\/supabase\.js/.test(workoutWorker), "Workout offline cache must not include the legacy SDK");
-assert(eating.includes("../shared/slg-free-app-auth.js?v=17"), "Better Eating must load the full-name enabled shared auth gate");
+assert(eating.includes("../shared/slg-free-app-auth.js?v=18"), "Better Eating must load the full-name enabled shared auth gate");
 assert(eating.includes('data-app-id="better-eating"'), "Better Eating must retain its own app ID");
 assert(!eating.includes("localhost:3000"), "Better Eating must not contain a localhost auth destination");
 assert(auth.includes('pattern="[0-9]{6,8}" maxlength="8" minlength="6"') && auth.includes("if(!/^\\d{6,8}$/.test(token))"), "Shared auth UI must accept six-to-eight digit codes");
@@ -212,7 +212,7 @@ for(const page of [workout,eating,readFileSync("public/self-love-gym/index.html"
  for(const saved of [{page:"settings",at:now-3600000},{page:"invalid",at:now},{page:"plan",at:now+1}]){values.set("fixture-resume-view",JSON.stringify(saved));functions.recoverView();assert.equal(state.page,"home");}
  assert(workoutApp.includes("visibilitychange',rememberView")&&!workoutApp.includes("else{recoverView();render();}"),"Returning to a live Workout tab must not rerender or reset its current screen");
  assert(workoutApp.includes("state.page=page;persist();rememberView();"),"Record navigation immediately, not just on browser exit");
- assert(workoutWorker.includes("./app.js?v=18"),"Installed Workout must cache the updated app");
+ assert(workoutWorker.includes("./app.js?v=19"),"Installed Workout must cache the updated app");
 }
 
  // Access checks reuse verified state briefly; concurrent checks coalesce, writes never retry.
@@ -239,3 +239,21 @@ for(const page of [workout,eating,readFileSync("public/self-love-gym/index.html"
   await client.auth.signOut();await assert.rejects(client.callWorker("/apps/access",{}),/Sign in required/);assert.equal(access,4);
   console.log("Coalesced session reads, five-second access reuse, safe 401 retry and no write retry QA passed.");
  }
+
+{
+ const source=readFileSync("public/shared/slg-progress-sync.js","utf8");
+ const win={addEventListener(){}},doc={addEventListener(){}};
+ new Script(source).runInNewContext({window:win,document:doc});
+ const decide=win.SLGProgressSync.decide;
+ const base={localHash:"a",cloudHash:"a",baseHash:"a",revision:2,remoteRevision:2,empty:false};
+ assert.equal(decide(base),"ack");
+ assert.equal(decide({...base,localHash:"b"}),"push");
+ assert.equal(decide({...base,cloudHash:"b",remoteRevision:3}),"pull");
+ assert.equal(decide({...base,localHash:"b",cloudHash:"c",remoteRevision:3}),"conflict");
+ assert.equal(decide({...base,baseHash:null,localHash:"b",empty:true}),"pull");
+ assert.equal(decide({...base,baseHash:null,localHash:"b"}),"conflict");
+ assert.equal(decide({...base,remoteRevision:0}),"conflict");
+ assert.equal(decide({...base,remoteRevision:0,revision:0}),"push");
+ assert(source.includes("expectedRevision:remote.revision")&&source.includes("status===409")&&source.includes("saved.owner!==owner"),"Must protect revision and account boundaries");
+ assert(workout.includes("slg-progress-sync.js?v=1")&&eating.includes("slg-progress-sync.js?v=1")&&workoutWorker.includes("slg-progress-sync.js?v=1"),"Sync client must be versioned and cached");
+}

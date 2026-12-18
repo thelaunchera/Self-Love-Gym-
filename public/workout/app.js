@@ -123,7 +123,7 @@
   const t=(k)=>copy[state.lang][k];
   const text=(v)=>String(v??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
   const program=(id)=>programs.find(p=>p.id===id);
-  const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify({...state,page:'home'}));}catch{}};
+  const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify({...state,page:'home'}));window.SLGProgressSync?.changed();}catch{}};
   const dateKey=(d)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   const weekStart=()=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7);return d;};
   const weekDates=()=>Array.from({length:7},(_,i)=>{const d=weekStart();d.setDate(d.getDate()+i);return d;});
@@ -271,6 +271,7 @@
   document.addEventListener('visibilitychange',rememberView);
   window.addEventListener('pageshow',event=>{if(event.persisted)rememberView();});
   const restored=restoreSession();
+  window.SLGProgressAdapter={appId:'self-love-gym-free',read:()=>({format:'slg-progress-v1',logs:state.logs.map(({date,program,at})=>({date,program,at})),favorites:[...state.favorites]}),empty:p=>!p.logs.length&&!p.favorites.length,canApply:()=>!session||session.finished,apply:p=>{if(p?.format!=='slg-progress-v1'||!Array.isArray(p.logs)||!Array.isArray(p.favorites)||p.logs.some(l=>!l||!program(l.program)||typeof l.date!=='string'||!Number.isSafeInteger(l.at))||p.favorites.some(id=>!program(id)))throw Error('Invalid progress');const next={...state,logs:p.logs.map(({date,program,at})=>({date,program,at})),favorites:[...p.favorites]};localStorage.setItem(KEY,JSON.stringify({...next,page:'home'}));Object.assign(state,next);render();}};
   render();
   if(restored)setTimeout(()=>showToast(t('sessionResumed')),250);
 })();

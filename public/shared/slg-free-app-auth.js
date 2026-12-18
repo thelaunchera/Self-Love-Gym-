@@ -164,7 +164,7 @@
       if(new URLSearchParams(location.search).get("studio")==="1")throw Error("Studio access must use the dedicated admin login");
       const access=await callBilling({action:"access"});
       if(access.accessMode==="paid"&&!access.allowed){state.paywall=true;hideGate(false);renderGate();state.root.querySelector("#slg-auth-message").textContent=locale()==="es"?"Inicia el pago para activar tu acceso.":"Complete checkout to activate your access.";return;}
-      state.paywall=false;
+      state.paywall=false;state.syncAllowed=access.accessMode==="free";
       const profileName=state.email===String(session.user.email||"").trim().toLowerCase()?state.fullName||"":"";
       if(profileName&&profileName!==session.user.user_metadata?.full_name){const {data:updated,error:profileError}=await state.client.auth.updateUser({data:{full_name:profileName}});if(profileError)throw profileError;state.session={...session,user:updated.user};}
       const consent=safeSessionGet(PENDING_KEY)==="1";safeSessionRemove(PENDING_KEY);
@@ -175,7 +175,7 @@
     }catch(err){state.handledUser="";const message=state.root?.querySelector("#slg-auth-message");if(message)message.textContent=err?.message||t("error");if(state.restoring){showRestoreError();}else{hideGate(false);}}finally{state.checking=false;}
   }
   function finishRestore(){state.restoring=false;document.getElementById("slg-startup")?.remove();}
-  function hideGate(signedIn){const overlay=state.root?.querySelector("#slg-auth-overlay");if(overlay)overlay.hidden=!!signedIn;finishRestore();if(signedIn)renderAccount();else removeAccount();}
+  function hideGate(signedIn){const overlay=state.root?.querySelector("#slg-auth-overlay");if(overlay)overlay.hidden=!!signedIn;finishRestore();if(signedIn){if(state.syncAllowed)window.SLGProgressSync?.connect(APP_ID,state.session?.user?.id,state.client);else window.SLGProgressSync?.disconnect();renderAccount();}else{window.SLGProgressSync?.disconnect();removeAccount();}}
   function showRestoreError(){const splash=document.getElementById("slg-startup");if(!splash)return;const msg=splash.querySelector("[data-slg-loading]");if(msg)msg.textContent=locale()==="es"?"No pudimos comprobar tu sesión. Inténtalo de nuevo.":"We could not verify your session. Please try again.";const retry=splash.querySelector("button");if(retry)retry.hidden=false;}
   function removeAccount(){state.account?.remove();state.account=null;document.getElementById("slg-account-button")?.remove();document.getElementById("slg-account-panel")?.remove();}
   function renderAccount(){if(!state.session)return;if(!state.account){const btn=document.createElement("button");btn.id="slg-account-button";btn.type="button";btn.addEventListener("click",()=>togglePanel());state.account=btn;}const host=document.querySelector(".top-right,.topbar-right")||document.querySelector("main#app");if(host&&!host.contains(state.account)){host.append(state.account);}state.account.textContent=state.session.user.user_metadata?.full_name||t("account");if(state.accountOpen)togglePanel(true);}
@@ -186,6 +186,7 @@
     document.body.append(panel);panel.querySelector(".slg-close").addEventListener("click",()=>togglePanel());panel.querySelector(".slg-save-name").addEventListener("click",async()=>{const input=panel.querySelector("#slg-account-name"),msg=panel.querySelector("#slg-account-message"),button=panel.querySelector(".slg-save-name"),name=input.value.trim().replace(/\s+/g," ");if(!name||name.length>80){msg.textContent=t("nameRequired");return;}button.disabled=true;try{const {data,error}=await state.client.auth.updateUser({data:{full_name:name}});if(error)throw error;state.session={...state.session,user:data.user};state.fullName=name;try{localStorage.setItem("slg-coach-name",name)}catch{}msg.textContent=t("nameSaved");renderAccount();}catch(err){msg.textContent=err?.message||t("error");}finally{button.disabled=false;}});
     panel.querySelector(".slg-save").addEventListener("click",async()=>{const enabled=panel.querySelector("#slg-account-optin").checked,msg=panel.querySelector("#slg-account-message"),save=panel.querySelector(".slg-save");save.disabled=true;try{state.prefs=await callApi({action:"preferences",marketingConsent:enabled});msg.textContent=t("saved");}catch(err){msg.textContent=err?.message||t("error");}finally{save.disabled=false;}});
     panel.querySelector(".slg-out").addEventListener("click",async()=>{await state.client.auth.signOut();});
+    if(state.syncAllowed)window.SLGProgressSync?.mount(panel);
   }
   async function start(){
     if(!["self-love-gym-free","better-eating"].includes(APP_ID)||!USE_NEON||!window.SLGNeonFreeApp?.createClient||!script?.dataset.apiBase){showRestoreError();return;}makeRoot();state.root.querySelector("#slg-auth-email").value=safeLocalGet("slg-last-email")||"";

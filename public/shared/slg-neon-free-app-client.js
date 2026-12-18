@@ -83,11 +83,12 @@
   };
   return {
    auth,
-   async callWorker(path,payload){
-    if(!["/apps/access","/apps/preferences"].includes(path))throw Error("Unsupported operation");
+   async callWorker(path,payload,expectedOwner){
+    if(!["/apps/access","/apps/preferences","/apps/progress"].includes(path))throw Error("Unsupported operation");
+    if(path==="/apps/progress"&&(typeof expectedOwner!=="string"||!expectedOwner))throw Error("Verified progress owner required");
     const accessOnly=path==="/apps/access",now=Date.now();
     const send=async session=>{
-      const token=session?.access_token;if(!token)throw Error("Sign in required");
+      const token=session?.access_token;if(!token||expectedOwner&&session.user.id!==expectedOwner)throw Error("Sign in required");
       return fetch(base.origin+path,{method:"POST",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify(payload)});
     };
     const session=accessOnly&&verified&&now>=verified.at&&now<verified.until?verified.session:(await auth.getSession()).data.session;
@@ -103,7 +104,7 @@
       }
     }
     const data=await response.json().catch(()=>({}));
-    if(!response.ok||data.ok!==true)throw Error(data.error||"Gym account request unavailable");
+    if(!response.ok||data.ok!==true){const error=Error(data.error||"Gym account request unavailable");error.status=response.status;throw error;}
     return data;
    }
   };
