@@ -1,3 +1,4 @@
+import {runInquiryAudit} from "./coach-email-inquiry-audit.mjs";
 import {runSessionDrafts} from "./coach-email-session-drafts.mjs";
 import {handleCoachVisitIssue} from "./coach-visit-issue.mjs";
 import {handlePublicCoachVisit} from "./coach-public-visit.mjs";
@@ -144,6 +145,10 @@ export default {async scheduled(controller,env){
   const sessions=await runSessionDrafts(env,(query,params)=>sql(env,query,params));
   if(sessions.mode!=="disabled")console.log("SLG session drafts",JSON.stringify(sessions));
  }catch{console.log("SLG session drafts",JSON.stringify({mode:"error",code:"session_query_failed"}));}
+ try{
+  const inquiries=await runInquiryAudit(env,(query,params)=>sql(env,query,params));
+  if(inquiries.mode!=="disabled")console.log("SLG inquiry audit",JSON.stringify(inquiries));
+ }catch{console.log("SLG inquiry audit",JSON.stringify({mode:"error",code:"inquiry_query_failed"}));}
  // Independently gated delivery; failure cannot interrupt free-app email.
  try{
   const delivery=await runCoachDelivery(env,(query,params)=>sql(env,query,params));
