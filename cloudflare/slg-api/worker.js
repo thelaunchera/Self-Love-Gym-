@@ -1,3 +1,4 @@
+import {runCheckinDrafts} from "./coach-email-checkin-drafts.mjs";
 import {runCheckoutArchive} from "./checkout-archive-cron.mjs";
 import {readStudioAnalytics} from "./studio-analytics.mjs";
 import {handleAnalytics} from "./analytics-route.mjs";
@@ -130,6 +131,11 @@ export default {async scheduled(controller,env){
   const coachAudit=await runCoachDraftAudit(env,(query,params)=>sql(env,query,params));
   if(coachAudit.mode!=="disabled")console.log("SLG coach draft audit",JSON.stringify(coachAudit));
  }catch{console.log("SLG coach draft audit",JSON.stringify({mode:"error",code:"audit_query_failed"}));}
+ // Check-in planning is read-only until separately enabled. No implicit approval or provider call.
+ try{
+  const checkins=await runCheckinDrafts(env,(query,params)=>sql(env,query,params));
+  if(checkins.mode!=="disabled")console.log("SLG check-in drafts",JSON.stringify(checkins));
+ }catch{console.log("SLG check-in drafts",JSON.stringify({mode:"error",code:"checkin_query_failed"}));}
  // Independently gated delivery; failure cannot interrupt free-app email.
  try{
   const delivery=await runCoachDelivery(env,(query,params)=>sql(env,query,params));
