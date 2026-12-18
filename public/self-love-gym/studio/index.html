@@ -598,7 +598,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <section class="panel"><div class="panel-head"><h2>Recent inquiries</h2><button class="btn small ghost" type="button" id="view-all">View all</button></div><div id="recent-list" class="list"><p class="mini-note" style="padding:18px">Loading inquiries…</p></div></section>
 <section class="panel"><div class="panel-head"><h2>Inquiry details</h2><small>Choose a message</small></div><div id="overview-detail" class="detail"></div></section>
 </div>
-<details class="tip studio-help"><summary>Details</summary><p>All inquiries from the Contact Me form arrive here. Sign-in and stored messages are protected by Supabase permissions, not by hiding this page.</p></details>
+<details class="tip studio-help"><summary>Details</summary><p>All inquiries from the Contact Me form arrive here. Owner access is verified by the Neon-backed API, not by hiding this page.</p></details>
 </section>
 <section id="page-inquiries" hidden>
 <div class="workspace-grid">
@@ -608,7 +608,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <div id="inquiries-list" class="list"></div></section>
 <section class="panel"><div class="panel-head"><h2>Message</h2><small>Private follow-up</small></div><div id="inquiry-detail" class="detail"></div></section>
 </div></section>
-<section id="page-integrations" hidden><div class="products"><div class="product"><div class="eyebrow">NEON AUTH · STAGING</div><strong>Neon Auth — JWT session verification</strong><p>Verify your existing session without sending another email.</p><a href="https://gym.thelaunchera.com/auth-staging/" target="_blank" rel="noopener noreferrer">Open verification</a></div></div></section>
+<section id="page-integrations" hidden><section class="panel" aria-labelledby="system-health-heading"><div class="panel-head"><div><h2 id="system-health-heading">System Health</h2><p class="mini-note" id="system-health-note">Read-only checks. No payments or messages.</p></div><button class="btn small ghost" type="button" id="system-health-check">Check status</button></div><div id="system-health-results" class="analytics-list" aria-live="polite"></div><p class="mini-note" id="system-health-time" role="status"></p><div class="studio-quick-grid"><a class="btn ghost" href="https://console.neon.tech/" target="_blank" rel="noopener noreferrer">Neon</a><a class="btn ghost" href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">Cloudflare</a><a class="btn ghost" href="https://dashboard.stripe.com/" target="_blank" rel="noopener noreferrer">Stripe</a><a class="btn ghost" href="https://resend.com/emails" target="_blank" rel="noopener noreferrer">Resend</a><a class="btn ghost" href="https://github.com/thelaunchera/Self-Love-Gym-/actions" target="_blank" rel="noopener noreferrer">GitHub Actions</a></div></section></section>
 <section id="page-products" hidden>
 <div class="products">
 <div class="product"><div class="eyebrow">PUBLIC WEBSITE</div><strong>Self Love Gym</strong><p>Main landing page.</p><a href="https://gym.thelaunchera.com/self-love-gym/" target="_blank" rel="noopener">Open landing</a></div>
@@ -699,7 +699,7 @@ button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
 <div class="private">Private workspace · Self Love Gym · Powered by The Launch Era</div>
 </main></div></div>
 <script type="module">
-import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/+esm';
+// Neon is the only enabled Studio provider; do not load the retired client at startup.
 const URL="https://atrkarecooxkzmpkxrdu.supabase.co";
 const STUDIO_STAGING=location.pathname.startsWith("/studio-preview/");
 const STUDIO_NEON_AUTH=STUDIO_STAGING?"https://ep-sweet-dream-be6npets.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth":"https://ep-soft-rice-beei6dq0.neonauth.c-9.us-east-2.aws.neon.tech/neondb/auth";
@@ -709,7 +709,7 @@ const STUDIO_AUTH_TRANSPORT=STUDIO_STAGING?STUDIO_NEON_AUTH:"/studio-auth";
 const STUDIO_NEON_ENABLED=true;
 let studioNeonSession=null,studioNeonJwt=null,studioNeonEmail="";
 const KEY="sb_publishable_1gFrwfVfMlw1JkA1DRGb6g_eSLokc7H";
-const client=STUDIO_NEON_ENABLED?null:createClient(URL,KEY,{auth:{storageKey:"slg-studio-owner-v1",persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
+const client=null;
 const $=id=>document.getElementById(id);
 let rows=[],selected=null,currentPage="overview",loading=false,ownerReady=false,activeUser=null;
 let studioLang=(()=>{try{const saved=localStorage.getItem("slg-studio-language");return (saved===null?localStorage.getItem("slg-site-lang"):saved)==="es"?"es":"en"}catch{return "en"}})();
@@ -830,7 +830,7 @@ function setStudioLanguage(language){
  if(currentPage==="payments")loadCoachPayments();
  if(currentPage==="analytics")loadAnalytics();
  if(currentPage==="freebies")loadFreebies();
- if(currentPage==="notifications")loadNotifications();
+ if(currentPage==="notifications")loadNotifications();if(currentPage==="integrations")renderSystemHealth();
 }
 const formatDate=v=>new Intl.DateTimeFormat(studioLang==="es"?"es-419":"en-US",{timeZone:"America/New_York",dateStyle:"medium",timeStyle:"short"}).format(new Date(v));
 const statusLabels={new:"New",contacted:"Contacted",in_progress:"In progress",resolved:"Resolved"};
@@ -841,14 +841,14 @@ const studioResumeKey=()=>activeUser?'slg-studio-resume:'+activeUser.id:null;
 function rememberStudioPage(){const k=studioResumeKey();if(k)try{localStorage.setItem(k,JSON.stringify({page:currentPage,at:Date.now()}))}catch{}}
 function recoverStudioPage(){try{const v=JSON.parse(localStorage.getItem(studioResumeKey())||'null');return v&&Date.now()-v.at>=0&&Date.now()-v.at<900000&&['overview','inquiries','products','integrations','analytics','freebies','notifications','editorial'].includes(v.page)?v.page:'overview'}catch{return 'overview'}}
 window.addEventListener('pagehide',rememberStudioPage);
-document.addEventListener('visibilitychange',()=>{if(!ownerReady)return;if(document.hidden)rememberStudioPage();else{const p=recoverStudioPage();if(p!==currentPage)setPage(p)}});
+document.addEventListener('visibilitychange',()=>{if(ownerReady)rememberStudioPage()});
 let studioTrail=[];
 function syncStudioBack(){const b=$("studio-back");b.textContent=studioLang==="es"?"← Atrás":"← Back";b.disabled=!studioTrail.length&&currentPage==="overview";}
 $("studio-back").addEventListener("click",()=>{if(ownerReady)setPage(studioTrail.pop()||"overview",true)});
 function setPage(page,back=false){if(page==="payments")page="overview";if(!["overview","inquiries","products","integrations","analytics","freebies","notifications","editorial"].includes(page))return;if(!back&&page!==currentPage)studioTrail.push(currentPage);currentPage=page;syncStudioBack();rememberStudioPage();for(const p of ["overview","inquiries","products","integrations","payments","analytics","freebies","notifications","editorial"])$("page-"+p).hidden=p!==page;
  document.querySelectorAll("[data-page]").forEach(b=>b.setAttribute("aria-current",b.dataset.page===page?"page":"false"));
  const headings=studioLang==="es"?{editorial:"Tu <em>calendario.</em>",overview:"Tu <em>resumen.</em>",inquiries:"Tus <em>consultas.</em>",products:"Productos <em>y enlaces.</em>",integrations:"Tus <em>integraciones.</em>",payments:"Pagos de <em>coaches.</em>",analytics:"Tus <em>estadísticas.</em>",freebies:"Solicitudes <em>gratuitas.</em>",notifications:"Tus <em>notificaciones.</em>"}:{editorial:"Your <em>calendar.</em>",overview:"Your <em>overview.</em>",inquiries:"Your <em>inquiries.</em>",products:"Products <em>& links.</em>",integrations:"Your <em>integrations.</em>",analytics:"Your <em>analytics.</em>",freebies:"Freebie <em>orders.</em>",payments:"Coach <em>payments.</em>",notifications:"Your <em>notifications.</em>"};
- $("page-title").innerHTML=headings[page];if(page==="inquiries")renderList();if(page==="products")loadCommercialFinance();if(page==="payments")loadCoachPayments();if(page==="editorial")loadEditorial();if(page==="analytics")loadAnalytics();if(page==="freebies")loadFreebies();if(page==="notifications")loadNotifications();
+ $("page-title").innerHTML=headings[page];if(page==="inquiries")renderList();if(page==="products")loadCommercialFinance();if(page==="payments")loadCoachPayments();if(page==="editorial")loadEditorial();if(page==="analytics")loadAnalytics();if(page==="freebies")loadFreebies();if(page==="notifications")loadNotifications();if(page==="integrations")renderSystemHealth();
 }
 let editorialCache=null,editorialAt=0,editorialRun=0;
 async function loadEditorial(force=false){
@@ -1200,7 +1200,33 @@ async function runPushDiagnostic(btn,status){
 }
 $("push-diagnostic-button").addEventListener("click",()=>runPushDiagnostic($("push-diagnostic-button"),$("push-diagnostic-status")));
 for(const [id,action] of [["push-enable","enable"],["push-test","test"],["push-disable","disable"]])$(id).addEventListener("click",()=>studioPush(action,$("push-diagnostic-status")));
-// Reuse the verified Neon Auth staging flow; never store, print or send a JWT elsewhere.
+// Owner-only on-demand health checks, with no secrets or raw errors exposed.
+let systemHealthResult=null,systemHealthBusy=false;
+function renderSystemHealth(){
+ const es=studioLang==="es",label=(en,sp)=>es?sp:en;
+ const result=systemHealthResult?.owner===activeUser?.id?systemHealthResult:null;
+ $("system-health-heading").textContent=label("System Health","Estado del sistema");
+ $("system-health-note").textContent=label("Read-only checks. No payments or messages.","Comprobaciones de solo lectura. Sin cobros ni envíos.");
+ $("system-health-check").textContent=systemHealthBusy?label("Checking…","Comprobando…"):label("Check status","Comprobar estado");
+ $("system-health-check").disabled=systemHealthBusy||!ownerReady;
+ const target=$("system-health-results");target.replaceChildren();
+ const unknown=label("Not checked","Sin comprobar"),manual=label("Open provider to verify","Verificar en proveedor"),ok=label("Verified","Verificado"),bad=label("Unavailable","No disponible");
+ const rows=[["Neon / Worker",result?(result.session?ok:bad):unknown],[label("Push configuration","Configuración push"),result?(result.push===null?bad:result.push?label("Configured; receipt not tested","Configurada; recepción no probada"):label("Not ready","No preparada")):unknown],["Stripe",manual],["Resend",manual],["GitHub Actions",manual],[label("Backups and usage","Respaldos y consumo"),manual]];
+ for(const [name,value] of rows){const row=make("div","analytics-row");row.append(make("span","",name),make("strong","",value));target.append(row)}
+ $("system-health-time").textContent=result?label("Last checked: ","Última comprobación: ")+formatDate(result.at):label("Run a check to verify current status.","Ejecuta una comprobación para verificar el estado actual.");
+}
+async function checkSystemHealth(){
+ if(!ownerReady||systemHealthBusy)return;
+ const owner=activeUser.id;systemHealthBusy=true;renderSystemHealth();
+ let session=false,push=null;
+ try{
+  try{const r=await studioNeonCall("/studio/session");session=r.ownerId===owner}catch{}
+  if(session&&ownerReady&&activeUser?.id===owner){try{const r=await studioNeonCall("/studio/push",{action:"status"});push=!!(r.vapid?.configured&&r.ready)}catch{}}
+  if(ownerReady&&activeUser?.id===owner)systemHealthResult={owner,session,push,at:new Date().toISOString()};
+ }finally{systemHealthBusy=false;if(ownerReady&&activeUser?.id===owner)renderSystemHealth()}
+}
+$("system-health-check").addEventListener("click",checkSystemHealth);
+// Reuse the verified Neon Auth flow; never store, print or send a JWT elsewhere.
 async function neonAuthRequest(path,body){
  const headers=body?{"Content-Type":"application/json"}:{};
  if(!STUDIO_STAGING)headers["X-SLG-Studio-Auth"]="1";
@@ -1225,7 +1251,7 @@ async function studioNeonCall(route,body={}){
  if(response.status===401){try{await refreshStudioNeonSession();response=await fetch(STUDIO_NEON_WORKER+route,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json","Authorization":"Bearer "+studioNeonJwt},body:JSON.stringify(body)})}catch(error){if(error.sessionMissing)await studioNeonReauth();throw error;}}
  const result=await response.json().catch(()=>({}));
  if(response.status===401){throw Error("Studio session authorization unavailable. Retry before requesting another code.");}
- if(response.status===403){studioNeonJwt=null;studioNeonSession=null;ownerReady=false;activeUser=null;studioTrail=[];$("app").hidden=true;$("signin").hidden=false;studioNeonOtpStep(false);const message=studioLang==="es"?"Acceso administrativo no autorizado. Verifica los permisos de tu cuenta antes de solicitar otro código.":"Studio administrator access denied. Check your account permissions before requesting another code.";setError("login-error",message);throw Error(message);}
+ if(response.status===403){studioNeonJwt=null;studioNeonSession=null;ownerReady=false;activeUser=null;studioTrail=[];systemHealthResult=null;$("app").hidden=true;$("signin").hidden=false;studioNeonOtpStep(false);const message=studioLang==="es"?"Acceso administrativo no autorizado. Verifica los permisos de tu cuenta antes de solicitar otro código.":"Studio administrator access denied. Check your account permissions before requesting another code.";setError("login-error",message);throw Error(message);}
  if(!response.ok||!result?.ok)throw Error(result?.error||"Studio API unavailable (HTTP "+response.status+").");
  return result;
 }
@@ -1241,7 +1267,7 @@ async function verifyNeonOwner(){
   $("signin").hidden=true;$("app").hidden=false;$("admin-email").textContent=activeUser.email;
   $("current-date").textContent=new Intl.DateTimeFormat("en-US",{month:"long",day:"numeric",timeZone:"America/New_York"}).format(new Date());
   $("studio-neon-mode")?.remove();
-  const banner=make("p","mini-note",STUDIO_STAGING?(studioLang==="es"?"Neon · entorno de ensayo.":"Neon staging."):(studioLang==="es"?"Neon · administración de producción. Push operativo. Correos, estadísticas y edición de precios pendientes de migración.":"Neon · production administration. Push operational. Email, analytics and price editing pending migration."));
+  const banner=make("p","mini-note",STUDIO_STAGING?(studioLang==="es"?"Neon · entorno de ensayo.":"Neon staging."):(studioLang==="es"?"Neon · administración de producción. Consulta Integraciones para comprobar el estado actual.":"Neon · production administration. Open Integrations to check current status."));
   banner.id="studio-neon-mode";banner.setAttribute("role","status");$("workspace-alert").before(banner);
   studioTrail=[];setPage(recoverStudioPage(),true);await refresh();return true;
  }catch(error){studioNeonJwt=null;studioNeonSession=null;ownerReady=false;activeUser=null;$("app").hidden=true;$("signin").hidden=false;throw error}
@@ -1260,7 +1286,7 @@ async function refreshStudioNeonSession(){
  try{return await pending}finally{if(studioNeonRenewal===pending)studioNeonRenewal=null}
 }
 async function studioNeonReauth(){
- studioNeonJwt=null;studioNeonSession=null;ownerReady=false;activeUser=null;studioTrail=[];$("app").hidden=true;$("signin").hidden=false;
+ studioNeonJwt=null;studioNeonSession=null;ownerReady=false;activeUser=null;studioTrail=[];systemHealthResult=null;$("app").hidden=true;$("signin").hidden=false;
  studioNeonOtpStep(false);setError("login-error",studioLang==="es"?"Sesión vencida. Solicita otro código para volver a entrar.":"Session expired. Request a new code to log back in.");
 }
 function studioNeonOtpStep(waiting){
@@ -1299,7 +1325,7 @@ $("login-form").addEventListener("submit",async e=>{
  finally{$("login-submit").disabled=false;$("login-otp").value="";}
 });
 $("login-back").addEventListener("click",()=>{studioNeonOtpStep(false);setError("login-error","");$("login-email").focus()});
-async function signOut(){if(STUDIO_NEON_ENABLED){try{await neonAuthRequest("/sign-out",{})}catch(e){setError("workspace-alert",studioLang==="es"?"No se confirmó el cierre de sesión. Inténtalo de nuevo.":"Sign-out was not confirmed. Try again.");return;}}try{localStorage.removeItem(studioResumeKey())}catch{}studioNeonSession=null;studioNeonJwt=null;if(!STUDIO_NEON_ENABLED)await client.auth.signOut();$("studio-neon-mode")?.remove();studioNeonOtpStep(false);ownerReady=false;studioTrail=[];editorialCache=null;editorialAt=0;editorialRun++;$("editorial-list").replaceChildren();rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
+async function signOut(){if(STUDIO_NEON_ENABLED){try{await neonAuthRequest("/sign-out",{})}catch(e){setError("workspace-alert",studioLang==="es"?"No se confirmó el cierre de sesión. Inténtalo de nuevo.":"Sign-out was not confirmed. Try again.");return;}}try{localStorage.removeItem(studioResumeKey())}catch{}studioNeonSession=null;studioNeonJwt=null;if(!STUDIO_NEON_ENABLED)await client.auth.signOut();$("studio-neon-mode")?.remove();studioNeonOtpStep(false);ownerReady=false;studioTrail=[];systemHealthResult=null;editorialCache=null;editorialAt=0;editorialRun++;$("editorial-list").replaceChildren();rows=[];selected=null;activeUser=null;$("app").hidden=true;$("signin").hidden=false;setError("login-error","");}
 $("signout").addEventListener("click",signOut);$("mobile-logout").addEventListener("click",signOut);
 $("refresh").addEventListener("click",refresh);$("view-all").addEventListener("click",()=>setPage("inquiries"));
 $("filter-search").addEventListener("input",renderList);$("filter-status").addEventListener("change",renderList);
@@ -1436,8 +1462,10 @@ document.addEventListener("keydown",event=>{if(event.key==="Escape"&&studioLayou
 window.addEventListener("resize",()=>{if(!window.matchMedia("(max-width: 750px)").matches)setStudioMenuOpen(false)});
 if(window.matchMedia("(max-width: 750px)").matches){studioSidebar?.setAttribute("aria-hidden","true");if(studioSidebar)studioSidebar.inert=true}
 
-window.addEventListener("focus",()=>{if(ownerReady)refresh()});
-setInterval(()=>{if(ownerReady&&document.visibilityState==="visible")refresh()},45000);
+let lastAutomaticRefresh=0;
+function refreshOverviewIfIdle(){if(!ownerReady||loading||currentPage!=="overview"||selected||document.visibilityState!=="visible"||Date.now()-lastAutomaticRefresh<120000)return;lastAutomaticRefresh=Date.now();void refresh()}
+window.addEventListener("focus",refreshOverviewIfIdle);
+setInterval(refreshOverviewIfIdle,120000);
 if(innerWidth<=750)$("mobile-logout").style.display="inline-flex";
 try{if(STUDIO_NEON_ENABLED){setError("login-error",studioLang==="es"?"Verificando sesión existente…":"Checking existing session…");try{await verifyNeonOwner();setError("login-error","")}catch(err){setError("login-error",err.message||"Log back in with a new code.")}}else{setError("login-error",studioLang==="es"?"Inicio de sesión Neon disponible solo en ensayo.":"Neon login is staging-only.")}}catch(e){setError("login-error",e.message||"Please sign in.")}
 
