@@ -78,8 +78,8 @@ console.log("Free-app auth QA passed: shared OTP endpoint, rate-limit cooldowns,
 
 const reminderScript=readFileSync("public/shared/slg-free-notifications.js","utf8");
 new Script(reminderScript,{filename:"slg-free-notifications.js"});
-for(const page of [workout,eating])assert(page.includes("../shared/slg-free-notifications.js?v=2"),"Both free apps must load notification center");
-assert(workoutWorker.includes("../shared/slg-free-notifications.js?v=2"),"Workout caches reminder center offline");
+for(const page of [workout,eating])assert(page.includes("../shared/slg-free-notifications.js?v=3"),"Both free apps must load notification center");
+assert(workoutWorker.includes("../shared/slg-free-notifications.js?v=3"),"Workout caches reminder center offline");
 
 for (const page of [workout,eating]) assert(page.includes('id="slg-startup"'), "Free apps must have a branded initial loading screen");
 assert(workout.includes('<img src="/self-love-gym/favicon-heart.svg?v=3"'), "Workout loader must use its own brand heart");
@@ -269,4 +269,20 @@ for(const page of [workout,eating,readFileSync("public/self-love-gym/index.html"
  // A different local tab invalidates the in-memory snapshot; even an enabled account must reload.
  assert(source.includes('event.key===progressKey')&&source.includes('ctx.blocked=true;clear();setStatus("otherTab")'));
  assert(source.includes('else schedule(30000,"dirty")'),"Foreground return must reschedule pending local edits");
+}
+
+{
+ const source=readFileSync("public/shared/slg-free-notifications.js","utf8");
+ const a=source.indexOf("let reminderTimer=null;"),b=source.indexOf("document.addEventListener('visibilitychange',startReminderClock);",a);
+ assert(a>=0&&b>a);
+ let refreshes=0,id=0,cleared=0;const pending=new Map(),doc={hidden:false};
+ const clock=new Script(source.slice(a,b)+"\n;({startReminderClock,stopReminderClock})").runInNewContext({document:doc,Date:{now:()=>120001},refresh(){refreshes++},setTimeout(fn,ms){assert(ms>=0&&ms<=60050);pending.set(++id,fn);return id},clearTimeout(i){cleared++;pending.delete(i)}});
+ clock.startReminderClock();assert.equal(refreshes,1);assert.equal(pending.size,1);
+ clock.startReminderClock();assert.equal(pending.size,1);assert.equal(cleared,1);
+ doc.hidden=true;clock.startReminderClock();assert.equal(pending.size,0);assert.equal(refreshes,2);
+ doc.hidden=false;clock.startReminderClock();assert.equal(pending.size,1);assert.equal(refreshes,3);
+ clock.stopReminderClock();assert.equal(pending.size,0);
+ assert(!source.includes("setInterval(refresh,10000)")&&source.includes("if(document.hidden)return;restoreSeen()"),"No hidden reminder timer or hidden refresh");
+ assert(source.includes("rememberSeen()")&&source.includes("key+'-seen'"),"Remember today's shown reminder locally");
+ assert(workout.includes("slg-free-notifications.js?v=3")&&eating.includes("slg-free-notifications.js?v=3")&&workoutWorker.includes("slg-free-notifications.js?v=3"));
 }
