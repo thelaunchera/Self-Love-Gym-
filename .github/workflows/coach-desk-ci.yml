@@ -108,7 +108,7 @@ jobs:
           node qa/billing-regression.mjs
           node qa/qa-coach-email.mjs
           node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
-          node --test cloudflare/slg-api/studio-email-design.test.mjs cloudflare/slg-api/analytics-route.test.mjs cloudflare/slg-api/studio-analytics.test.mjs
+          node --test cloudflare/slg-api/studio-email-design.test.mjs cloudflare/slg-api/analytics-route.test.mjs cloudflare/slg-api/studio-analytics.test.mjs cloudflare/slg-api/free-app-progress.test.mjs
           node scripts/qa-slg-route-integrity.mjs
       - name: Verify live Gym free-app and Studio authorization gates (no writes)
         timeout-minutes: 2
