@@ -1,3 +1,4 @@
+import {runCheckoutArchive} from "./checkout-archive-cron.mjs";
 import {readStudioAnalytics} from "./studio-analytics.mjs";
 import {handleAnalytics} from "./analytics-route.mjs";
 import {coachEmailDesignRoute,coachEmailAsset} from "./coach-email-design-route.mjs";
@@ -115,6 +116,12 @@ function appAuthRuntime(env){
 }
 
 export default {async scheduled(controller,env){
+ // Isolated archive task: never block existing application and coach email work.
+ try{
+  const archive=await runCheckoutArchive(controller,env,(query,params)=>sql(env,query,params));
+  if(archive.mode!=="skipped")console.log("SLG checkout archive",JSON.stringify(archive));
+ }catch{console.log("SLG checkout archive",JSON.stringify({mode:"error",code:"archive_query_failed"}));}
+
  const result=await runAppEmailCron(env,(query,params)=>sql(env,query,params));
  // Only aggregate counts; no customer addresses, unsubscribe tokens or payloads.
  console.log("SLG app email cron",JSON.stringify(result));
