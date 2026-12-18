@@ -15,9 +15,9 @@ new Script(auth, { filename: "slg-free-app-auth.js" });
 const neonClient=readFileSync("public/shared/slg-neon-free-app-client.js","utf8");
 new Script(neonClient,{filename:"slg-neon-free-app-client.js"});
 assert(auth.includes('script?.dataset.authProvider==="neon"') && auth.includes('state.client.auth.sendOtp(email)'),"Neon OTP must use explicit provider selection and fail closed for other providers");
-assert(workout.includes("../shared/slg-neon-free-app-client.js?v=3") && workout.includes('data-auth-provider="neon"') && workout.includes('data-api-base="https://slg-api.thelaunchera.workers.dev/"'),"Workout must explicitly select Neon and the existing Gym Worker");
-assert(eating.includes("../shared/slg-neon-free-app-client.js?v=3") && eating.includes('data-auth-provider="neon"') && eating.includes('data-api-base="https://slg-api.thelaunchera.workers.dev/"'),"Better Eating uses the existing Neon Auth Worker");
-assert(workoutWorker.includes("slg-neon-free-app-client.js?v=3"),"Workout PWA must cache the current Neon client");
+assert(workout.includes("../shared/slg-neon-free-app-client.js?v=4") && workout.includes('data-auth-provider="neon"') && workout.includes('data-api-base="https://slg-api.thelaunchera.workers.dev/"'),"Workout must explicitly select Neon and the existing Gym Worker");
+assert(eating.includes("../shared/slg-neon-free-app-client.js?v=4") && eating.includes('data-auth-provider="neon"') && eating.includes('data-api-base="https://slg-api.thelaunchera.workers.dev/"'),"Better Eating uses the existing Neon Auth Worker");
+assert(workoutWorker.includes("slg-neon-free-app-client.js?v=4"),"Workout PWA must cache the current Neon client");
 new Script(workoutApp, { filename: "self-love-gym-workout.js" });
 assert(!/supabase\.co|SUPABASE_|window\.supabase|\/functions\/v1\//i.test(auth), "Free-app auth must have no legacy provider or Edge Function fallback");
 assert(!auth.includes("signInWithOtp"), "Free-app sign-in must not use Supabase's built-in OTP email sender");
@@ -214,3 +214,28 @@ for(const page of [workout,eating,readFileSync("public/self-love-gym/index.html"
  assert(workoutApp.includes("state.page=page;persist();rememberView();"),"Record navigation immediately, not just on browser exit");
  assert(workoutWorker.includes("./app.js?v=17"),"Installed Workout must cache the updated app");
 }
+
+ // Access checks reuse verified state briefly; concurrent checks coalesce, writes never retry.
+ {
+  let now=Date.now(),sessions=0,access=0,writes=0,rejectAccess=false,rejectWrite=false,signedIn=true;
+  const user={id:"fixture-user",email:"fixture@example.invalid",emailVerified:true,name:"Fixture"};
+  class Clock extends Date{static now(){return now}}
+  const json=(body,status=200,headers={})=>new Response(JSON.stringify(body),{status,headers});
+  const mock=async(url,options)=>{
+   const path=new URL(url).pathname;
+   if(path.endsWith("/get-session")){sessions++;return signedIn?json({user,session:{userId:user.id,expiresAt:new Date(now+3600000).toISOString()}},200,{"set-auth-jwt":"fixture.jwt.token"}):json({},401)}
+   if(path==="/apps/access"){access++;if(rejectAccess){rejectAccess=false;return json({},401)}return json({ok:true,allowed:true})}
+   if(path==="/apps/preferences"){writes++;return rejectWrite?json({},401):json({ok:true})}
+   if(path.endsWith("/sign-out")){signedIn=false;return json({ok:true})}
+   throw Error("Unexpected request "+path);
+  };
+  const window={};new Script(neonClient).runInNewContext({window,fetch:mock,URL,AbortSignal,Date:Clock,Number,Set,Object,Math});
+  const client=window.SLGNeonFreeApp.createClient("https://gym.thelaunchera.com/");
+  await Promise.all([client.auth.getSession(),client.auth.getSession()]);assert.equal(sessions,1);
+  await client.callWorker("/apps/access",{appId:"better-eating"});assert.equal(sessions,1);
+  now+=5001;await client.callWorker("/apps/access",{appId:"better-eating"});assert.equal(sessions,2);
+  rejectAccess=true;await client.callWorker("/apps/access",{appId:"better-eating"});assert.equal(sessions,3);assert.equal(access,4);
+  rejectWrite=true;await assert.rejects(client.callWorker("/apps/preferences",{action:"register"}));assert.equal(writes,1);assert.equal(sessions,4);
+  await client.auth.signOut();await assert.rejects(client.callWorker("/apps/access",{}),/Sign in required/);assert.equal(access,4);
+  console.log("Coalesced session reads, five-second access reuse, safe 401 retry and no write retry QA passed.");
+ }

@@ -28,7 +28,7 @@ const sharedAuth=read("public/shared/slg-free-app-auth.js");
 requireText(sharedAuth,"state.client.auth.sendOtp(email)","shared Neon OTP service");
 if(/supabase\.co|SUPABASE_|window\.supabase|\/functions\/v1\//i.test(sharedAuth))throw new Error("Better Eating must not retain a legacy provider or Edge Function fallback");
 requireText(app,"slg-free-app-auth.js?v=17","versioned shared auth asset");
-requireText(app,"slg-neon-free-app-client.js?v=3","versioned Neon client");
+requireText(app,"slg-neon-free-app-client.js?v=4","versioned Neon client");
 requireText(app,'data-auth-provider="neon"',"explicit Neon provider");
 requireText(app,'data-api-base="https://slg-api.thelaunchera.workers.dev/"',"existing Gym Worker");
 requireText(sharedAuth,"COOLDOWN_KEY","per-app sign-in cooldown persistence");

@@ -24,18 +24,18 @@ jobs:
           trap 'rm -rf "$work"' EXIT
           site=https://gym.thelaunchera.com
           api=https://slg-api.thelaunchera.workers.dev
-          for route in eating/ eating/account.html shared/slg-neon-free-app-client.js?v=3 shared/slg-free-app-auth.js?v=17 workout/; do
+          for route in eating/ eating/account.html shared/slg-neon-free-app-client.js?v=4 shared/slg-free-app-auth.js?v=17 workout/; do
             name=$(printf %s "$route" | tr '/?=' '___')
             status=$(curl -sS --max-time 25 -H 'Cache-Control: no-cache' -o "$work/$name" -w '%{http_code}' "$site/$route")
             echo "$route HTTP $status"
             [[ "$status" == 200 ]]
           done
-          grep -Fq 'slg-neon-free-app-client.js?v=3' "$work/eating_"
+          grep -Fq 'slg-neon-free-app-client.js?v=4' "$work/eating_"
           grep -Fq 'slg-free-app-auth.js?v=17" data-auth-provider="neon" data-api-base="https://slg-api.thelaunchera.workers.dev/" data-app-id="better-eating"' "$work/eating_"
           grep -Fq 'const storageKey="better-eating-planner-v1";' "$work/eating_"
           grep -Fq 'location.replace("/eating/?account=1")' "$work/eating_account.html"
           ! grep -Eq 'supabase\.co|signInWithOtp|verifyOtp|first_login|set_email_preferences' "$work/eating_account.html"
-          cmp -s public/shared/slg-neon-free-app-client.js "$work/shared_slg-neon-free-app-client.js_v_3"
+          cmp -s public/shared/slg-neon-free-app-client.js "$work/shared_slg-neon-free-app-client.js_v_4"
           cmp -s public/shared/slg-free-app-auth.js "$work/shared_slg-free-app-auth.js_v_17"
           grep -Fq 'data-auth-provider="neon"' "$work/workout_"
           for route in apps/access apps/preferences; do
