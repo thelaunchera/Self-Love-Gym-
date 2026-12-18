@@ -88,7 +88,7 @@ const exportDownload=(handler,bindings,filename,expected)=>{
  if(download!==filename||JSON.stringify(payload)!==JSON.stringify(expected))throw Error("Everyday calendar export must contain only the selected weekly plan");
 };
 const mealExportStart='$("export-everyday-week").addEventListener("click",()=>{';
-const mealExportEnd='});\nsetLanguage(lang);';
+const mealExportEnd='});\n';
 const mealStart=app.indexOf(mealExportStart),mealEnd=app.indexOf(mealExportEnd,mealStart);
 if(mealStart<0||mealEnd<0)throw Error("Missing Better Eating weekly export handler");
 const mealPlan={breakfast:"fixture-recipe"};
@@ -113,7 +113,7 @@ console.log("Better Eating QA passed: standalone free app, current bilingual lan
 }
 
 {
- const a=app.indexOf("function makeEatingBackup("),b=app.indexOf("\nfunction ",app.indexOf(" return out;\n}",a)+14);
+ const a=app.indexOf("function makeEatingBackup(");
  const end=app.indexOf("\n return out;\n}",a)+"\n return out;\n}".length;
  if(a<0||end<=a)throw Error("Missing backup helpers");
  const {makeEatingBackup,mergeEatingBackup}=new Script(app.slice(a,end)+"\n;({makeEatingBackup,mergeEatingBackup})").runInNewContext({Date,Number,JSON,Object,Set,Array,Error});
