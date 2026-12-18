@@ -22,6 +22,7 @@ import { refreshStripeOAuth } from './stripe-oauth-refresh.mjs';
 import { stripeOAuthCallback } from './stripe-oauth-callback.mjs';
 import { stripeOAuthRepository } from './stripe-oauth-neon.mjs';
 import { handleFreeAppPreferences } from './free-app-preferences.mjs';
+import { handleFreeAppProgress } from './free-app-progress.mjs';
 import { handleStudioFirstPartyAuth, handleCoachFirstPartyAuth } from './studio-first-party-auth.mjs';
 const origin="https://gym.thelaunchera.com";
 function productionDatabase(env){
@@ -779,6 +780,20 @@ export default {async scheduled(controller,env){
    const rows=await queryDb(`SELECT e.status FROM public.slg_app_entitlements e JOIN slg_private.auth_identity_map m ON m.legacy_user_id=e.user_id JOIN auth.users a ON a.id=m.legacy_user_id JOIN neon_auth."user" u ON u.id=m.neon_auth_user_id WHERE m.neon_auth_user_id=$1::uuid AND m.mapping_status='verified' AND u."emailVerified"=true AND lower(btrim(a.email))=lower(btrim(u.email)) AND e.app_id=$2 AND e.status IN ('active','trialing') AND (e.current_period_end IS NULL OR e.current_period_end>now())`,[id,appId]);
    return json({ok:true,allowed:rows.length===1,accessMode:"paid",status:rows.length===1?rows[0].status:"inactive"});
   }catch{return json({error:"Access unavailable"},503);}
+ }
+ if(path==="/apps/progress"){
+  if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+  if(req.method!=="POST")return json({error:"Method not allowed"},405);
+  if(env.ENABLE_PUBLIC_APP_AUTH!=="true"||env.ENABLE_FREE_APP_PROGRESS_SYNC!=="true")return json({error:"Progress sync unavailable"},503);
+  try{
+   const {authBase,queryDb,production}=appAuthRuntime(env);
+   if(!production||env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER!==new URL(authBase).origin)return json({error:"Progress sync unavailable"},503);
+   const id=await validateJwt(req,env,production);
+   if(!id)return json({error:"Unauthorized"},401);
+   const result=await handleFreeAppProgress(req,id,(query,params)=>queryDb(query,params));
+   return json(result.body,result.status);
+  }catch{return json({error:"Progress sync unavailable"},503);}
  }
  if(path==="/apps/preferences"){
   if(req.headers.get("Origin")!==origin)return json({error:"Origin not allowed"},403);
