@@ -88,7 +88,7 @@ const exportDownload=(handler,bindings,filename,expected)=>{
  if(download!==filename||JSON.stringify(payload)!==JSON.stringify(expected))throw Error("Everyday calendar export must contain only the selected weekly plan");
 };
 const mealExportStart='$("export-everyday-week").addEventListener("click",()=>{';
-const mealExportEnd='});\nsetLanguage(lang);';
+const mealExportEnd='});\n';
 const mealStart=app.indexOf(mealExportStart),mealEnd=app.indexOf(mealExportEnd,mealStart);
 if(mealStart<0||mealEnd<0)throw Error("Missing Better Eating weekly export handler");
 const mealPlan={breakfast:"fixture-recipe"};
@@ -110,4 +110,19 @@ console.log("Better Eating QA passed: standalone free app, current bilingual lan
  helpers.rememberEating();helpers.recoverEating();if(chosen!=="planner")throw Error("Restore saved view after reload");
  for(const [view,age,expected] of [["recipes",3599000,"recipes"],["planner",3600000,"home"],["invalid",0,"home"],["planner",-1,"home"]]){values.set("slg-eating-resume-v1",JSON.stringify({view,at:now-age}));helpers.recoverEating();if(chosen!==expected)throw Error("Incorrect resume expiry or invalid view handling");}
  if(!app.includes('visibilitychange",rememberEating')||app.includes('else recoverEating()'))throw Error("Returning to an open Better Eating tab must not close or reset current UI");
+}
+
+{
+ const a=app.indexOf("function makeEatingBackup(");
+ const end=app.indexOf("\n return out;\n}",a)+"\n return out;\n}".length;
+ if(a<0||end<=a)throw Error("Missing backup helpers");
+ const {makeEatingBackup,mergeEatingBackup}=new Script(app.slice(a,end)+"\n;({makeEatingBackup,mergeEatingBackup})").runInNewContext({Date,Number,JSON,Object,Set,Array,Error});
+ const current={weekStart:"2027-01-04",plans:{"2027-01-04":{breakfast:"oats"}},portions:{"2027-01-04":{breakfast:2}},fridge:[],favorites:["oats"],checked:{},custom:{},reset:{},notes:{"2027-01-04":"keep mine"},token:"not exported"};
+ const catalog=[{id:"oats",ingredients:["milk"]},{id:"eggs",ingredients:["eggs"]}];
+ const payload=makeEatingBackup({...current,plans:{"2027-01-04":{breakfast:"eggs",lunch:"eggs"}},portions:{"2027-01-04":{breakfast:8,lunch:3}},favorites:["eggs"],notes:{"2027-01-04":"other note"}});
+ if(JSON.stringify(payload).includes("not exported")||Object.hasOwn(payload.data,"weekStart"))throw Error("Backup must whitelist only planner data");
+ const merged=mergeEatingBackup(payload,current,catalog);
+ if(merged.plans["2027-01-04"].breakfast!=="oats"||merged.plans["2027-01-04"].lunch!=="eggs"||merged.portions["2027-01-04"].breakfast!==2||merged.portions["2027-01-04"].lunch!==3||merged.notes["2027-01-04"]!=="keep mine"||merged.favorites.length!==2||Object.hasOwn(current.plans["2027-01-04"],"lunch"))throw Error("Backup merge must preserve local entries and input");
+ let rejected=false;try{mergeEatingBackup({...payload,data:{...payload.data,plans:JSON.parse('{"__proto__":{"breakfast":"eggs"}}')}},current,catalog)}catch{rejected=true}if(!rejected)throw Error("Invalid date keys must be rejected");
+ console.log("Better Eating private backup whitelist, conflict preservation and validation passed.");
 }
