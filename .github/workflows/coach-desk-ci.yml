@@ -99,6 +99,7 @@ jobs:
           node qa/qa-workout-progress-import.mjs
           node qa/qa-legacy-workout-auth-host.mjs
           node qa/qa-free-app-auth.mjs
+          node --test qa/qa-slg-two-device-progress.test.mjs
           node qa/qa-auth-identity-bridge.mjs
           node qa/qa-coach-auth-bridge.mjs
           node qa/qa-cross-owner-guard.mjs
