@@ -36,6 +36,7 @@
   const el=mounted.querySelector("[data-sync-status]");if(el)el.textContent=say(status);
   for(const b of mounted.querySelectorAll("button[data-sync-action]")){
    const action=b.dataset.syncAction,enabled=ctx?.meta?.enabled===true,blocked=!ctx||ctx.blocked;
+   if(action==="rollback"){let exists=false;try{exists=!!ctx&&!blocked&&!!localStorage.getItem(ctx.key+":rollback")}catch{}b.hidden=!exists;b.disabled=busy;continue}
    b.hidden=action==="on"?enabled||blocked:action==="off"?!enabled||blocked:action==="now"?!enabled||blocked:!enabled||!conflict||blocked;
    b.disabled=busy;
   }
@@ -45,7 +46,7 @@
  const sameMeta=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
  const active=(c,e)=>ctx===c&&epoch===e&&!c.blocked&&c.meta.enabled;
  const clear=()=>{if(timer!==null){clearTimeout(timer);timer=null}};
- function schedule(delay=30000){clear();if(!ctx?.meta.enabled||ctx.blocked||conflict||document.hidden)return;timer=setTimeout(()=>{timer=null;void run()},delay)}
+ function schedule(delay=30000,mode="auto"){clear();if(!ctx?.meta.enabled||ctx.blocked||conflict||document.hidden)return;timer=setTimeout(()=>{timer=null;void run(mode)},delay)}
  function disconnect(){clear();epoch++;ctx=null;conflict=null;busy=false;mounted=null;status="off"}
  function connect(appId,owner,client){
   if(!owner||!["self-love-gym-free","better-eating"].includes(appId))return;
@@ -70,7 +71,9 @@
    const a=adapter(c),local=a.read(),localHash=await hash(local);
    if(!active(c,e))return;
    // Read the full snapshot only when its revision differs or resolving a conflict.
-   const known=mode==="auto"?c.meta.revision:0;
+   const resolving=mode==="cloud"||mode==="local";
+   if(mode==="dirty"&&c.meta.hash===localHash){setStatus("synced");return}
+   const known=resolving?0:c.meta.revision;
    const remote=await c.client.callWorker("/apps/progress",{appId:c.appId,action:"read",knownRevision:known},c.owner);
    if(!active(c,e))return;
    if(!Number.isSafeInteger(remote.revision)||remote.revision<0||remote.revision>2147483646)throw Error("Invalid revision");
@@ -80,8 +83,8 @@
    if(!active(c,e))return;
    if(remote.revision>0&&!remote.snapshot&&remote.revision!==c.meta.revision)throw Error("Missing snapshot");
    let action=decide({localHash,cloudHash,baseHash:c.meta.hash,revision:c.meta.revision,remoteRevision:remote.revision,empty:a.empty(local)});
-   if(mode!=="auto"&&conflict&&remote.revision===conflict.revision)action=mode==="cloud"&&remote.snapshot?"pull":mode==="local"?"push":action;
-   if(mode!=="auto"&&(!conflict||remote.revision!==conflict.revision)){conflict={revision:remote.revision};setStatus("conflict");return}
+   if(resolving&&conflict&&remote.revision===conflict.revision)action=mode==="cloud"&&remote.snapshot?"pull":mode==="local"?"push":action;
+   if(resolving&&(!conflict||remote.revision!==conflict.revision)){conflict={revision:remote.revision};setStatus("conflict");return}
    if(action==="conflict"){conflict={revision:remote.revision};setStatus("conflict");return}
    if(action==="pull"){
     if(!remote.snapshot){setStatus("unavailable");return}
@@ -127,11 +130,12 @@
    ["off","Pause sync","Pausar sincronización",disable],
    ["now","Sync now","Sincronizar ahora",()=>void run()],
    ["cloud","Use cloud copy","Usar copia de la nube",()=>{if(confirm(lang()?"¿Usar la copia de la nube? La copia local anterior se guardará en este dispositivo.":"Use the cloud copy? The previous local copy will be saved on this device."))void run("cloud")}],
-   ["local","Keep device copy","Conservar copia del dispositivo",()=>{if(confirm(lang()?"¿Reemplazar la copia en la nube con este dispositivo?":"Replace the cloud copy with this device?"))void run("local")}]
+   ["local","Keep device copy","Conservar copia del dispositivo",()=>{if(confirm(lang()?"¿Reemplazar la copia en la nube con este dispositivo?":"Replace the cloud copy with this device?"))void run("local")}],
+   ["rollback","Download previous device copy","Descargar copia local anterior",()=>{const c=ctx;if(!c||c.blocked)return;try{const raw=localStorage.getItem(c.key+":rollback");if(!raw)return;const url=URL.createObjectURL(new Blob([raw],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=c.appId+"-previous-progress.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000)}catch{setStatus("unavailable")}}]
   ]){const b=document.createElement("button");b.type="button";b.dataset.syncAction=action;b.textContent=lang()?es:en;b.addEventListener("click",fn);section.append(b)}
   panel.append(section);mounted=section;paint();
  }
- function changed(){if(!ctx?.meta.enabled||ctx.blocked)return;setStatus(conflict?"conflict":"dirty");schedule()}
+ function changed(){if(!ctx?.meta.enabled||ctx.blocked)return;setStatus(conflict?"conflict":"dirty");schedule(30000,"dirty")}
  document.addEventListener("visibilitychange",()=>{if(document.hidden)clear();else if(ctx?.meta.enabled&&!ctx.blocked&&!conflict&&Date.now()-lastRun>=120000)schedule(0)});
  window.addEventListener("online",()=>{if(ctx?.meta.enabled&&!conflict)schedule(0)});
  window.addEventListener("storage",event=>{if(ctx&&event.key===ctx.key){ctx.blocked=true;clear();setStatus("otherTab")}});
