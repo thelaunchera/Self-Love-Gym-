@@ -29,7 +29,7 @@ assert(auth.includes("state.cooldownUntil-Date.now()+100"), "Persisted cooldown 
 assert(workout.includes("../shared/slg-free-app-auth.js?v=17"), "Workout must load the full-name enabled shared auth gate");
 assert(workout.includes('data-app-id="self-love-gym-free"'), "Workout must retain its own free-app identity");
 for (const page of [workout,eating]) assert(!/vendor\/supabase\.js/.test(page), "Neon free apps must not load the legacy Supabase SDK");
-assert(workout.includes("./app.js?v=17") && workout.includes("./style.css?v=7") && workout.includes("./presentation.css?v=10"), "Workout must load its versioned app and visual assets");
+assert(workout.includes("./app.js?v=18") && workout.includes("./style.css?v=7") && workout.includes("./presentation.css?v=10"), "Workout must load its versioned app and visual assets");
 assert(workout.includes("./manifest.webmanifest"), "Workout must retain its installable PWA manifest");
 assert(workout.includes('rel="canonical" href="https://gym.thelaunchera.com/workout/"') && workout.includes('property="og:url" content="https://gym.thelaunchera.com/workout/"'), "Workout SEO metadata must identify its standalone route, not the marketing landing page");
 assert(workoutApp.includes("const KEY = 'self-love-gym-v1'"), "Workout progress must retain its existing localStorage key");
@@ -212,7 +212,7 @@ for(const page of [workout,eating,readFileSync("public/self-love-gym/index.html"
  for(const saved of [{page:"settings",at:now-3600000},{page:"invalid",at:now},{page:"plan",at:now+1}]){values.set("fixture-resume-view",JSON.stringify(saved));functions.recoverView();assert.equal(state.page,"home");}
  assert(workoutApp.includes("visibilitychange',rememberView")&&!workoutApp.includes("else{recoverView();render();}"),"Returning to a live Workout tab must not rerender or reset its current screen");
  assert(workoutApp.includes("state.page=page;persist();rememberView();"),"Record navigation immediately, not just on browser exit");
- assert(workoutWorker.includes("./app.js?v=17"),"Installed Workout must cache the updated app");
+ assert(workoutWorker.includes("./app.js?v=18"),"Installed Workout must cache the updated app");
 }
 
  // Access checks reuse verified state briefly; concurrent checks coalesce, writes never retry.
