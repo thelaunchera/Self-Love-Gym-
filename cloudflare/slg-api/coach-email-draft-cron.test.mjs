@@ -98,3 +98,12 @@ test("session reminder audit does not issue links; gated draft generation persis
  }),{mode:"drafts",owners:1,planned:1,inserted:1,reviewErrors:0});
  assert.deepEqual(await runSessionDrafts({...e,STAGING_DATABASE_URL:"fixture"},never),{mode:"disabled"});
 });
+
+
+import {runInquiryAudit,inquiryAuditSql} from "./coach-email-inquiry-audit.mjs";
+test("inquiry followups remain read-only even in drafts mode without inbound verification",async()=>{
+ const e={SLG_APP_AUTH_RUNTIME:"production",ENABLE_COACH_EMAIL_DRAFT_CRON:"drafts"};
+ assert.deepEqual(await runInquiryAudit(e,async(q,p)=>{assert.equal(q,inquiryAuditSql);assert.deepEqual(p,[]);assert.doesNotMatch(q,/\b(INSERT|UPDATE|DELETE)\b/i);assert.match(q,/last_response_at IS NULL/);return [{candidates:2}]}),{mode:"audit",candidates:2,inserted:0,deliveryBlocked:"inbound_reply_verification_required"});
+ assert.deepEqual(await runInquiryAudit({...e,STAGING_DATABASE_URL:"fixture"},never),{mode:"disabled"});
+ assert.deepEqual(await runInquiryAudit(e,async()=>[{candidates:null}]),{mode:"blocked"});
+});
