@@ -1,3 +1,4 @@
+import {handleCoachVisitIssue} from "./coach-visit-issue.mjs";
 import {handlePublicCoachVisit} from "./coach-public-visit.mjs";
 import {runCheckinDrafts} from "./coach-email-checkin-drafts.mjs";
 import {runCheckoutArchive} from "./checkout-archive-cron.mjs";
@@ -145,6 +146,14 @@ export default {async scheduled(controller,env){
 },async fetch(req,env){
  const path=new URL(req.url).pathname;
  if(path==="/coach/visit")return handlePublicCoachVisit(req,env,(q,p)=>sql(env,q,p));
+ if(path==="/coach/visit/issue")return handleCoachVisitIssue(req,env,{
+  authenticate:async request=>{
+   const {authBase,production}=appAuthRuntime(env);
+   if(!production||env.NEON_AUTH_URL?.replace(/\/$/,"")!==authBase||env.NEON_JWT_ISSUER!==new URL(authBase).origin)return null;
+   return validateJwt(request,env,true);
+  },
+  query:(q,p)=>sql(env,q,p)
+ });
  if(path==="/analytics/events"){
   if(env.SLG_APP_AUTH_RUNTIME==="staging"||env.STAGING_DATABASE_URL)return new Response(null,{status:503});
   return handleAnalytics(req,(q,p)=>sql(env,q,p));

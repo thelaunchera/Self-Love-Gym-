@@ -183,3 +183,25 @@ test("public RSVP response is restricted to the exact capability and allowed cho
  assert.equal((await handlePublicCoachVisit(visitReq({action:"respond",token:visitCapability,choice:"anything"}),visitEnv,never)).status,400);
  assert.equal((await handlePublicCoachVisit(visitReq({action:"respond",token:visitCapability,choice:"CannotAttend"}),visitEnv,async()=>{throw Error("private data")})).status,503);
 });
+
+
+import {handleCoachVisitIssue,visitIssueSql} from "./coach-visit-issue.mjs";
+import {workoutOwnerSql} from "./coach-workout-route.mjs";
+const issueOwner="11111111-1111-4111-8111-111111111111",issueSubject="22222222-2222-4222-8222-222222222222",issueEnv={SLG_APP_AUTH_RUNTIME:"production"};
+const issueWorkspace={sessions:[{id:"s1",clientId:"c1",attendance:"Scheduled",date:"2027-01-01",startTime:"09:00"}],clients:[{id:"c1",status:"Active"}]};
+const issueReq=(body,origin="https://gym.thelaunchera.com")=>new Request("https://slg-api.thelaunchera.workers.dev/coach/visit/issue",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify(body)});
+test("invitation issuance rejects unauthenticated, wrong-owner and ambiguous session requests",async()=>{
+ const body={expectedOwnerId:issueOwner,sessionId:"s1"};
+ assert.equal((await handleCoachVisitIssue(issueReq(body),issueEnv,{authenticate:async()=>null,query:never})).status,401);
+ assert.equal((await handleCoachVisitIssue(issueReq({...body,clientId:"c1"}),issueEnv,{authenticate:async()=>issueSubject,query:never})).status,400);
+ assert.equal((await handleCoachVisitIssue(issueReq(body),issueEnv,{authenticate:async()=>issueSubject,query:async()=>[{ownerId:issueSubject,workspace:issueWorkspace}]})).status,403);
+ assert.equal((await handleCoachVisitIssue(issueReq(body),issueEnv,{authenticate:async()=>issueSubject,query:async()=>[{ownerId:issueOwner,workspace:{...issueWorkspace,sessions:[...issueWorkspace.sessions,...issueWorkspace.sessions]}}]})).status,404);
+});
+test("invitation issuance stores only the token hash, revalidates the saved workspace and protects answered invitations",async()=>{
+ const calls=[];
+ const query=async(q,p)=>{calls.push({q,p});if(q===workoutOwnerSql)return [{ownerId:issueOwner,workspace:issueWorkspace}];assert.equal(q,visitIssueSql);assert.match(q,/status='Pending'/);assert.match(q,/e.workspace=\$3::jsonb/);assert.match(q,/AT TIME ZONE 'America\/New_York' > now\(\)/);return [{saved:1}];};
+ const r=await handleCoachVisitIssue(issueReq({expectedOwnerId:issueOwner,sessionId:"s1"}),issueEnv,{authenticate:async()=>issueSubject,query});
+ assert.equal(r.status,200);const v=await r.json();assert.equal(v.ownerId,issueOwner);const token=new URL(v.url).searchParams.get("visit");assert.match(token,/^[a-f0-9]{64}$/);
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))),x=>x.toString(16).padStart(2,"0")).join("");
+ assert.deepEqual(calls[1].p,[issueSubject,issueOwner,JSON.stringify(issueWorkspace),"s1","c1","2027-01-01","09:00",hash]);assert.notEqual(hash,token);
+});

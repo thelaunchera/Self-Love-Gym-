@@ -1,3 +1,4 @@
+import {issueNeonVisit,readNeonVisit,respondNeonVisit} from './neonVisitTransport';
 import { coachSessionRequest } from './coachAuthTransport';
 import { sendNeonWorkout } from './neonWorkoutDelivery';
 import { neonCoachAuth } from './neonCoachAuth';
@@ -195,13 +196,10 @@ export type PublicVisit = {
 
 export const visitConfirmation = {
   async issue(sessionId: string): Promise<string> {
-    legacyOnly();
-    const { data, error } = await supabase.rpc('issue_coach_visit_link', { p_session_id: sessionId });
-    if (error) throw error;
-    if (typeof data !== 'string' || !data.startsWith('https://gym.thelaunchera.com/apps/self-love-gym/?visit=')) {
-      throw new Error('Could not issue this invitation.');
-    }
-    return data;
+    if(!neonLoginEnabled)throw Error('Sign in to the current Coach Desk to issue an invitation.');
+    const user=await neonCoachAuth.getUser();
+    if(!user)throw Error('Sign in required.');
+    return issueNeonVisit(user.userId,sessionId);
   },
   async list(): Promise<VisitStatus[]> {
     if(neonLoginEnabled)return (await neonOperations()).visits.list();
@@ -211,14 +209,10 @@ export const visitConfirmation = {
     return Array.isArray(data) ? data as VisitStatus[] : [];
   },
   async get(token: string): Promise<PublicVisit> {
-    const { data, error } = await supabase.rpc('get_coach_visit', { p_token: token });
-    if (error) throw error;
-    if (!data) throw new Error('This link is invalid, expired, or the session was rescheduled.');
-    return data as PublicVisit;
+    return readNeonVisit(token);
   },
   async respond(token: string, response: 'Confirmed' | 'CannotAttend'): Promise<void> {
-    const { data, error } = await supabase.rpc('respond_coach_visit', { p_token: token, p_response: response });
-    if (error || data !== response) throw error || new Error('Could not confirm attendance.');
+    return respondNeonVisit(token,response);
   },
   async mark(sessionId: string, status: 'Scheduled' | 'Attended' | 'NoShow'): Promise<void> {
     if(neonLoginEnabled){await (await neonOperations()).visits.mark(sessionId,status);return;}
