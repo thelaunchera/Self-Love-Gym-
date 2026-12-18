@@ -9,7 +9,7 @@
  const allowedHosts=host=>host==="gym.thelaunchera.com"||host==="slg-api.thelaunchera.workers.dev";
  async function requestAuth(path,body){
   const response=await fetch(AUTH+path,{method:body?"POST":"GET",credentials:"include",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(15000),headers:body?{"Content-Type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});
-  if(!response.ok && !(path==="/get-session" && body===undefined && response.status===401))throw Error("Neon authentication unavailable ("+response.status+")");
+  if(!response.ok && !(path==="/get-session" && body===undefined && response.status===401)){const error=Error("Neon authentication unavailable ("+response.status+")");error.status=response.status;throw error;}
   return response;
  }
  function createClient(apiBase){

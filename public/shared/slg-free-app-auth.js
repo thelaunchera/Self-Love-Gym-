@@ -4,9 +4,6 @@
   const APP_ID=script?.dataset.appId||"";
   const APP_NAME=script?.dataset.appName||"Self Love Gym";
   const USE_NEON=script?.dataset.authProvider==="neon";
-  const SUPABASE_URL="https://atrkarecooxkzmpkxrdu.supabase.co";
-  const SUPABASE_KEY="sb_publishable_1gFrwfVfMlw1JkA1DRGb6g_eSLokc7H";
-  const API=SUPABASE_URL+"/functions/v1/slg-app-email";
   const PENDING_KEY="slg-free-app-optin:"+APP_ID;
   const COOLDOWN_KEY="slg-free-app-auth-cooldown:"+APP_ID;
   function safeSessionGet(key){try{return window.sessionStorage.getItem(key)}catch{return null}}
@@ -28,7 +25,7 @@
     if(document.activeElement?.matches("#slg-auth-card input"))document.activeElement.blur();
     toast.dataset.kind=kind;toast.textContent=message;toast.hidden=false;
     if(toastTimer)clearTimeout(toastTimer);
-    toastTimer=setTimeout(()=>{toast.hidden=true;},5200);
+    toastTimer=setTimeout(()=>{toast.hidden=true;},3000);
   }
   const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   function styles(){
@@ -103,7 +100,7 @@
     if(!state.root)return;const q=id=>state.root.querySelector("#"+id);
     q("slg-auth-kicker").textContent=APP_ID==="better-eating"?"BETTER EATING":"SELF LOVE GYM";q("slg-auth-title").textContent=state.paywall?t("paidTitle"):t("title");q("slg-auth-body").textContent=state.paywall?t("paidBody"):t("body");
     const visualCaption=q("slg-auth-visual-caption");if(visualCaption)visualCaption.textContent=APP_ID==="better-eating"?(locale()==="es"?"Un plan sencillo. Una semana mejor.":"A little plan. A better week."):(locale()==="es"?"Muévete a tu ritmo.":"Move at your own pace.");
-    q("slg-auth-form").hidden=state.paywall;q("slg-auth-buy").hidden=!state.paywall;q("slg-auth-buy").textContent=t("unlock");q("slg-auth-signout").hidden=!state.paywall;q("slg-auth-signout").textContent=t("signoutGate");q("slg-auth-name-label").textContent=t("fullName");q("slg-auth-name").hidden=!!state.returning;q("slg-auth-name").required=!state.returning;q("slg-auth-name-label").hidden=!!state.returning;if(!q("slg-auth-name").value)q("slg-auth-name").value=state.fullName||safeLocalGet("slg-coach-name")||"";q("slg-auth-email-label").textContent=t("email");q("slg-auth-consent-copy").textContent=t("consent");q("slg-auth-code-label").textContent=t("codeLabel");q("slg-auth-verify").textContent=state.busy?t("verifying"):t("verify");q("slg-auth-change").textContent=t("changeEmail");q("slg-auth-resend").textContent=t("resend");q("slg-auth-resend").disabled=state.busy||state.cooldownUntil>Date.now();q("slg-auth-email-step").hidden=state.otpMode;q("slg-auth-code-step").hidden=!state.otpMode;q("slg-auth-code").disabled=!state.otpMode;
+    q("slg-auth-form").hidden=state.paywall;q("slg-auth-buy").hidden=!state.paywall;q("slg-auth-buy").textContent=t("unlock");q("slg-auth-signout").hidden=!state.paywall;q("slg-auth-signout").textContent=t("signoutGate");q("slg-auth-name-label").textContent=t("fullName");q("slg-auth-name").hidden=!!state.returning;q("slg-auth-name").required=!state.returning;q("slg-auth-name-label").hidden=!!state.returning;if(!q("slg-auth-name").value)q("slg-auth-name").value=state.fullName||"";q("slg-auth-email-label").textContent=t("email");q("slg-auth-consent-copy").textContent=t("consent");q("slg-auth-code-label").textContent=t("codeLabel");q("slg-auth-verify").textContent=state.busy?t("verifying"):t("verify");q("slg-auth-change").textContent=t("changeEmail");q("slg-auth-resend").textContent=t("resend");q("slg-auth-resend").disabled=state.busy||state.cooldownUntil>Date.now();q("slg-auth-email-step").hidden=state.otpMode;q("slg-auth-code-step").hidden=!state.otpMode;q("slg-auth-code").disabled=!state.otpMode;
     q("slg-auth-return").textContent=state.returning?(locale()==="es"?"Crear cuenta":"Sign up"):(locale()==="es"?"Volver a entrar":"Log back in");q("slg-auth-return").disabled=state.busy;
     const cooling=state.cooldownUntil>Date.now();q("slg-auth-submit").textContent=state.busy?t("sending"):(cooling?t("wait"):t("button"));q("slg-auth-submit").disabled=state.busy||cooling;
     q("slg-auth-note").textContent=t("note");q("slg-auth-local").textContent=t("local");
@@ -111,7 +108,7 @@
   async function sendLink(e,resend=false){
     e.preventDefault();if(state.busy)return;
     if(state.otpMode&&!resend)return;const email=resend?state.email:state.root.querySelector("#slg-auth-email").value.trim().toLowerCase(),fullName=resend?state.fullName:state.root.querySelector("#slg-auth-name").value.trim().replace(/\s+/g," "),consent=state.root.querySelector("#slg-auth-consent").checked,msg=state.root.querySelector("#slg-auth-message");
-    if((!fullName&&!state.returning)||fullName.length>80){msg.textContent=t("nameRequired");showToast(msg.textContent,"error");return;}state.fullName=fullName;if(fullName){try{localStorage.setItem("slg-coach-name",fullName)}catch{}}if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){msg.textContent=t("required");return;}
+    if((!fullName&&!state.returning)||fullName.length>80){msg.textContent=t("nameRequired");showToast(msg.textContent,"error");return;}state.fullName=fullName;if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){msg.textContent=t("required");return;}
     if(state.cooldownUntil>Date.now()){msg.textContent=t("wait");showToast(msg.textContent,"error");return;}
     state.busy=true;state.cooldownUntil=Date.now()+60000;safeSessionSet(COOLDOWN_KEY,String(state.cooldownUntil));
     if(state.cooldownTimer)clearTimeout(state.cooldownTimer);
@@ -119,36 +116,21 @@
     renderGate();msg.textContent="";
     try{
       if(consent)safeSessionSet(PENDING_KEY,"1");else safeSessionRemove(PENDING_KEY);
-      let verificationType="neon",sentMessage=t("codeSent");
-      if(USE_NEON){
-        const existing=await state.client.auth.getSession();
-        if(existing.error)throw existing.error;
-        if(existing.data?.session){
-          safeSessionRemove(PENDING_KEY);
-          state.otpMode=false;state.cooldownUntil=0;safeSessionRemove(COOLDOWN_KEY);
-          if(state.cooldownTimer)clearTimeout(state.cooldownTimer);
-          await handleSession(existing.data.session);
-          return;
-        }
-        await state.client.auth.sendOtp(email);
-      }else{
-        const response=await fetch(SUPABASE_URL+"/functions/v1/slg-app-auth-link",{method:"POST",headers:{"Content-Type":"application/json",apikey:SUPABASE_KEY},body:JSON.stringify({appId:APP_ID,email,locale:locale()})});
-        const result=await response.json().catch(()=>({}));
-        if(!response.ok||result.ok!==true){
-          if(response.status===429){
-            state.cooldownUntil=Date.now()+15*60*1000;safeSessionSet(COOLDOWN_KEY,String(state.cooldownUntil));
-            if(state.cooldownTimer)clearTimeout(state.cooldownTimer);
-            state.cooldownTimer=setTimeout(()=>{state.cooldownUntil=0;safeSessionRemove(COOLDOWN_KEY);renderGate();},15*60*1000+500);
-          }
-          throw new Error(response.status===429?(result.error||t("rateLimited")):(result.error||t("error")));
-        }
-        verificationType=String(result.verificationType||"");
-        sentMessage=result.message||t("codeSent");
+      const verificationType="neon",sentMessage=t("codeSent");
+      const existing=await state.client.auth.getSession();
+      if(existing.error)throw existing.error;
+      if(existing.data?.session){
+        safeSessionRemove(PENDING_KEY);
+        state.fullName="";state.email="";state.otpMode=false;state.cooldownUntil=0;safeSessionRemove(COOLDOWN_KEY);
+        if(state.cooldownTimer)clearTimeout(state.cooldownTimer);
+        await handleSession(existing.data.session);
+        return;
       }
+      await state.client.auth.sendOtp(email);
       state.email=email;state.verificationType=verificationType;
-      if(!["signup","magiclink","neon"].includes(state.verificationType))throw new Error(t("error"));
+      if(state.verificationType!=="neon")throw new Error(t("error"));
       state.otpMode=true;state.root.querySelector("#slg-auth-code-destination").textContent=(locale()==="es"?"Código enviado a ":"Code sent to ")+email;state.root.querySelector("#slg-auth-code").value="";msg.textContent=sentMessage;showToast(msg.textContent,"success");
-    }catch(err){safeSessionRemove(PENDING_KEY);msg.textContent=err?.message||t("error");showToast(msg.textContent,"error");}
+    }catch(err){safeSessionRemove(PENDING_KEY);if(err?.status===429){state.cooldownUntil=Date.now()+15*60*1000;safeSessionSet(COOLDOWN_KEY,String(state.cooldownUntil));if(state.cooldownTimer)clearTimeout(state.cooldownTimer);state.cooldownTimer=setTimeout(()=>{state.cooldownUntil=0;safeSessionRemove(COOLDOWN_KEY);renderGate();},15*60*1000+500);}msg.textContent=err?.status===429?t("rateLimited"):err?.message||t("error");showToast(msg.textContent,"error");}
     finally{state.busy=false;renderGate();}
   }
   async function verifyCode(){
@@ -163,10 +145,8 @@
   async function resendCode(){if(state.busy||!state.email)return;await sendLink({preventDefault(){}},true);}
   function changeEmail(){state.otpMode=false;state.email="";state.verificationType="";state.root.querySelector("#slg-auth-code").value="";state.root.querySelector("#slg-auth-message").textContent="";renderGate();}
   async function callBilling(payload){
-    if(USE_NEON){if(payload.action!=="access")throw Error("Checkout unavailable until commercial migration is complete");return state.client.callWorker("/apps/access",{appId:APP_ID});}
-    const {data}=await state.client.auth.getSession(),session=data?.session;if(!session?.access_token)throw new Error(t("error"));
-    const r=await fetch(SUPABASE_URL+"/functions/v1/slg-app-billing",{method:"POST",headers:{"Content-Type":"application/json",apikey:SUPABASE_KEY,Authorization:"Bearer "+session.access_token},body:JSON.stringify({...payload,appId:APP_ID})});
-    const result=await r.json().catch(()=>({}));if(!r.ok)throw new Error(result.error||t("error"));return result;
+    if(payload.action!=="access")throw Error("Checkout unavailable until commercial migration is complete");
+    return state.client.callWorker("/apps/access",{appId:APP_ID});
   }
   async function startCheckout(){
     const button=state.root.querySelector("#slg-auth-buy");button.disabled=true;button.textContent=t("sending");
@@ -174,20 +154,18 @@
     catch(err){const message=state.root.querySelector("#slg-auth-message");message.textContent=err?.message||t("error");button.disabled=false;button.textContent=t("unlock");}
   }
   async function callApi(payload){
-    if(USE_NEON){if(!["register","preferences"].includes(payload.action))throw Error("Unsupported account operation");return state.client.callWorker("/apps/preferences",{...payload,appId:APP_ID,locale:locale()});}
-    const {data}=await state.client.auth.getSession(),session=data?.session;if(!session?.access_token)throw new Error(t("error"));
-    const r=await fetch(API,{method:"POST",headers:{"Content-Type":"application/json",apikey:SUPABASE_KEY,Authorization:"Bearer "+session.access_token},body:JSON.stringify({...payload,appId:APP_ID,locale:locale()})});
-    const result=await r.json().catch(()=>({}));if(!r.ok)throw new Error(result.error||t("error"));return result;
+    if(!["register","preferences"].includes(payload.action))throw Error("Unsupported account operation");
+    return state.client.callWorker("/apps/preferences",{...payload,appId:APP_ID,locale:locale()});
   }
   async function handleSession(session){
     if(!session?.user){state.session=null;state.handledUser="";state.paywall=false;hideGate(false);return;}
     state.session=session;try{localStorage.setItem("slg-last-email",session.user.email||"")}catch{}const uid=session.user.id;if(state.handledUser===uid){if(!state.paywall)hideGate(true);return;}if(state.checking)return;state.checking=true;
     try{
-      if(new URLSearchParams(location.search).get("studio")==="1"){if(USE_NEON)throw Error("Studio access must use the dedicated admin login");const {data:who,error:identityError}=await state.client.auth.getUser();if(identityError||!who?.user)throw new Error(t("error"));const {data:admin,error:adminError}=await state.client.from("app_admins").select("user_id").eq("user_id",who.user.id).maybeSingle();if(adminError||!admin)throw new Error("Studio administrator access required");state.paywall=false;state.handledUser=uid;hideGate(true);return;}
+      if(new URLSearchParams(location.search).get("studio")==="1")throw Error("Studio access must use the dedicated admin login");
       const access=await callBilling({action:"access"});
       if(access.accessMode==="paid"&&!access.allowed){state.paywall=true;hideGate(false);renderGate();state.root.querySelector("#slg-auth-message").textContent=locale()==="es"?"Inicia el pago para activar tu acceso.":"Complete checkout to activate your access.";return;}
       state.paywall=false;
-      const profileName=state.fullName||safeLocalGet("slg-coach-name")||session.user.user_metadata?.full_name||"";
+      const profileName=state.email===String(session.user.email||"").trim().toLowerCase()?state.fullName||"":"";
       if(profileName&&profileName!==session.user.user_metadata?.full_name){const {data:updated,error:profileError}=await state.client.auth.updateUser({data:{full_name:profileName}});if(profileError)throw profileError;state.session={...session,user:updated.user};}
       const consent=safeSessionGet(PENDING_KEY)==="1";safeSessionRemove(PENDING_KEY);
       state.prefs=await callApi({action:"register",marketingConsent:consent});state.handledUser=uid;hideGate(true);renderAccount();
@@ -210,10 +188,10 @@
     panel.querySelector(".slg-out").addEventListener("click",async()=>{await state.client.auth.signOut();});
   }
   async function start(){
-    if(!APP_ID||(USE_NEON?(!window.SLGNeonFreeApp?.createClient||!script?.dataset.apiBase):!window.supabase?.createClient)){showRestoreError();return;}makeRoot();state.root.querySelector("#slg-auth-email").value=safeLocalGet("slg-last-email")||"";
+    if(!["self-love-gym-free","better-eating"].includes(APP_ID)||!USE_NEON||!window.SLGNeonFreeApp?.createClient||!script?.dataset.apiBase){showRestoreError();return;}makeRoot();state.root.querySelector("#slg-auth-email").value=safeLocalGet("slg-last-email")||"";
     if(state.cooldownUntil>Date.now()){state.cooldownTimer=setTimeout(()=>{state.cooldownUntil=0;safeSessionRemove(COOLDOWN_KEY);renderGate();},state.cooldownUntil-Date.now()+100);}
-    state.client=USE_NEON?window.SLGNeonFreeApp.createClient(script.dataset.apiBase):window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{...(new URLSearchParams(location.search).get("studio")==="1"?{storageKey:"slg-studio-owner-v1"}:{}),persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"implicit"}});
-    state.client.auth.onAuthStateChange((event,session)=>{if(event==="SIGNED_OUT"){state.session=null;state.handledUser="";state.paywall=false;hideGate(false);return;}if(!state.restoring&&session&&(event==="SIGNED_IN"||event==="INITIAL_SESSION"))setTimeout(()=>handleSession(session),0);});
+    state.client=window.SLGNeonFreeApp.createClient(script.dataset.apiBase);
+    state.client.auth.onAuthStateChange((event,session)=>{if(event==="SIGNED_OUT"){state.session=null;state.handledUser="";state.paywall=false;state.email="";state.fullName="";state.otpMode=false;hideGate(false);return;}if(!state.restoring&&session&&(event==="SIGNED_IN"||event==="INITIAL_SESSION"))setTimeout(()=>handleSession(session),0);});
     try{const {data,error}=await state.client.auth.getSession();if(error)throw error;if(data?.session)await handleSession(data.session);else hideGate(false);}catch{showRestoreError();}
     new MutationObserver((records)=>{if(records.some(record=>record.type==="attributes"&&record.attributeName==="lang")&&state.root&&!state.session)renderGate();if(state.account&&state.session){const host=document.querySelector(".top-right,.topbar-right")||document.querySelector("main#app");if(host&&!host.contains(state.account))host.append(state.account);const label=state.session.user.user_metadata?.full_name||t("account");if(state.account.textContent!==label)state.account.textContent=label;}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["lang"]});
   }
