@@ -255,5 +255,18 @@ for(const page of [workout,eating,readFileSync("public/self-love-gym/index.html"
  assert.equal(decide({...base,remoteRevision:0}),"conflict");
  assert.equal(decide({...base,remoteRevision:0,revision:0}),"push");
  assert(source.includes("expectedRevision:remote.revision")&&source.includes("status===409")&&source.includes("saved.owner!==owner"),"Must protect revision and account boundaries");
- assert(workout.includes("slg-progress-sync.js?v=1")&&eating.includes("slg-progress-sync.js?v=1")&&workoutWorker.includes("slg-progress-sync.js?v=1"),"Sync client must be versioned and cached");
+ assert(workout.includes("slg-progress-sync.js?v=2")&&eating.includes("slg-progress-sync.js?v=2")&&workoutWorker.includes("slg-progress-sync.js?v=2"),"Sync client must be versioned and cached");
+}
+
+{
+ const source=readFileSync("public/shared/slg-progress-sync.js","utf8");
+ const handlers={},win={addEventListener(type,fn){handlers[type]=fn}},doc={addEventListener(){},documentElement:{lang:"en"}};
+ const storage=new Map(),localStorage={getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)};
+ new Script(source).runInNewContext({window:win,document:doc,localStorage,clearTimeout(){},setTimeout(){return 1}});
+ const sync=win.SLGProgressSync;
+ sync.connect("better-eating","owner-a",{callWorker(){throw Error("Must not call network")}});
+ handlers.storage({key:"better-eating-planner-v1"});
+ // A different local tab invalidates the in-memory snapshot; even an enabled account must reload.
+ assert(source.includes('event.key===progressKey')&&source.includes('ctx.blocked=true;clear();setStatus("otherTab")'));
+ assert(source.includes('else schedule(30000,"dirty")'),"Foreground return must reschedule pending local edits");
 }

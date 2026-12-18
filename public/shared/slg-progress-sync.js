@@ -136,8 +136,8 @@
   panel.append(section);mounted=section;paint();
  }
  function changed(){if(!ctx?.meta.enabled||ctx.blocked)return;setStatus(conflict?"conflict":"dirty");schedule(30000,"dirty")}
- document.addEventListener("visibilitychange",()=>{if(document.hidden)clear();else if(ctx?.meta.enabled&&!ctx.blocked&&!conflict&&Date.now()-lastRun>=120000)schedule(0)});
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)clear();else if(ctx?.meta.enabled&&!ctx.blocked&&!conflict){if(Date.now()-lastRun>=120000)schedule(0);else schedule(30000,"dirty")}});
  window.addEventListener("online",()=>{if(ctx?.meta.enabled&&!conflict)schedule(0)});
- window.addEventListener("storage",event=>{if(ctx&&event.key===ctx.key){ctx.blocked=true;clear();setStatus("otherTab")}});
+ window.addEventListener("storage",event=>{if(!ctx)return;const progressKey=ctx.appId==="better-eating"?"better-eating-planner-v1":"self-love-gym-v1";if(event.key===null||event.key===ctx.key||event.key===progressKey){ctx.blocked=true;clear();setStatus("otherTab")}});
  Object.defineProperty(window,"SLGProgressSync",{value:Object.freeze({connect,disconnect,mount,changed,decide}),configurable:false});
 })();

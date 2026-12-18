@@ -54,7 +54,7 @@ jobs:
           node --test cloudflare/slg-api/coach-resend-delivery.test.mjs
           node --test cloudflare/slg-api/studio-email-design.test.mjs
           node --test cloudflare/slg-api/app-email-cron.test.mjs cloudflare/slg-api/app-email-unsubscribe.test.mjs
-          node --test cloudflare/slg-api/analytics-route.test.mjs cloudflare/slg-api/studio-analytics.test.mjs
+          node --test cloudflare/slg-api/analytics-route.test.mjs cloudflare/slg-api/studio-analytics.test.mjs cloudflare/slg-api/free-app-progress.test.mjs
           node qa/qa-cloudflare-worker-mocked.mjs
           node scripts/qa-self-love-gym-studio.mjs public/self-love-gym/studio/index.html
   production-preflight:
@@ -155,9 +155,10 @@ jobs:
           (cd "$work/previous" && npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/previous.mjs")
           cmp -s "$work/previous.mjs" "$work/active.mjs" || { echo "::error::Deployed Worker differs from previous main source; stop rather than overwrite another agent."; exit 1; }
           npx --yes esbuild@0.25.12 cloudflare/slg-api/worker.js --bundle --platform=browser --format=esm --outfile="$work/candidate.mjs"
-          # Historical unsubscribe release only: keep native-send and all other bindings.
-          jq -n '[{"name":"APP_EMAIL_LEGACY_RETIRED","type":"plain_text","text":"true"},{"name":"ENABLE_APP_EMAIL_UNSUBSCRIBE","type":"plain_text","text":"true"}]' > "$work/release-flags.json"
-          jq -n -e --slurpfile a "$work/active.json" --slurpfile f "$work/release-flags.json" 'all($a[0].result.resources.bindings[]; . as $b | all($f[0][]; .name!=$b.name or .==$b or ($b.type=="plain_text" and $b.text=="false")))' >/dev/null || { echo "::error::Unexpected historical unsubscribe flags."; exit 1; }
+          # Enable only the opt-in progress route; require historical email flags already active.
+          jq -e '.success and (.result.resources.bindings as $b | all(["APP_EMAIL_LEGACY_RETIRED","ENABLE_APP_EMAIL_UNSUBSCRIBE"][]; . as $n | any($b[]; .name==$n and .type=="plain_text" and .text=="true")))' "$work/active.json" >/dev/null || { echo "::error::Existing email configuration differs; stop without changes."; exit 1; }
+          jq -n '[{"name":"APP_EMAIL_LEGACY_RETIRED","type":"plain_text","text":"true"},{"name":"ENABLE_APP_EMAIL_UNSUBSCRIBE","type":"plain_text","text":"true"},{"name":"ENABLE_FREE_APP_PROGRESS_SYNC","type":"plain_text","text":"true"}]' > "$work/release-flags.json"
+          jq -n -e --slurpfile a "$work/active.json" --slurpfile f "$work/release-flags.json" 'all($a[0].result.resources.bindings[]; . as $b | all($f[0][]; .name!=$b.name or .==$b or ($b.type=="plain_text" and $b.text=="false")))' >/dev/null || { echo "::error::Unexpected release flags."; exit 1; }
           if cmp -s "$work/active.mjs" "$work/candidate.mjs" && jq -n -e --slurpfile a "$work/active.json" --slurpfile f "$work/release-flags.json" 'all($f[0][]; . as $v | any($a[0].result.resources.bindings[]; .name==$v.name and .type==$v.type and .text==$v.text))' >/dev/null; then
             echo "No Worker source changes; production configuration verified, deployment skipped." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -215,6 +216,15 @@ jobs:
             [[ "$status" == 404 ]] || { echo "::error::Unknown email image HTTP $status"; return 1; }
             status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$url/apps/access" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{}')
             [[ "$status" == 401 ]] || { echo "::error::Existing free app auth HTTP $status"; return 1; }
+            status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X OPTIONS "$url/apps/progress" -H 'Origin: https://gym.thelaunchera.com' -H 'Access-Control-Request-Method: POST')
+            [[ "$status" == 204 ]] || { echo "::error::Progress CORS HTTP $status"; return 1; }
+            status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$url/apps/progress" -H 'Origin: https://invalid.example' -H 'Content-Type: application/json' --data '{}')
+            [[ "$status" == 403 ]] || { echo "::error::Progress foreign origin HTTP $status"; return 1; }
+            status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$url/apps/progress" -H 'Origin: https://gym.thelaunchera.com' -H 'Content-Type: application/json' --data '{"appId":"better-eating","action":"read","knownRevision":0}')
+            [[ "$status" == 401 ]] || { echo "::error::Progress anonymous HTTP $status"; return 1; }
+            status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$url/apps/progress" -H 'Origin: https://gym.thelaunchera.com' -H 'Authorization: Bearer invalid.invalid.invalid' -H 'Content-Type: application/json' --data '{"appId":"self-love-gym-free","action":"save","expectedRevision":0,"snapshot":{}}')
+            [[ "$status" == 401 ]] || { echo "::error::Progress invalid JWT HTTP $status"; return 1; }
+            echo "Progress route: origin and authentication gates verified; no authenticated writes."
           }
           preview="https://$(printf %s "$candidate" | cut -c1-8)-slg-api.thelaunchera.workers.dev"
           probe "$preview" || { echo "::error::Candidate preview checks failed; no deployment."; exit 1; }
