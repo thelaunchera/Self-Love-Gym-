@@ -9,7 +9,10 @@ function legacyOnly(){if(neonLoginEnabled)throw Error('This operation is tempora
 import { createNeonCoachDataClient } from './neonCoachDataClient';
 import { createNeonWorkspaceClient } from './neonWorkspaceClient';
 import { createClient } from '@supabase/supabase-js';
-const supabase = createClient('https://atrkarecooxkzmpkxrdu.supabase.co', 'sb_publishable_1gFrwfVfMlw1JkA1DRGb6g_eSLokc7H', {
+let legacyClient: ReturnType<typeof createClient> | undefined;
+function getLegacyClient(){
+  legacyOnly();
+  return legacyClient ??= createClient('https://atrkarecooxkzmpkxrdu.supabase.co', 'sb_publishable_1gFrwfVfMlw1JkA1DRGb6g_eSLokc7H', {
   auth: {
     // Keep the default storage key so existing customers stay signed in after this update.
     persistSession: true,
@@ -17,12 +20,14 @@ const supabase = createClient('https://atrkarecooxkzmpkxrdu.supabase.co', 'sb_pu
     detectSessionInUrl: true,
   },
 });
+}
+
 const AUTH_RETURN_URL = 'https://gym.thelaunchera.com/apps/self-love-gym/';
 const empty = () => ({ revision: 0, clients: [], sessions: [], payments: [], checkins: [], memberships: [], reminders: [] });
 export const auth = {
   async getCoachTemplates(): Promise<Record<string,Partial<Record<'en'|'es',{subject:string;body:string}>>>> {
     if(neonLoginEnabled)return (await neonOperations()).templates.get();
-    const {data,error}=await supabase.auth.getUser();
+    const {data,error}=await getLegacyClient().auth.getUser();
     if(error||!data.user) throw error||new Error('Sign in required');
     const raw=data.user.user_metadata?.coach_email_templates??{};
     const result:Record<string,Partial<Record<'en'|'es',{subject:string;body:string}>>>={};
@@ -38,7 +43,7 @@ export const auth = {
   },
   async saveCoachTemplates(templates:Record<string,Partial<Record<'en'|'es',{subject:string;body:string}>>>) {
     if(neonLoginEnabled){await (await neonOperations()).templates.save(templates);return;}
-    const {data,error:getError}=await supabase.auth.getUser();
+    const {data,error:getError}=await getLegacyClient().auth.getUser();
     if(getError||!data.user) throw getError||new Error('Sign in required');
     const existing=data.user.user_metadata?.coach_email_templates??{};
     const clean:Record<string,Record<string,{subject:string;body:string}>>={};
@@ -51,19 +56,19 @@ export const auth = {
         clean[key][locale]={subject:item.subject.trim(),body:item.body.trim()};
       }
     }
-    const {error}=await supabase.auth.updateUser({data:{coach_email_templates:clean}});
+    const {error}=await getLegacyClient().auth.updateUser({data:{coach_email_templates:clean}});
     if(error) throw error;
   },
   onPasswordRecovery(callback: () => void) {
     if(neonLoginEnabled)return ()=>{};
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+    const { data: { subscription } } = getLegacyClient().auth.onAuthStateChange((event) => {
       if (event === 'PASSWORD_RECOVERY') callback();
     });
     return () => subscription.unsubscribe();
   },
   async getBusinessProfile() {
     if(neonLoginEnabled)return (await neonOperations()).profile.get();
-    const { data, error } = await supabase.auth.getUser();
+    const { data, error } = await getLegacyClient().auth.getUser();
     if (error) throw error;
     if (!data.user) throw new Error('Sign in required');
     const profile = data.user.user_metadata?.coach_business_profile;
@@ -76,18 +81,18 @@ export const auth = {
     if (name.length > 120 || phone.length > 40 || !/^[+()0-9 .-]{7,40}$/.test(phone) || phone.replace(/\D/g, '').length < 7) throw new Error('Enter a valid business name and phone number.');
     const brandColor = profile.brandColor ?? '#222222', signature = (profile.signature ?? '').trim();
     if (!/^#[0-9a-f]{6}$/i.test(brandColor) || signature.length > 1000) throw new Error('Invalid branding preferences.');
-    const { error } = await supabase.auth.updateUser({ data: { coach_business_profile: { name, phone, coachName, brandColor, signature } } });
+    const { error } = await getLegacyClient().auth.updateUser({ data: { coach_business_profile: { name, phone, coachName, brandColor, signature } } });
     if (error) throw error;
     return { name, phone, coachName, brandColor, signature };
   },
   async updatePassword(password: string) {
     legacyOnly();
-    const { error } = await supabase.auth.updateUser({ password });
+    const { error } = await getLegacyClient().auth.updateUser({ password });
     if (error) throw error;
   },
   async getUser() {
     if(neonLoginEnabled)return neonCoachAuth.getUser();
-    const { data, error } = await supabase.auth.getUser();
+    const { data, error } = await getLegacyClient().auth.getUser();
     // Supabase reports a missing session as an AuthSessionMissingError for signed-out visitors.
     // That is the normal sign-in state, not a workspace failure. Keep real network/auth errors visible.
     if (error) {
@@ -100,30 +105,30 @@ export const auth = {
       throw error;
     }
     if (!data.user) return null;
-    const { data: approved, error: approvalError } = await supabase.rpc('coach_is_approved');
+    const { data: approved, error: approvalError } = await getLegacyClient().rpc('coach_is_approved');
     if (approvalError) throw approvalError;
     if (!approved) throw new Error('No active Coach Desk subscription was found for your verified email. Please use the same email as your Stripe purchase, or subscribe at gym.thelaunchera.com/self-love-gym/. / No hay una suscripción activa para este correo. Usa el mismo correo de compra o suscríbete en gym.thelaunchera.com/self-love-gym/.');
     return { userId: data.user.id, name: data.user.user_metadata?.name || data.user.email || 'Coach', email: data.user.email };
   },
   async signInWithPassword(email: string, password: string) {
     legacyOnly();
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error } = await getLegacyClient().auth.signInWithPassword({ email, password });
     if (error) throw error;
   },
   async signUp(email: string, password: string) {
     legacyOnly();
-    const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: AUTH_RETURN_URL } });
+    const { data, error } = await getLegacyClient().auth.signUp({ email, password, options: { emailRedirectTo: AUTH_RETURN_URL } });
     if (error) throw error;
     return { session: data.session };
   },
   async resetPassword(email: string) {
     legacyOnly();
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: AUTH_RETURN_URL });
+    const { error } = await getLegacyClient().auth.resetPasswordForEmail(email, { redirectTo: AUTH_RETURN_URL });
     if (error) throw error;
   },
   async signOut() {
     if(neonLoginEnabled)return neonCoachAuth.signOut();
-    const { error } = await supabase.auth.signOut();
+    const { error } = await getLegacyClient().auth.signOut();
     if (error) throw error;
   }
 };
@@ -133,23 +138,23 @@ export const createStagingCoachDataApi = createNeonCoachDataClient;
 export const api = {
   async get(_path: string) {
     if(neonLoginEnabled)return (await neonOperations()).workspace.get();
-    const { data: user, error: userError } = await supabase.auth.getUser();
+    const { data: user, error: userError } = await getLegacyClient().auth.getUser();
     if (userError || !user.user) throw new Error('Sign in required');
-    const { data, error } = await supabase.from('coach_workspaces').select('workspace').eq('user_id', user.user.id).maybeSingle();
+    const { data, error } = await getLegacyClient().from('coach_workspaces').select('workspace').eq('user_id', user.user.id).maybeSingle();
     if (error) throw error;
     return { data: data?.workspace ?? empty() };
   },
   async put(_path: string, next: Record<string, unknown>) {
     if(neonLoginEnabled)return (await neonOperations()).workspace.put(next);
-    const { data: user, error: userError } = await supabase.auth.getUser();
+    const { data: user, error: userError } = await getLegacyClient().auth.getUser();
     if (userError || !user.user) throw new Error('Sign in required');
     const revision = Number(next.revision);
     const workspace = { ...next, revision: revision + 1 };
     if (revision === 0) {
-      const { error } = await supabase.from('coach_workspaces').insert({ user_id: user.user.id, workspace });
+      const { error } = await getLegacyClient().from('coach_workspaces').insert({ user_id: user.user.id, workspace });
       if (error) throw new Error(error.code === '23505' ? '409 Conflict' : error.message);
     } else {
-      const { data, error } = await supabase.from('coach_workspaces').update({ workspace, updated_at: new Date().toISOString() }).eq('user_id', user.user.id).filter('workspace->>revision', 'eq', String(revision)).select('user_id');
+      const { data, error } = await getLegacyClient().from('coach_workspaces').update({ workspace, updated_at: new Date().toISOString() }).eq('user_id', user.user.id).filter('workspace->>revision', 'eq', String(revision)).select('user_id');
       if (error) throw error;
       if (!data?.length) throw new Error('409 Conflict');
     }
@@ -167,7 +172,7 @@ export const coachStripe = {
       throw Error('Stripe operations are read-only during the secure migration.');
     }
     legacyOnly();
-    const { data, error } = await supabase.functions.invoke('coach-owned-stripe', { body: { action, ...payload } });
+    const { data, error } = await getLegacyClient().functions.invoke('coach-owned-stripe', { body: { action, ...payload } });
     if (error) throw error;
     if (!data?.ok) throw new Error(data?.error || 'Stripe billing request failed.');
     return data as Record<string, any>;
@@ -204,7 +209,7 @@ export const visitConfirmation = {
   async list(): Promise<VisitStatus[]> {
     if(neonLoginEnabled)return (await neonOperations()).visits.list();
     legacyOnly();
-    const { data, error } = await supabase.rpc('list_coach_visit_statuses');
+    const { data, error } = await getLegacyClient().rpc('list_coach_visit_statuses');
     if (error) throw error;
     return Array.isArray(data) ? data as VisitStatus[] : [];
   },
@@ -217,7 +222,7 @@ export const visitConfirmation = {
   async mark(sessionId: string, status: 'Scheduled' | 'Attended' | 'NoShow'): Promise<void> {
     if(neonLoginEnabled){await (await neonOperations()).visits.mark(sessionId,status);return;}
     legacyOnly();
-    const { error } = await supabase.rpc('mark_coach_visit_attendance', { p_session_id: sessionId, p_status: status });
+    const { error } = await getLegacyClient().rpc('mark_coach_visit_attendance', { p_session_id: sessionId, p_status: status });
     if (error) throw error;
   },
 };
@@ -225,28 +230,28 @@ export const visitConfirmation = {
 export const ownerAccess = {
   async isOwner() {
     if(neonLoginEnabled)return (await neonCoachAuth.getUser())?.isAdmin===true;
-    const { data: user } = await supabase.auth.getUser();
+    const { data: user } = await getLegacyClient().auth.getUser();
     if (!user.user) return false;
-    const { data, error } = await supabase.from('app_admins').select('user_id').eq('user_id', user.user.id).maybeSingle();
+    const { data, error } = await getLegacyClient().from('app_admins').select('user_id').eq('user_id', user.user.id).maybeSingle();
     if (error) throw error;
     return Boolean(data);
   },
   async listInvites() {
     legacyOnly();
-    const { data, error } = await supabase.from('coach_invites').select('email,created_at').order('created_at', { ascending: false });
+    const { data, error } = await getLegacyClient().from('coach_invites').select('email,created_at').order('created_at', { ascending: false });
     if (error) throw error;
     return data ?? [];
   },
   async invite(email: string) {
     legacyOnly();
-    const { data: user, error: userError } = await supabase.auth.getUser();
+    const { data: user, error: userError } = await getLegacyClient().auth.getUser();
     if (userError || !user.user) throw new Error('Sign in required');
-    const { error } = await supabase.from('coach_invites').insert({ email: email.trim().toLowerCase(), invited_by: user.user.id });
+    const { error } = await getLegacyClient().from('coach_invites').insert({ email: email.trim().toLowerCase(), invited_by: user.user.id });
     if (error) throw error;
   },
   async revoke(email: string) {
     legacyOnly();
-    const { error } = await supabase.from('coach_invites').delete().eq('email', email);
+    const { error } = await getLegacyClient().from('coach_invites').delete().eq('email', email);
     if (error) throw error;
   }
 };
@@ -290,7 +295,7 @@ export type CoachEmailPreferences = {
 
 async function coachEmailRequest(payload: Record<string, unknown>) {
     legacyOnly();
-  const { data, error } = await supabase.functions.invoke('slg-coach-email', { body: payload });
+  const { data, error } = await getLegacyClient().functions.invoke('slg-coach-email', { body: payload });
   if (error) {
     const response = (error as { context?: Response }).context;
     if (response instanceof Response) {
@@ -383,7 +388,7 @@ export type CoachEmailInboxItem = {
 
 export async function testCoachPrivateStorage(): Promise<'completed' | 'pending' | 'failed'> {
     legacyOnly();
-  const { data, error } = await supabase.functions.invoke('slg-coach-media', { body: { action: 'connection_test' } });
+  const { data, error } = await getLegacyClient().functions.invoke('slg-coach-media', { body: { action: 'connection_test' } });
   if (error) {
     let code = 'UNKNOWN';
     try { const payload = await error.context?.json(); if (/^MAKE_[A-Z0-9_]+$/.test(payload?.code || '')) code = payload.code; } catch { /* no response body */ }
@@ -394,14 +399,14 @@ export async function testCoachPrivateStorage(): Promise<'completed' | 'pending'
 
 export async function sendCoachPaymentLink(linkId: string, locale: 'en' | 'es') {
     legacyOnly();
-  const { data, error } = await supabase.functions.invoke('slg-coach-email', { body: { action: 'payment-link', linkId, locale } });
+  const { data, error } = await getLegacyClient().functions.invoke('slg-coach-email', { body: { action: 'payment-link', linkId, locale } });
   if (error || !data?.ok || data.status !== 'accepted' || !data.id) throw new Error('Payment link email was not accepted.');
   return data.id;
 }
 
 export async function sendCoachPaymentConfirmation(paymentId: string, locale: 'en' | 'es') {
     legacyOnly();
-  const { data, error } = await supabase.functions.invoke('slg-coach-email', { body: { action: 'payment-confirmed', paymentId, locale } });
+  const { data, error } = await getLegacyClient().functions.invoke('slg-coach-email', { body: { action: 'payment-confirmed', paymentId, locale } });
   if (error || !data?.ok || data.status !== 'accepted' || !data.id) throw new Error('Payment confirmation email was not accepted.');
   return data.id;
 }
@@ -413,7 +418,7 @@ export async function sendCoachWorkout(workoutId: string, locale: 'en' | 'es', e
     return sendNeonWorkout(expectedOwnerId,workoutId,revision,locale);
   }
     legacyOnly();
-  const { data, error } = await supabase.functions.invoke('slg-coach-email', { body: { action: 'send-workout', workoutId, locale } });
+  const { data, error } = await getLegacyClient().functions.invoke('slg-coach-email', { body: { action: 'send-workout', workoutId, locale } });
   if (error || !data?.ok) throw new Error('Workout delivery could not be confirmed.');
   return { native:false as const, sent: Number(data.sent ?? 0), confirmed: data.status === 'sent', queued: Number(data.queued ?? 0), remaining:0, review:0, blocked:null };
 }
@@ -425,7 +430,7 @@ export async function getCoachWorkoutDeliveryStatus(workoutId: string, expectedO
     return createNeonCoachDataClient(expectedOwnerId,fetch,'production').getWorkoutDeliveryStatus(workoutId);
   }
     legacyOnly();
-  const { data, error } = await supabase.functions.invoke('slg-coach-email', { body: { action: 'workout-delivery-status', workoutId } });
+  const { data, error } = await getLegacyClient().functions.invoke('slg-coach-email', { body: { action: 'workout-delivery-status', workoutId } });
   if (error || !data?.ok || !['sent','pending','failed','unknown'].includes(data.status)) throw new Error('Could not read delivery status.');
   return data.status as 'sent' | 'pending' | 'failed' | 'unknown';
 }
@@ -433,7 +438,7 @@ export async function getCoachWorkoutDeliveryStatus(workoutId: string, expectedO
 export type CoachMediaReceipt = { request_id: string; status: 'pending' | 'processing' | 'completed' | 'failed'; duplicate?: boolean };
 async function coachMediaRequest(body: Record<string, unknown>): Promise<CoachMediaReceipt> {
     legacyOnly();
-  const { data, error } = await supabase.functions.invoke('slg-coach-media', { body });
+  const { data, error } = await getLegacyClient().functions.invoke('slg-coach-media', { body });
   if (error) {
     let message = 'Private storage request failed.';
     try { const payload = await error.context?.json(); if (typeof payload?.error === 'string') message = payload.error; } catch { /* safe fallback */ }
