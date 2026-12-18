@@ -25,7 +25,8 @@ requireText(app,'localStorage.setItem(storageKey,JSON.stringify(state))',"local-
 if(app.includes("session.user.id"))throw new Error("Better Eating plans must remain local to this device, not be tied to an account.");
 requireText(app,'data-app-id="better-eating"',"Better Eating shared auth gate");
 const sharedAuth=read("public/shared/slg-free-app-auth.js");
-requireText(sharedAuth,"/functions/v1/slg-app-auth-link","shared auth-link service");
+requireText(sharedAuth,"state.client.auth.sendOtp(email)","shared Neon OTP service");
+if(/supabase\.co|SUPABASE_|window\.supabase|\/functions\/v1\//i.test(sharedAuth))throw new Error("Better Eating must not retain a legacy provider or Edge Function fallback");
 requireText(app,"slg-free-app-auth.js?v=17","versioned shared auth asset");
 requireText(app,"slg-neon-free-app-client.js?v=3","versioned Neon client");
 requireText(app,'data-auth-provider="neon"',"explicit Neon provider");
