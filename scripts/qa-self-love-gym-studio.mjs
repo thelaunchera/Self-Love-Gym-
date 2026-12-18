@@ -19,7 +19,7 @@ for (const [label, pattern] of [
 
 const neonStudioAssertions=[
  ["production default, isolated staging path", /const STUDIO_STAGING=location\.pathname\.startsWith\("\/studio-preview\/"\)/],
- ["do not initialize Supabase in Neon staging", /const client=STUDIO_NEON_ENABLED\?null:createClient\(URL,KEY,/],
+ ["Neon-only Studio has no legacy client", /const client=null;/],
  ["original Studio enabled after authorized Neon owner", /activeUser=\{id:String\(authorized\.ownerId\),email:session\.user\.email\|\|""\};ownerReady=true/],
  ["original Studio navigation restored", /studioTrail=\[\];setPage\(recoverStudioPage\(\),true\);await refresh\(\);return true;/],
  ["Neon JWT locally verified", /await checkJwtLocally\(jwt,data\.user\.id,STUDIO_NEON_AUTH\)/],
@@ -39,6 +39,9 @@ const neonStudioAssertions=[
  ["push owner-only explicit test", /if\(STUDIO_NEON_ENABLED\)\{[\s\S]*?request=\{action:"test_push",device_id\}[\s\S]*?studioNeonCall\("\/studio\/push",request\)/],
 ];
 for(const [name,pattern] of neonStudioAssertions)assert.match(html,pattern,name);
+assert.doesNotMatch(html,/createClient\s*\(|@supabase\/supabase-js|\/vendor\/supabase\.js/,"Studio must not import or initialize the legacy SDK");
+assert.match(html,/setInterval\(refreshOverviewIfIdle,120000\)/,"Overview automatic refresh is bounded");
+assert.match(html,/id="system-health-check"/,"On-demand system check must be available");
 assert.match(html,/const STUDIO_AUTH_TRANSPORT=STUDIO_STAGING\?STUDIO_NEON_AUTH:"\/studio-auth";/,"Production authentication must use same-origin transport, staging must remain isolated");
 assert.match(html,/if\(!STUDIO_STAGING\)headers\["X-SLG-Studio-Auth"\]="1";/,"First-party CSRF guard");
 assert.match(html,/fetch\(STUDIO_AUTH_TRANSPORT\+path,\{method:body\?"POST":"GET",credentials:STUDIO_STAGING\?"include":"same-origin"/,"Only the isolated staging flow uses cross-origin auth cookies");

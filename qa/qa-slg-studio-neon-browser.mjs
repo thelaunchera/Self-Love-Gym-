@@ -145,6 +145,15 @@ async function run(engine,options,label){
   assert.deepEqual(unintended,[],'Every Studio section must avoid Supabase/Stripe/Resend requests');
   await page.evaluate(()=>document.querySelector('button[data-page="integrations"]').click());
   assert.equal(await page.locator('#page-integrations').isVisible(),true,'Integrations navigation');
+  await page.locator('#system-health-check').click();
+  await page.waitForFunction(()=>/Last checked|Última comprobación/.test(document.querySelector('#system-health-time')?.textContent||''));
+  const health=await page.locator('#system-health-results').textContent();
+  assert.match(health,/Neon \/ Worker/);
+  assert.match(health,/Verified|Verificado/);
+  assert.match(health,/Not ready|No preparada/,'Unconfigured mock push must not report healthy');
+  assert.match(health,/Open provider to verify|Verificar en proveedor/,'Unmeasured providers must not be reported healthy');
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  assert.equal(await page.locator('#page-integrations').isVisible(),true,'Returning to the active tab must preserve the current section');
   await page.reload({waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.querySelector('#app')?.hidden===false,{timeout:10000});
   assert.equal(await page.locator('#page-integrations').isVisible(),true,'last page restored after refresh');
