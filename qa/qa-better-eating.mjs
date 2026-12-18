@@ -99,3 +99,15 @@ if(workoutStart<0||workoutEnd<0)throw Error("Missing Workout weekly export handl
 exportDownload(workoutSource.slice(workoutStart+workoutExportStart.length,workoutEnd+1),{weekIds:()=>["fixture",null,"fixture"],program:id=>id?{name:{en:"Fixture workout"},min:15,privateNote:"NEVER_EXPORT"}:null,state:{lang:"en",logs:[{private:"NEVER_EXPORT"}],token:"NEVER_EXPORT"}},"free-workout-everyday-week.json",{format:"slg-calendar-week-v1",kind:"workout",entries:[{day:0,slot:"workout",title:"Fixture workout · 15 min"},{day:2,slot:"workout",title:"Fixture workout · 15 min"}]});
 console.log("Everyday export QA passed: selected weekly meals and portions, planned workouts, omitted rest days, no credentials or private history.");
 console.log("Better Eating QA passed: standalone free app, current bilingual landing copy, local persistence, weekly grocery scoping, Studio pricing editor, free workout destination, product metadata, RLS migration and JS syntax.");
+
+// Verify the actual Better Eating resume helpers with a synthetic clock and storage.
+{
+ const start=app.indexOf('const resumeKey="slg-eating-resume-v1";'),end=app.indexOf("\nrecoverEating();",start);
+ if(start<0||end<=start)throw Error("Missing Better Eating resume helpers");
+ const now=1_000_000_000,values=new Map();let chosen=null;
+ const buttons=["home","planner","recipes"].map(view=>({dataset:{view},click(){chosen=view}}));
+ const helpers=new Script(app.slice(start,end)+"\n;({rememberEating,recoverEating})").runInNewContext({activeView:"planner",Date:{now:()=>now},localStorage:{getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v)},document:{querySelectorAll:()=>buttons}});
+ helpers.rememberEating();helpers.recoverEating();if(chosen!=="planner")throw Error("Restore saved view after reload");
+ for(const [view,age,expected] of [["recipes",3599000,"recipes"],["planner",3600000,"home"],["invalid",0,"home"],["planner",-1,"home"]]){values.set("slg-eating-resume-v1",JSON.stringify({view,at:now-age}));helpers.recoverEating();if(chosen!==expected)throw Error("Incorrect resume expiry or invalid view handling");}
+ if(!app.includes('visibilitychange",rememberEating')||app.includes('else recoverEating()'))throw Error("Returning to an open Better Eating tab must not close or reset current UI");
+}

@@ -151,11 +151,12 @@ $("export-everyday-week").addEventListener("click",()=>{const entries=[];weekDat
 setLanguage(lang);
 const resumeKey="slg-eating-resume-v1";
 function rememberEating(){try{localStorage.setItem(resumeKey,JSON.stringify({view:activeView,at:Date.now()}))}catch{}}
-function recoverEating(){try{const v=JSON.parse(localStorage.getItem(resumeKey)||"null");const buttons=[...document.querySelectorAll("[data-view]")];const target=v&&Date.now()-v.at>=0&&Date.now()-v.at<900000?buttons.find(b=>b.dataset.view===v.view):null;(target||buttons[0])?.click()}catch{}}
+function recoverEating(){try{const v=JSON.parse(localStorage.getItem(resumeKey)||"null");const buttons=[...document.querySelectorAll("[data-view]")];const target=v&&Date.now()-v.at>=0&&Date.now()-v.at<3600000?buttons.find(b=>b.dataset.view===v.view):null;(target||buttons[0])?.click()}catch{}}
 recoverEating();
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",rememberEating));
 window.addEventListener("pagehide",rememberEating);
-document.addEventListener("visibilitychange",()=>{if(document.hidden)rememberEating();else recoverEating()});
+document.addEventListener("visibilitychange",rememberEating);
+window.addEventListener("pageshow",event=>{if(event.persisted)rememberEating()});
 })();
 </script>
 </body></html>

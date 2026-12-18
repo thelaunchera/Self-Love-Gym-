@@ -228,7 +228,7 @@
   }
   function render(){document.documentElement.lang=state.lang;document.documentElement.classList.toggle('large-text',Boolean(state.largeText));document.documentElement.classList.toggle('reduce-motion',Boolean(state.reduceMotion));document.title='Self Love Gym · '+(state.lang==='en'?'Your space to begin':'Tu espacio para comenzar');if(!state.started){$.innerHTML=welcome();return;}$.innerHTML=`<div class="shell">${header()}<main class="main">${session?session.finished?finishView():sessionView():`${topbar()}${({home,workouts,plan,progress,settings})[state.page]?.()||home()}<footer class="footer">${t('powered')}</footer>`}</main>${!session?bottom():''}</div>`;}
   function stopTimer(save=true){clearInterval(tick);tick=null;if(session){session.running=false;session.endAt=null;if(save)persistSession();}releaseWakeLock();}
-  function goPage(page){if(session)stopTimer(false);cancelSpeech();session=null;clearSession();state.page=page;persist();render();scrollTo({top:0,behavior:state.reduceMotion?'auto':'smooth'});}
+  function goPage(page){if(session)stopTimer(false);cancelSpeech();session=null;clearSession();state.page=page;persist();rememberView();render();scrollTo({top:0,behavior:state.reduceMotion?'auto':'smooth'});}
   function openSession(id){if(!program(id))return;stopTimer(false);clearSession();session={id,index:0,remaining:program(id).moves[0].seconds,running:false,finished:false,gentle:false,lastCue:null,endAt:null};persistSession();render();announceMove();scrollTo({top:0,behavior:state.reduceMotion?'auto':'smooth'});}
   function nextMove(delta){if(!session)return;stopTimer();const steps=timeline(program(session.id));if(delta===1&&session.index===steps.length-1){state.logs.push({date:dateKey(new Date()),program:session.id,at:Date.now()});persist();clearSession();pulse([100,60,140]);tone(760,.18);session.finished=true;render();return;}session.index=Math.max(0,Math.min(steps.length-1,session.index+delta));session.remaining=steps[session.index].seconds;session.lastCue=null;persistSession();render();announceMove();}
   function toggleTimer(){if(!session)return;if(session.running){stopTimer();render();return;}const move=currentMove();if(session.remaining===0)session.remaining=move.seconds;session.running=true;session.lastCue=null;session.endAt=Date.now()+session.remaining*1000;ensureAudio();requestWakeLock();persistSession();render();tick=setInterval(()=>{if(!session||!session.running)return;session.remaining=Math.max(0,Math.ceil((session.endAt-Date.now())/1000));const display=document.getElementById('time-display');if(display)display.textContent=secondsText(session.remaining);if(session.remaining>0&&session.remaining<=3&&session.lastCue!==session.remaining){session.lastCue=session.remaining;tone(520+session.remaining*40);pulse(45);}if(!session.remaining){stopTimer(false);persistSession();tone(760,.18);pulse([90,60,120]);speak(t('timeUp'));const label=document.getElementById('timer-label');if(label)label.textContent=t('timeUp');const btn=document.querySelector('[data-timer]');if(btn)btn.textContent=t('startTimer');}else if(session.remaining%5===0)persistSession();},250);}
@@ -265,10 +265,11 @@
   if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
   const viewKey=KEY+'-resume-view';
   const rememberView=()=>{try{localStorage.setItem(viewKey,JSON.stringify({page:state.page,at:Date.now()}));}catch{}};
-  const recoverView=()=>{try{const v=JSON.parse(localStorage.getItem(viewKey)||'null');if(v&&Date.now()-v.at>=0&&Date.now()-v.at<900000&&['home','workouts','plan','progress','settings'].includes(v.page))state.page=v.page;else state.page='home';}catch{}};
+  const recoverView=()=>{try{const v=JSON.parse(localStorage.getItem(viewKey)||'null');if(v&&Date.now()-v.at>=0&&Date.now()-v.at<3600000&&['home','workouts','plan','progress','settings'].includes(v.page))state.page=v.page;else state.page='home';}catch{}};
   recoverView();
   window.addEventListener('pagehide',rememberView);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)rememberView();else{recoverView();render();}});
+  document.addEventListener('visibilitychange',rememberView);
+  window.addEventListener('pageshow',event=>{if(event.persisted)rememberView();});
   const restored=restoreSession();
   render();
   if(restored)setTimeout(()=>showToast(t('sessionResumed')),250);
