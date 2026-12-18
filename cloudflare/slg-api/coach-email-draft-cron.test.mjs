@@ -71,3 +71,30 @@ test("check-in audit is read-only, and separately gated writes are review-only",
  assert.deepEqual(await runCheckinDrafts({...e,ENABLE_COACH_CHECKIN_DRAFTS:"true"},async(q,p)=>{if(q===checkinSnapshotSql)return [row];assert.equal(q,checkinPersistSql);assert.match(q,/'needs_review',0,NULL,NULL/);assert.equal(p[0],owner);assert.equal(JSON.parse(p[3])[0].event_type,"checkin_reminder");return [{inserted:1}]}),{mode:"drafts",owners:1,planned:1,inserted:1,reviewErrors:0});
  assert.deepEqual(await runCheckinDrafts({...e,STAGING_DATABASE_URL:"fixture"},never),{mode:"disabled"});
 });
+
+
+import {sessionStart,planSessionDrafts,runSessionDrafts,sessionSnapshotSql,sessionPersistSql} from "./coach-email-session-drafts.mjs";
+const sessionInput={now:"2026-12-31T16:00:00Z",owner:{email:"coach@example.invalid",brand:"QA Coach"},timezone:"America/New_York",workspace:{sessions:[{id:"s1",clientId:"c1",attendance:"Scheduled",date:"2027-01-01",startTime:"09:00"}],clients:[{id:"c1",name:"Fixture",email:"client@example.invalid",status:"Active",locale:"es"}]},existingKeys:[],logs:[],rsvpSessionIds:[]};
+test("session reminder uses New York wall time, rejects invalid and ambiguous DST times",()=>{
+ assert.equal(sessionStart("2027-01-01","09:00"),Date.parse("2027-01-01T14:00:00Z"));
+ assert.equal(sessionStart("2027-07-01","09:00"),Date.parse("2027-07-01T13:00:00Z"));
+ assert.ok(Number.isNaN(sessionStart("2027-03-14","02:30")));
+ assert.ok(Number.isNaN(sessionStart("2027-11-07","01:30")));
+ assert.ok(Number.isNaN(sessionStart("2027-02-30","09:00")));
+ const drafts=planSessionDrafts(sessionInput);
+ assert.equal(drafts.length,1);assert.equal(drafts[0].event_key,"session_reminder:s1");assert.equal(drafts[0].locale,"es");assert.match(drafts[0].body,/\{\{rsvp_url\}\}/);
+ for(const patch of [{timezone:"America/Chicago"},{rsvpSessionIds:["s1"]},{existingKeys:["session_reminder:s1"]},{now:"2026-12-30T00:00:00Z"},{now:"2027-01-01T15:00:00Z"}])assert.deepEqual(planSessionDrafts({...sessionInput,...patch}),[]);
+ assert.deepEqual(planSessionDrafts({...sessionInput,workspace:{...sessionInput.workspace,clients:[{...sessionInput.workspace.clients[0],emailConsent:false}]}}),[]);
+});
+test("session reminder audit does not issue links; gated draft generation persists hashed RSVP and review-only draft",async()=>{
+ const row={coach_id:owner,email:sessionInput.owner.email,timezone:sessionInput.timezone,metadata_snapshot:JSON.stringify({coach_business_profile:{name:"QA Coach"}}),workspace_snapshot:JSON.stringify(sessionInput.workspace),observed_at:sessionInput.now,existing_keys:[],logs:[],rsvp_session_ids:[]};
+ const e={SLG_APP_AUTH_RUNTIME:"production",ENABLE_COACH_EMAIL_DRAFT_CRON:"drafts",COACH_EMAIL_DRAFT_RUNTIME_VERIFIED:"true"};
+ let calls=0;assert.deepEqual(await runSessionDrafts(e,async(q)=>{calls++;assert.equal(q,sessionSnapshotSql);return [row]}),{mode:"audit",owners:1,planned:1,inserted:0,reviewErrors:0});assert.equal(calls,1);
+ assert.deepEqual(await runSessionDrafts({...e,ENABLE_COACH_SESSION_DRAFTS:"true"},async(q,p)=>{
+  if(q===sessionSnapshotSql)return [row];assert.equal(q,sessionPersistSql);assert.match(q,/ON CONFLICT\(coach_id,session_id\) DO NOTHING/);assert.match(q,/'needs_review',0,NULL,NULL/);
+  const d=JSON.parse(p[3])[0],token=d.body.match(/\?visit=([a-f0-9]{64})/)[1],hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,"0")).join("");
+  assert.equal(d.token_hash,hash);assert.equal(d.session_id,"s1");assert.equal(d.client_id,"c1");assert.equal(p[0],owner);
+  return [{inserted:1}];
+ }),{mode:"drafts",owners:1,planned:1,inserted:1,reviewErrors:0});
+ assert.deepEqual(await runSessionDrafts({...e,STAGING_DATABASE_URL:"fixture"},never),{mode:"disabled"});
+});
