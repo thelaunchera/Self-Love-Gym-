@@ -29,7 +29,7 @@
     if(!result?.user||!result?.session)throw Error("Invalid Neon session response");
     if(result.user.emailVerified!==true||result.session.userId!==result.user.id||!Number.isFinite(Date.parse(result.session.expiresAt))||Date.parse(result.session.expiresAt)<=Date.now())throw Error("Verified Neon session required");
     const token=response.headers.get("set-auth-jwt");
-    if(typeof token!=="string"||!/^[-_A-Za-z0-9]+\\.[-_A-Za-z0-9]+\\.[-_A-Za-z0-9]+$/.test(token))throw Error("Verified session token unavailable");
+    if(typeof token!=="string"||!/^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+$/.test(token))throw Error("Verified session token unavailable");
     const session={access_token:token,user:{id:result.user.id,email:result.user.email,email_confirmed_at:result.user.emailVerified?result.user.createdAt||new Date().toISOString():null,user_metadata:{full_name:result.user.name||""}}};
     const now=Date.now();verified={session,at:now,until:Math.min(now+5000,Date.parse(result.session.expiresAt))};
     return {data:{session},error:null};
