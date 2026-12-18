@@ -147,3 +147,23 @@ test("native-only send requires independent certification and never touches hist
  assert.equal(result.mode,"native-send");assert.equal(result.native.accepted,1);
  assert.equal((await runAppEmailCron(isolatedEnv,query,send)).native.claimed,0);
 });
+
+
+import {runCheckoutArchive} from "./checkout-archive-cron.mjs";
+test("checkout archive uses New York local day in winter and summer with an idempotent verified-only insert",async()=>{
+ for(const [stamp,expected] of [["2026-12-18T05:06:00Z","2026-12-18"],["2026-07-18T04:06:00Z","2026-07-18"]]){
+  let calls=0;
+  const result=await runCheckoutArchive({cron:"*/2 * * * *",scheduledTime:Date.parse(stamp)},{},async(q,p)=>{
+   calls++;assert.deepEqual(p,[expected]);assert.match(q,/checkout_verified=true/);
+   assert.match(q,/ON CONFLICT \(stripe_subscription_id\) DO NOTHING/);
+   assert.match(q,/\$1::date-1/);return [{archived_count:0}];
+  });assert.equal(calls,1);assert.deepEqual(result,{mode:"completed",archived_count:0});
+ }
+});
+test("checkout archive skips staging, invalid clocks and unrelated schedules without writes",async()=>{
+ const stamp=Date.parse("2026-12-18T05:06:00Z"),controller={cron:"*/2 * * * *",scheduledTime:stamp};
+ const never=async()=>{throw Error("unexpected query")};
+ for(const [c,e] of [[controller,{STAGING_DATABASE_URL:"fixture"}],[controller,{SLG_APP_AUTH_RUNTIME:"staging"}],[{...controller,scheduledTime:NaN},{}],[{...controller,scheduledTime:Date.parse("2026-12-18T05:20:00Z")},{}],[{...controller,cron:"0 0 * * *"},{}]]){
+  assert.deepEqual(await runCheckoutArchive(c,e,never),{mode:"skipped"});
+ }
+});
