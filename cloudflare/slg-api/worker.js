@@ -1,3 +1,4 @@
+import {runSessionDrafts} from "./coach-email-session-drafts.mjs";
 import {handleCoachVisitIssue} from "./coach-visit-issue.mjs";
 import {handlePublicCoachVisit} from "./coach-public-visit.mjs";
 import {runCheckinDrafts} from "./coach-email-checkin-drafts.mjs";
@@ -138,6 +139,11 @@ export default {async scheduled(controller,env){
   const checkins=await runCheckinDrafts(env,(query,params)=>sql(env,query,params));
   if(checkins.mode!=="disabled")console.log("SLG check-in drafts",JSON.stringify(checkins));
  }catch{console.log("SLG check-in drafts",JSON.stringify({mode:"error",code:"checkin_query_failed"}));}
+ // Session reminders remain isolated review-only drafts.
+ try{
+  const sessions=await runSessionDrafts(env,(query,params)=>sql(env,query,params));
+  if(sessions.mode!=="disabled")console.log("SLG session drafts",JSON.stringify(sessions));
+ }catch{console.log("SLG session drafts",JSON.stringify({mode:"error",code:"session_query_failed"}));}
  // Independently gated delivery; failure cannot interrupt free-app email.
  try{
   const delivery=await runCoachDelivery(env,(query,params)=>sql(env,query,params));
