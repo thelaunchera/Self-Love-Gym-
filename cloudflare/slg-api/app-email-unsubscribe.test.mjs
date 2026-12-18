@@ -160,3 +160,26 @@ test("native bearer endpoint is separately gated and never changes historical ro
  assert.equal((await handleAppEmailUnsubscribe(req(),native,query,opts)).status,200);
  assert.equal((await handleAppEmailUnsubscribe(req(),native,async()=>[{revoked:false,cancelled:0}],opts)).status,404);
 });
+
+
+import {handlePublicCoachVisit,visitReadSql,visitRespondSql} from "./coach-public-visit.mjs";
+const visitCapability="a".repeat(64),visitEnv={SLG_APP_AUTH_RUNTIME:"production"};
+const visitReq=(body,patch={})=>new Request("https://slg-api.thelaunchera.workers.dev/coach/visit"+(patch.suffix||""),{method:patch.method||"POST",headers:{Origin:patch.origin||"https://gym.thelaunchera.com","Content-Type":"application/json",...patch.headers},...((patch.method||"POST")==="POST"?{body:JSON.stringify(body)}:{})});
+test("public RSVP rejects invalid capability, origin, credentials and staging before querying",async()=>{
+ const body={action:"get",token:visitCapability};
+ for(const [r,e,status] of [[visitReq({...body,token:"bad"}),visitEnv,400],[visitReq({...body,coachId:"other"}),visitEnv,400],[visitReq(body,{origin:"https://other.invalid"}),visitEnv,403],[visitReq(body,{headers:{Cookie:"fixture=1"}}),visitEnv,400],[visitReq(body,{method:"GET"}),visitEnv,405],[visitReq(body,{suffix:"?token=bad"}),visitEnv,400],[visitReq(body),{SLG_APP_AUTH_RUNTIME:"staging"},503]]){
+  assert.equal((await handlePublicCoachVisit(r,e,never)).status,status);
+ }
+});
+test("public RSVP exposes only the permitted visit fields, not private SQL data",async()=>{
+ const visit={firstName:"Fixture",type:"Training",date:"2027-01-01",startTime:"09:00",minutes:45,status:"Pending"};
+ const r=await handlePublicCoachVisit(visitReq({action:"get",token:visitCapability}),visitEnv,async(q,p)=>{assert.equal(q,visitReadSql);assert.deepEqual(p,[visitCapability]);return [{visit:{...visit,coach_id:"private",email:"private@example.invalid"}}]});
+ assert.equal(r.status,200);assert.deepEqual(await r.json(),{ok:true,visit});assert.equal(r.headers.get("cache-control"),"no-store");
+ assert.equal((await handlePublicCoachVisit(visitReq({action:"get",token:visitCapability}),visitEnv,async()=>[{visit:null}])).status,404);
+});
+test("public RSVP response is restricted to the exact capability and allowed choice",async()=>{
+ const r=await handlePublicCoachVisit(visitReq({action:"respond",token:visitCapability,choice:"Confirmed"}),visitEnv,async(q,p)=>{assert.equal(q,visitRespondSql);assert.deepEqual(p,[visitCapability,"Confirmed"]);return [{status:"Confirmed"}]});
+ assert.equal(r.status,200);assert.deepEqual(await r.json(),{ok:true,status:"Confirmed"});
+ assert.equal((await handlePublicCoachVisit(visitReq({action:"respond",token:visitCapability,choice:"anything"}),visitEnv,never)).status,400);
+ assert.equal((await handlePublicCoachVisit(visitReq({action:"respond",token:visitCapability,choice:"CannotAttend"}),visitEnv,async()=>{throw Error("private data")})).status,503);
+});
