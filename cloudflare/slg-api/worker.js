@@ -1,3 +1,4 @@
+import {handlePublicCoachVisit} from "./coach-public-visit.mjs";
 import {runCheckinDrafts} from "./coach-email-checkin-drafts.mjs";
 import {runCheckoutArchive} from "./checkout-archive-cron.mjs";
 import {readStudioAnalytics} from "./studio-analytics.mjs";
@@ -143,6 +144,7 @@ export default {async scheduled(controller,env){
  }catch{console.log("SLG coach delivery",JSON.stringify({mode:"error",code:"delivery_outcome_requires_review"}));}
 },async fetch(req,env){
  const path=new URL(req.url).pathname;
+ if(path==="/coach/visit")return handlePublicCoachVisit(req,env,(q,p)=>sql(env,q,p));
  if(path==="/analytics/events"){
   if(env.SLG_APP_AUTH_RUNTIME==="staging"||env.STAGING_DATABASE_URL)return new Response(null,{status:503});
   return handleAnalytics(req,(q,p)=>sql(env,q,p));
