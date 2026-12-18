@@ -54,3 +54,20 @@ test("clients preceding the write cutover are not replayed",async()=>{
  },now);
  assert.deepEqual(result,{mode:"drafts",owners:1,planned:0,inserted:0,reviewErrors:0});
 });
+
+
+import {planCheckinDrafts,runCheckinDrafts,checkinSnapshotSql,checkinPersistSql} from "./coach-email-checkin-drafts.mjs";
+const checkinInput={now:"2027-01-04T12:00:00Z",owner:{email:"coach@example.invalid",brand:"QA Coach"},workspace:{clients:[{id:"c1",name:"Client",email:"client@example.invalid",status:"Active",joined:"2026-12-20",locale:"es"}],checkins:[{clientId:"c1",date:"2026-12-28"}]},existingKeys:[],logs:[]};
+test("weekly check-ins understand native joined/clientId and title-case status without historical replay",()=>{
+ const drafts=planCheckinDrafts(checkinInput);assert.equal(drafts.length,1);assert.equal(drafts[0].event_key,"checkin_reminder:c1:2027-01");assert.equal(drafts[0].locale,"es");
+ assert.deepEqual(planCheckinDrafts({...checkinInput,existingKeys:[drafts[0].event_key]}),[]);
+ assert.deepEqual(planCheckinDrafts({...checkinInput,now:"2026-12-17T12:00:00Z"}),[]);
+ assert.deepEqual(planCheckinDrafts({...checkinInput,workspace:{...checkinInput.workspace,clients:[{...checkinInput.workspace.clients[0],status:"Paused"}]}}),[]);
+});
+test("check-in audit is read-only, and separately gated writes are review-only",async()=>{
+ const row={coach_id:owner,email:checkinInput.owner.email,metadata_snapshot:JSON.stringify({coach_business_profile:{name:"QA Coach"}}),workspace_snapshot:JSON.stringify(checkinInput.workspace),observed_at:checkinInput.now,existing_keys:[],logs:[]};
+ const e={SLG_APP_AUTH_RUNTIME:"production",ENABLE_COACH_EMAIL_DRAFT_CRON:"drafts",COACH_EMAIL_DRAFT_RUNTIME_VERIFIED:"true"};
+ let calls=0;assert.deepEqual(await runCheckinDrafts(e,async(q)=>{calls++;assert.equal(q,checkinSnapshotSql);return [row]}),{mode:"audit",owners:1,planned:1,inserted:0,reviewErrors:0});assert.equal(calls,1);
+ assert.deepEqual(await runCheckinDrafts({...e,ENABLE_COACH_CHECKIN_DRAFTS:"true"},async(q,p)=>{if(q===checkinSnapshotSql)return [row];assert.equal(q,checkinPersistSql);assert.match(q,/'needs_review',0,NULL,NULL/);assert.equal(p[0],owner);assert.equal(JSON.parse(p[3])[0].event_type,"checkin_reminder");return [{inserted:1}]}),{mode:"drafts",owners:1,planned:1,inserted:1,reviewErrors:0});
+ assert.deepEqual(await runCheckinDrafts({...e,STAGING_DATABASE_URL:"fixture"},never),{mode:"disabled"});
+});
