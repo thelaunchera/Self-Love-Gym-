@@ -37,6 +37,20 @@ function emailMarkup(app:any,event:any,prefs:any,locale:string) {
  const textBody=c.title+"\n\n"+c.body+"\n\n"+c.cta+": "+url+"\n\n"+footer+"\n"+unsubscribe;
  return {subject:c.subject,html,text:textBody,unsubscribe};
 }
+const MIGRATED_APP_IDS=new Set(["self-love-gym-free","better-eating"]);
+const FOLLOWUP_MAX_DELAY_MS=48*60*60*1000;
+function deliveryRejection(event:any,now=Date.now()){
+ if(MIGRATED_APP_IDS.has(String(event.app_id)))return "Legacy free app migrated; no replay.";
+ if(event.provider_message_id||event.sent_at)return "Existing delivery evidence; no replay.";
+ if(!["welcome","followup_day_2","followup_day_7"].includes(String(event.event_type)))return "Unknown email event.";
+ const due=Date.parse(String(event.scheduled_at||""));
+ if(!Number.isFinite(due)||due>now)return "Invalid email schedule.";
+ if(String(event.event_type).startsWith("followup_")&&now-due>FOLLOWUP_MAX_DELAY_MS)return "Expired follow-up; no replay.";
+ return "";
+}
+function deliveryPayload(event:any,recipient:string,content:any,key:string){
+ return {from:"Self Love Gym <hello@thelaunchera.com>",to:[recipient],subject:content.subject,html:content.html,text:content.text,reply_to:["hello@thelaunchera.com"],headers:{"List-Unsubscribe":"<"+content.unsubscribe+">"},tags:[{name:"product",value:"self_love_gym_free_apps"},{name:"app_id",value:String(event.app_id)},{name:"event_key",value:key}]};
+}
 async function mark(id:string,patch:any){await db("slg_app_email_events?id=eq."+encodeURIComponent(id),{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify(patch)})}
 Deno.serve(async(req:Request)=>{
  if(req.method!=="POST")return json({error:"Method not allowed"},405);
@@ -44,18 +58,21 @@ Deno.serve(async(req:Request)=>{
   const token=req.headers.get("x-slg-app-email-token")??"";
   const verified=await db("rpc/slg_verify_app_email_worker_token",{method:"POST",body:JSON.stringify({p_token:token})});
   if(verified!==true)return json({error:"Unauthorized"},401);
-  const hook=await db("rpc/slg_app_email_make_webhook_url",{method:"POST",body:"{}"});
-  if(typeof hook!=="string"||!hook.startsWith("https://hook.us2.make.com/"))throw new Error("Email delivery route is not configured.");
+  const resendKey=(Deno.env.get("RESEND_API_KEY")??"").trim();
+  if(!resendKey)throw new Error("Email delivery route is not configured.");
   const events=await db("rpc/slg_claim_app_email_events",{method:"POST",body:JSON.stringify({p_limit:25})});
   const counts={claimed:Array.isArray(events)?events.length:0,sent:0,failed:0,cancelled:0};
   if(!Array.isArray(events))return json({ok:true,...counts});
   for(const event of events) {
    try {
-    const prefRows=await db("slg_app_email_preferences?select=marketing_consent,followups_enabled,unsubscribe_token,locale,welcome_sent_at&user_id=eq."+encodeURIComponent(event.user_id)+"&app_id=eq."+encodeURIComponent(event.app_id)+"&limit=1");
+    const rejection=deliveryRejection(event);
+    if(rejection){await mark(event.id,{status:"cancelled",locked_at:null,last_error:rejection});counts.cancelled++;continue;}
+    const prefRows=await db("slg_app_email_preferences?select=marketing_consent,followups_enabled,unsubscribe_token,locale,welcome_sent_at,unsubscribed_at&user_id=eq."+encodeURIComponent(event.user_id)+"&app_id=eq."+encodeURIComponent(event.app_id)+"&limit=1");
     const prefs=Array.isArray(prefRows)?prefRows[0]:null;
     if(!prefs){await mark(event.id,{status:"cancelled",locked_at:null,last_error:"Email preferences not found."});counts.cancelled++;continue;}
     const isFollowup=String(event.event_type).startsWith("followup_");
-    if(isFollowup&&(!prefs.marketing_consent||!prefs.followups_enabled)){await mark(event.id,{status:"cancelled",locked_at:null,last_error:"User follow-up consent is disabled."});counts.cancelled++;continue;}
+    if(event.event_type==="welcome"&&prefs.welcome_sent_at){await mark(event.id,{status:"cancelled",locked_at:null,last_error:"Welcome already recorded; no replay."});counts.cancelled++;continue;}
+    if(isFollowup&&(!prefs.marketing_consent||!prefs.followups_enabled||prefs.unsubscribed_at)){await mark(event.id,{status:"cancelled",locked_at:null,last_error:"User follow-up consent is disabled."});counts.cancelled++;continue;}
     const recipient=String(event.recipient_email??"").trim().toLowerCase();
     if(!validEmail(recipient)){await mark(event.id,{status:"cancelled",locked_at:null,last_error:"No valid confirmed recipient email."});counts.cancelled++;continue;}
     const apps=await db("slg_product_settings?select=id,name,app_url,access_mode,public_status&id=eq."+encodeURIComponent(event.app_id)+"&limit=1");
@@ -70,11 +87,13 @@ Deno.serve(async(req:Request)=>{
     const locale=event.locale==="es"?"es":(prefs.locale==="es"?"es":"en");
     const content=emailMarkup(app,event,prefs,locale);
     const key=String(event.idempotency_key||("slg-app-email-"+event.id));
-    const payload={type:"slg_free_app_email",app_id:event.app_id,event_type:event.event_type,event_key:key,idempotency_key:key,customer_email:recipient,email_subject:content.subject,email_html:content.html,email_text:content.text,reply_to:"hello@thelaunchera.com",unsubscribe_url:content.unsubscribe};
-    const sent=await fetch(hook,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
-    const raw=await sent.text();let result:any={};try{result=raw?JSON.parse(raw):{}}catch{}
-    if(!sent.ok||result.ok!==true)throw new Error("Make did not confirm email delivery ("+sent.status+").");
-    await mark(event.id,{status:"sent",sent_at:new Date().toISOString(),provider_message_id:typeof result.email_id==="string"?result.email_id:null,locked_at:null,last_error:null});
+    const payload=deliveryPayload(event,recipient,content,key);
+    // Pace this worker's sends; retry backoff and the unchanged idempotency key protect accepted requests.
+    await new Promise(resolve=>setTimeout(resolve,250));
+    const sent=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+resendKey,"Content-Type":"application/json","Idempotency-Key":key},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
+    const result=await sent.json().catch(()=>({}));
+    if(!sent.ok||typeof result.id!=="string"||!result.id)throw new Error("Resend did not confirm email delivery ("+sent.status+").");
+    await mark(event.id,{status:"sent",sent_at:new Date().toISOString(),provider_message_id:result.id,locked_at:null,last_error:null});
     if(event.event_type==="welcome")await db("slg_app_email_preferences?user_id=eq."+encodeURIComponent(event.user_id)+"&app_id=eq."+encodeURIComponent(event.app_id),{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({welcome_sent_at:new Date().toISOString(),updated_at:new Date().toISOString()})});
     counts.sent++;
    } catch(e) {
