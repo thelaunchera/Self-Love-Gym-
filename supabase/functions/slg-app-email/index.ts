@@ -45,16 +45,16 @@ async function getPrefs(userId:string,appId:string) {
   return Array.isArray(rows)?rows[0]??null:null;
 }
 async function queueEvent(user:any,appId:string,eventType:string,scheduledAt:Date,locale:string) {
-  const existingRows=await db("slg_app_email_events?select=id,status,attempt_count&user_id=eq."+encodeURIComponent(user.id)+"&app_id=eq."+encodeURIComponent(appId)+"&event_type=eq."+encodeURIComponent(eventType)+"&limit=1");
+  const existingRows=await db("slg_app_email_events?select=id,status,attempt_count,last_error,sent_at,provider_message_id&user_id=eq."+encodeURIComponent(user.id)+"&app_id=eq."+encodeURIComponent(appId)+"&event_type=eq."+encodeURIComponent(eventType)+"&limit=1");
   const existing=Array.isArray(existingRows)?existingRows[0]:null;
   const payload={user_id:user.id,app_id:appId,event_type:eventType,status:"queued",scheduled_at:scheduledAt.toISOString(),next_attempt_at:scheduledAt.toISOString(),recipient_email:String(user.email).toLowerCase(),locale,idempotency_key:"slg-"+appId+"-"+user.id+"-"+eventType};
   if(existing) {
-    if(eventType!=="welcome"&&existing.status==="cancelled") {
-      await db("slg_app_email_events?id=eq."+encodeURIComponent(existing.id),{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({...payload,attempt_count:0,locked_at:null,last_error:null})});
+    if(eventType!=="welcome"&&existing.status==="cancelled"&&!existing.sent_at&&!existing.provider_message_id&&["User disabled follow-up emails.","User follow-up consent is disabled.","User unsubscribed."].includes(String(existing.last_error||""))) {
+      await db("slg_app_email_events?id=eq."+encodeURIComponent(existing.id)+"&status=eq.cancelled&sent_at=is.null&provider_message_id=is.null",{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({...payload,attempt_count:0,locked_at:null,last_error:null})});
     }
     return;
   }
-  await db("slg_app_email_events",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify(payload)});
+  await db("slg_app_email_events?on_conflict=user_id,app_id,event_type",{method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=minimal"},body:JSON.stringify(payload)});
 }
 async function ensureWelcome(user:any,appId:string,locale:string,prefs:any) {
   if(!prefs?.welcome_sent_at) await queueEvent(user,appId,"welcome",new Date(),locale);
