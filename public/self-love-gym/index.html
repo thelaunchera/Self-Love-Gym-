@@ -493,41 +493,33 @@ body{background:var(--canvas);color:var(--ink)}
 }
 </style>
 <style id="slg-heart-logo-fix">.header .slg-official-logo{aspect-ratio:1;object-fit:contain;height:auto;mix-blend-mode:normal;background:transparent;border:0;box-shadow:none}</style>
-<style id="slg-holiday-gifts-2026">
-/* Seasonal decoration, scoped to the four free products. */
-:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating){position:relative;box-sizing:border-box;width:calc(100% - 40px);max-width:1240px;margin:36px auto 44px!important;border:2px solid #e99ab9;border-radius:26px;padding:clamp(28px,5vw,64px) clamp(12px,3vw,32px)!important;background-color:#fff7fa!important;overflow:visible}
-:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)::after{content:"";position:absolute;top:-22px;right:24px;width:84px;height:62px;pointer-events:none;background:center/contain no-repeat}
-:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)>.shell{position:relative;max-width:100%}
-@media(max-width:720px){:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating){width:calc(100% - 24px);margin:30px auto 38px!important;padding:30px 12px!important;border-radius:20px}:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)>.shell{grid-template-columns:minmax(0,1fr)!important;width:100%;padding-inline:4px}:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)::after{width:65px;height:48px;top:-18px;right:14px}}
-
-/* Individual gift palettes: blush, candy pink, lavender and sage. */
-#free-app{--gift-bg:#f9e1e8;--gift-light:#fff4f7;--gift-accent:#eab0c5}
-#pink-sticker-collection{--gift-bg:#f8cce0;--gift-light:#fff0f7;--gift-accent:#efa4c7}
-#free-mini-planner{--gift-bg:#e9e0f3;--gift-light:#faf5ff;--gift-accent:#cdb9e4}
-#better-eating{--gift-bg:#e0eadb;--gift-light:#f7faf0;--gift-accent:#b9cfac;border-color:#91b38a}
-:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating){background:repeating-linear-gradient(90deg,transparent 0 36px,color-mix(in srgb,var(--gift-accent) 23%,transparent) 36px 72px),repeating-linear-gradient(0deg,transparent 0 36px,color-mix(in srgb,var(--gift-accent) 23%,transparent) 36px 72px),var(--gift-light)!important}
-:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)>.shell{background:transparent}
-
-/* Original holiday artwork; decorative only, never intercepts controls. */
-.hero-content{position:relative;padding-top:clamp(68px,8vw,105px)}.hero-content img.holiday-hero-art{position:absolute;top:8px;right:12px;width:clamp(75px,13vw,145px);height:auto;max-height:90px;object-fit:contain;object-position:top right;z-index:1;pointer-events:none}
-#free-app::after,#pink-sticker-collection::after{background-image:url('/self-love-gym/assets/holiday-satin-frame.png')}
-#better-eating::after{background-image:url('/self-love-gym/assets/holiday-green-bow.png')}
-#free-mini-planner::after{background-image:url('/self-love-gym/assets/holiday-purple-bow.png')}
-:is(#free-app,#pink-sticker-collection,#better-eating,#free-mini-planner)::after{width:clamp(78px,15vw,140px);height:clamp(60px,12vw,105px);top:-28px;z-index:2}
+<style id="slg-valentines-self-love-2027">
+/* Self-love season: a calm blush palette and decorative hearts. No product or pricing changes. */
+.hero{background:linear-gradient(133deg,#FBEAF0 0%,#F8DFE7 66%,#F5CDD9 100%)}
+.hero-content{position:relative;padding-top:clamp(24px,3vw,40px)}
+.self-love-season{display:inline-flex;align-self:flex-start;align-items:center;gap:9px;max-width:100%;margin:0 0 14px;border:1px solid #d7a2b6;border-radius:999px;background:#fff8fa;color:#751d42;font-size:clamp(10px,2.2vw,12px);font-weight:800;letter-spacing:.1em;text-transform:uppercase;padding:8px 14px;line-height:1.4}
+.self-love-season::before{content:"";display:block;flex:0 0 21px;width:21px;height:18px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 76'%3E%3Cpath fill='%23fff1f4' stroke='%23ab4e72' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' d='M48 69 14 37C-3 20 18 2 35 12l13 10 13-10C78 2 99 20 82 37Z'/%3E%3Cpath stroke='%23bb7893' stroke-width='1.3' fill='none' stroke-linecap='round' d='M15 22q3-9 13-7M48 3v7M4 50l8-3M92 50l-8-3'/%3E%3C/svg%3E") center/contain no-repeat}
+:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating){position:relative;box-sizing:border-box;width:calc(100% - 40px);max-width:1240px;margin:36px auto 44px!important;border:1px solid var(--love-edge,#e9b7c9);border-radius:26px;padding:clamp(28px,5vw,64px) clamp(12px,3vw,32px)!important;background:linear-gradient(135deg,var(--love-light,#fff8fa),var(--love-tint,#f9e5ec))!important;overflow:visible}
+#free-app{--love-light:#fff8fa;--love-tint:#f9e5ec;--love-edge:#e7bccb}
+#pink-sticker-collection{--love-light:#fff5f8;--love-tint:#f8d7e5;--love-edge:#e9adc7}
+#free-mini-planner{--love-light:#fcf8ff;--love-tint:#eee3f6;--love-edge:#d3c0e4}
+#better-eating{--love-light:#f8fbf5;--love-tint:#e5eedf;--love-edge:#bdcdb4}
+:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)::after{content:"";position:absolute;right:24px;top:-19px;width:58px;height:46px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 76'%3E%3Cpath fill='%23fff1f4' stroke='%23ab4e72' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' d='M48 69 14 37C-3 20 18 2 35 12l13 10 13-10C78 2 99 20 82 37Z'/%3E%3Cpath stroke='%23bb7893' stroke-width='1.3' fill='none' stroke-linecap='round' d='M15 22q3-9 13-7M48 3v7M4 50l8-3M92 50l-8-3'/%3E%3C/svg%3E") center/contain no-repeat;pointer-events:none;z-index:2}
+:is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)>.shell{position:relative;max-width:100%;background:transparent}
 #free-mini-planner::before{display:none}
-#free-mini-planner{background:#faf5ff!important;border-color:#b69ad5}
-#free-mini-planner .holiday-planner-banner{display:block;width:min(100%,420px);height:auto;max-height:260px;object-fit:contain;margin:0 auto 18px;pointer-events:none}
-#free-mini-planner>.shell{background:rgba(255,255,255,.96);border-radius:18px;padding:clamp(12px,3vw,28px)}
-.holiday-footer-art{display:block;width:clamp(110px,24vw,240px);height:auto;max-height:180px;object-fit:contain;margin:0 auto 18px;pointer-events:none}
-@media(max-width:720px){#free-mini-planner>.shell{padding:12px}.hero-content{padding-top:66px}.hero-content img.holiday-hero-art{width:96px;max-height:64px;top:5px;right:10px}}
-
-.hero-content{padding-top:clamp(12px,2vw,24px);background-image:none}
-.holiday-hero-garland{display:block;width:calc(100% + 24px);max-width:none;height:auto;max-height:none;object-fit:contain;margin:0 -12px 8px;pointer-events:none}
-#free-mini-planner .holiday-planner-title{box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;width:100%;max-width:520px;aspect-ratio:1.55;padding:25% 12% 8%;margin:0 auto 20px;background:url('/self-love-gym/assets/holiday-mini-planner-gingham.png') center/100% 100% no-repeat}
-#free-mini-planner .holiday-planner-title .kicker{font-size:clamp(9px,2.5vw,13px);letter-spacing:.08em;margin:0 0 6px;color:#743c61}
-#free-mini-planner .holiday-planner-title h2{font-size:clamp(20px,4.8vw,35px);line-height:1.05;margin:0;color:#321c32}
-.holiday-contact-photo{position:relative;min-width:0;padding:24px 18px 14px}.holiday-contact-photo .contact-image{width:100%;height:auto;margin:0}.holiday-contact-photo .holiday-contact-banner{position:absolute;inset:-8px 0 0;display:block;width:100%;height:calc(100% + 8px);max-height:none;object-fit:fill;margin:0;pointer-events:none;z-index:1}
-@media(max-width:720px){.hero-content{padding-top:10px}.holiday-hero-garland{width:calc(100% + 32px);margin:0 -16px 6px}.holiday-contact-photo{padding:24px 14px 10px;margin-bottom:20px}}
+#free-mini-planner>.shell{border-radius:18px;padding:clamp(12px,3vw,28px)}
+#free-mini-planner .planner-title{box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;margin:0 0 18px;text-align:left}
+#free-mini-planner .planner-title .kicker{font-size:clamp(9px,2.5vw,13px);letter-spacing:.08em;margin:0 0 6px;color:#743c61}
+.contact-photo{position:relative;min-width:0;padding:18px 14px}
+.contact-photo .contact-image{width:100%;height:auto;margin:0}
+.footer-love{display:flex;align-items:center;justify-content:center;gap:9px;text-align:center;padding:0 14px;margin:0 auto 18px;color:#f8dce7;font-size:13px;font-weight:700}
+.footer-love::before{content:"";width:23px;height:20px;flex:0 0 23px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 76'%3E%3Cpath fill='%23fff1f4' stroke='%23ab4e72' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' d='M48 69 14 37C-3 20 18 2 35 12l13 10 13-10C78 2 99 20 82 37Z'/%3E%3Cpath stroke='%23bb7893' stroke-width='1.3' fill='none' stroke-linecap='round' d='M15 22q3-9 13-7M48 3v7M4 50l8-3M92 50l-8-3'/%3E%3C/svg%3E") center/contain no-repeat}
+@media(max-width:720px){
+  :is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating){width:calc(100% - 24px);margin:30px auto 38px!important;padding:30px 12px!important;border-radius:20px}
+  :is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)>.shell{grid-template-columns:minmax(0,1fr)!important;width:100%;padding-inline:4px}
+  :is(#free-app,#pink-sticker-collection,#free-mini-planner,#better-eating)::after{width:49px;height:38px;top:-17px;right:14px}
+  #free-mini-planner>.shell{padding:12px}.hero-content{padding-top:24px}.contact-photo{padding:12px 14px 10px;margin-bottom:20px}
+}
 </style>
 <style id="slg-responsive-gift-demo">
 #coach-demo-dialog[open]{display:flex;flex-direction:column;max-height:100dvh}
@@ -536,11 +528,11 @@ body{background:var(--canvas);color:var(--ink)}
 #coach-demo-dialog iframe{display:block;width:100%;height:100%}
 #coach-demo-dialog .demo-controls a{display:inline-flex;align-items:center;justify-content:center;padding:10px 14px;border:1px solid #eac6d2;border-radius:9px;text-decoration:none}
 #free-mini-planner>.shell{background:transparent;padding:clamp(12px,2vw,24px);gap:clamp(20px,4vw,48px)}
-#free-mini-planner .holiday-planner-title{background:none;aspect-ratio:auto;padding:0;margin:0 0 18px;text-align:left;align-items:flex-start;max-width:none}
-#free-mini-planner .holiday-planner-title h2{font-size:clamp(30px,4vw,48px);line-height:1.12}
+#free-mini-planner .planner-title{background:none;aspect-ratio:auto;padding:0;margin:0 0 18px;text-align:left;align-items:flex-start;max-width:none}
+#free-mini-planner .planner-title h2{font-size:clamp(30px,4vw,48px);line-height:1.12}
 #free-mini-planner .feature-image{background:transparent!important;align-self:center}
 @media(min-width:721px){#coach-demo-dialog{width:min(1440px,97vw);height:94dvh;margin:auto}#free-mini-planner>.shell{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center}}
-@media(max-width:720px){#coach-demo-dialog .demo-controls a{padding:8px;font-size:10px}#free-mini-planner .holiday-planner-title h2{font-size:clamp(28px,8vw,40px)}}
+@media(max-width:720px){#coach-demo-dialog .demo-controls a{padding:8px;font-size:10px}#free-mini-planner .planner-title h2{font-size:clamp(28px,8vw,40px)}}
 </style>
 <style id="slg-editorial-landing-20261207">
 .header:after{background:#ead3df;height:1px;bottom:-1px}.header .lang{border-radius:10px}.header .lang button{border-radius:7px;min-height:44px}.header .cart-trigger{min-height:44px}.hero-content .intro{line-height:1.65}.hero .actions .btn{letter-spacing:0;border-radius:12px}.app-heading h2{letter-spacing:-.035em}.app-heading p{color:#65545e}
@@ -574,15 +566,15 @@ body{background:var(--canvas);color:var(--ink)}
 <main id="main">
 <section class="hero" id="top">
 <div class="hero-image"><img src="/self-love-gym/photos/hero-2026.jpeg" alt="Women training together in a fitness studio" loading="eager" fetchpriority="high" decoding="async"></div>
-<div class="hero-content"><img class="holiday-hero-garland" src="/self-love-gym/assets/holiday-hero-garland.png" alt="" aria-hidden="true" decoding="async">
+<div class="hero-content"><div class="self-love-season" data-en="VALENTINE’S SEASON · LOVE YOURSELF FIRST" data-es="DÍA DEL AMOR · EMPIEZA POR TI">VALENTINE’S SEASON · LOVE YOURSELF FIRST</div>
 <div class="kicker" data-en="FITNESS THAT FITS YOUR LIFE" data-es="FITNESS A TU MANERA">FITNESS THAT FITS YOUR LIFE</div>
-<h1 data-en="Start your fitness journey <strong>with confidence.</strong>" data-es="Empieza tu viaje fitness <strong>con confianza.</strong>">Empieza tu viaje fitness <strong>con confianza.</strong></h1>
+<h1 data-en="Move with kindness. <strong>Love yourself first.</strong>" data-es="Muévete con cariño. <strong>Ámate primero.</strong>">Move with kindness. <strong>Love yourself first.</strong></h1>
 <p class="intro" data-en="Start with free workouts at your own pace. For trainers, Coach Desk keeps your business organized for $4.99/month plus applicable tax." data-es="Empieza con ejercicios gratuitos a tu ritmo. Si eres entrenador o entrenadora, organiza tu negocio con Coach Desk por $4.99 al mes, más los impuestos aplicables.">Start with free workouts at your own pace. For trainers, Coach Desk keeps your business organized for $4.99/month plus applicable tax.</p>
 <div class="actions"><a class="btn light" href="#coach" data-en="COACH DESK · $4.99/MONTH" data-es="COACH DESK · $4.99/MES">COACH DESK · $4.99/MONTH</a><a class="btn outline-light" href="#free-app" data-en="FREE WORKOUT APP" data-es="APP GRATUITA DE EJERCICIOS">FREE WORKOUT APP</a><a class="btn outline-light" href="#better-eating" data-en="FREE MEAL PLANNER" data-es="PLAN DE COMIDAS GRATIS">FREE MEAL PLANNER</a></div>
 <p class="price-note" data-en="Only Coach Desk requires a paid subscription." data-es="Solo Coach Desk requiere una suscripción de pago.">Only Coach Desk requires a paid subscription.</p>
 </div>
 </section>
-<div class="shell app-heading"><div class="kicker" data-en="FREE TOOLS" data-es="HERRAMIENTAS GRATUITAS">HERRAMIENTAS GRATUITAS</div><h2 data-en="Build habits at your own pace" data-es="Crea hábitos a tu ritmo">Crea hábitos a tu ritmo</h2><p data-en="Two free apps plus a free interactive planner, available in English and Spanish." data-es="Dos apps gratuitas y un planner interactivo gratis, disponibles en inglés y español.">Dos apps gratuitas, disponibles en inglés y español.</p></div>
+<div class="shell app-heading"><div class="kicker" data-en="FREE TOOLS" data-es="HERRAMIENTAS GRATUITAS">FREE TOOLS</div><h2 data-en="Little acts of self-love" data-es="Pequeños actos de amor propio">Little acts of self-love</h2><p data-en="Two free apps plus a free interactive planner, available in English and Spanish." data-es="Dos apps gratuitas y un planner interactivo gratis, disponibles en inglés y español.">Dos apps gratuitas, disponibles en inglés y español.</p></div>
 <section class="section" id="free-app"><div class="shell feature">
 <div class="feature-content">
 <div class="kicker label" data-en="FREE WORKOUT APP" data-es="APP GRATUITA DE EJERCICIOS">FREE WORKOUT APP</div>
@@ -626,7 +618,7 @@ body{background:var(--canvas);color:var(--ink)}
 <section class="section" id="free-mini-planner" style="background:#faf4f6">
 <div class="shell" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,56px);align-items:center">
 <div class="feature-content">
-<div class="holiday-planner-title"><div class="kicker label" data-en="A FREE GIFT FROM POP &amp; PEEL" data-es="UN REGALO GRATIS DE POP &amp; PEEL">A FREE GIFT FROM POP &amp; PEEL</div>
+<div class="planner-title"><div class="kicker label" data-en="A FREE GIFT FROM POP &amp; PEEL" data-es="UN REGALO GRATIS DE POP &amp; PEEL">A FREE GIFT FROM POP &amp; PEEL</div>
 <h2 data-en="Your little daily <i>reset.</i>" data-es="Tu pequeño <i>reinicio diario.</i>">Your little daily <i>reset.</i></h2></div>
 
 <p class="summary" data-en="Meet the free interactive Mini Planner from Pop &amp; Peel Studio. Organize daily tasks, build little habits and keep personal notes in one calm space." data-es="Conoce el Mini Planner interactivo gratuito de Pop &amp; Peel Studio. Organiza tus tareas diarias, crea pequeños hábitos y guarda tus notas personales en un solo espacio.">Meet the free interactive Mini Planner from Pop &amp; Peel Studio. Organize daily tasks, build little habits and keep personal notes in one calm space.</p>
@@ -678,10 +670,10 @@ body{background:var(--canvas);color:var(--ink)}
 <p data-en="Need help choosing a product, signing in, or managing a subscription? Write to The Launch Era." data-es="¿Necesitas ayuda para elegir una app, entrar a tu cuenta o gestionar tu suscripción? Escríbele a The Launch Era.">Need help choosing a product, signing in, or managing a subscription? Write to The Launch Era.</p>
 <button type="button" class="btn" data-open-contact data-en="CONTACT ME" data-es="CONTÁCTAME">CONTACT ME</button>
 </div>
-<div class="holiday-contact-photo"><img class="contact-image" src="/self-love-gym/photos/contact-2026.png" alt="Women smiling together in a welcoming fitness studio" loading="lazy" decoding="async"><img class="holiday-contact-banner" src="/self-love-gym/assets/holiday-hero-gift-corners.png" alt="" aria-hidden="true" loading="lazy"></div>
+<div class="contact-photo"><img class="contact-image" src="/self-love-gym/photos/contact-2026.png" alt="Women smiling together in a welcoming fitness studio" loading="lazy" decoding="async"></div>
 </div></section>
 </main>
-<footer class="footer"><img class="holiday-footer-art" src="/self-love-gym/assets/holiday-footer-bow.png" alt="" aria-hidden="true" loading="lazy" decoding="async"><div class="shell footer-content"><span>© 2026 SELF LOVE GYM · THE LAUNCH ERA</span>
+<footer class="footer"><div class="footer-love" data-en="A little love for yourself, every day." data-es="Un poquito de amor para ti, cada día.">A little love for yourself, every day.</div><div class="shell footer-content"><span>© 2026 SELF LOVE GYM · THE LAUNCH ERA</span>
 <div><a href="https://www.instagram.com/selflovegym_principiantes/" target="_blank" rel="noopener">Instagram</a><a href="https://gym.thelaunchera.com/apps/self-love-gym/" target="_blank" rel="noopener" data-en="Coach Desk" data-es="Coach Desk">Coach Desk</a><a href="https://gym.thelaunchera.com/apps/self-love-gym/terms.html" target="_blank" rel="noopener" data-en="Terms" data-es="Términos">Terms</a><a href="https://gym.thelaunchera.com/apps/self-love-gym/privacy.html" target="_blank" rel="noopener" data-en="Privacy" data-es="Privacidad">Privacy</a><a href="mailto:hello@thelaunchera.com" data-en="Support" data-es="Ayuda">Support</a></div></div></footer>
 <!-- Coach Desk cart, secure checkout and clean login release -->
 <dialog class="cart-dialog" id="cart-dialog" aria-label="Shopping cart" aria-modal="true">
